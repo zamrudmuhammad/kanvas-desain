@@ -1,0 +1,364 @@
+use std::fs;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::thread;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter, Manager, State};
+use crate::workspace;
+
+const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
+const TOOLS: &str = "Read,Write,Edit,Glob,Grep";
+const MAX_TURNS: &str = "12";
+const STDERR_TAIL_BYTES: usize = 2000;
+const MODEL_IDS: &[&str] = &[
+    "claude-fable-5-2",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-4-5",
+];
+const EFFORT_LEVELS: &[&str] = &["low", "medium", "high", "max"];
+const PERMISSION_MODES: &[&str] = &["plan", "acceptEdits", "bypassPermissions"];
+
+#[derive(Default)]
+pub struct AgentState {
+    child: Mutex<Option<Child>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeStatus {
+    installed: bool,
+    logged_in: bool,
+    auth_method: Option<String>,
+    email: Option<String>,
+    org_name: Option<String>,
+    subscription_type: Option<String>,
+    binary_path: Option<String>,
+}
+
+impl ClaudeStatus {
+    fn missing() -> Self {
+        Self {
+            installed: false,
+            logged_in: false,
+            auth_method: None,
+            email: None,
+            org_name: None,
+            subscription_type: None,
+            binary_path: None,
+        }
+    }
+}
+
+fn find_claude(app: &AppHandle) -> Option<PathBuf> {
+    if let Some(path) = saved_claude_path(app).map(PathBuf::from) {
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Some(path) = std::env::var_os("CLAUDE_BIN").map(PathBuf::from) {
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    // GUI apps do not inherit the shell PATH on macOS, so probe the install locations directly.
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    [
+        home.join(".local/bin/claude"),
+        home.join(".local/bin/claude.exe"),
+        PathBuf::from("/opt/homebrew/bin/claude"),
+        PathBuf::from("/usr/local/bin/claude"),
+        home.join("AppData/Roaming/npm/claude.cmd"),
+    ]
+    .into_iter()
+    .find(|path| path.is_file())
+}
+
+fn cli_config_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let root = app.path().app_config_dir().map_err(|error| error.to_string())?;
+    Ok(root.join("cli.json"))
+}
+
+fn saved_claude_path(app: &AppHandle) -> Option<String> {
+    let bytes = fs::read(cli_config_path(app).ok()?).ok()?;
+    let value: Value = serde_json::from_slice(&bytes).ok()?;
+    value.get("path").and_then(Value::as_str).map(str::to_owned)
+}
+
+fn safe_session(id: &str) -> Result<&str, String> {
+    let valid = id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    if valid {
+        Ok(id)
+    } else {
+        Err("ID sesi tidak valid".into())
+    }
+}
+
+
+fn tail(text: &str) -> String {
+    let mut start = text.len().saturating_sub(STDERR_TAIL_BYTES);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..].trim().to_owned()
+}
+
+#[tauri::command]
+pub fn claude_status(app: AppHandle) -> ClaudeStatus {
+    let Some(bin) = find_claude(&app) else {
+        return ClaudeStatus::missing();
+    };
+    let binary_path = Some(bin.display().to_string());
+    let Ok(output) = Command::new(&bin).args(["auth", "status"]).output() else {
+        return ClaudeStatus::missing();
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(&output.stdout) else {
+        return ClaudeStatus {
+            installed: true,
+            binary_path,
+            ..ClaudeStatus::missing()
+        };
+    };
+    let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+    ClaudeStatus {
+        installed: true,
+        binary_path,
+        logged_in: value
+            .get("loggedIn")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        auth_method: text("authMethod"),
+        email: text("email"),
+        org_name: text("orgName"),
+        subscription_type: text("subscriptionType"),
+    }
+}
+
+#[tauri::command]
+pub fn claude_set_path(app: AppHandle, path: Option<String>) -> Result<(), String> {
+    let config = cli_config_path(&app)?;
+    let dir = config.parent().ok_or("Lokasi konfigurasi tidak valid")?;
+    fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let value = match path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some(p) if PathBuf::from(p).is_file() => json!({ "path": p }),
+        Some(_) => return Err("Berkas claude tidak ditemukan di path itu".into()),
+        None => json!({}),
+    };
+    let temp = config.with_extension("json.tmp");
+    fs::write(&temp, value.to_string()).map_err(|error| error.to_string())?;
+    fs::rename(&temp, &config).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn claude_install(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || install_claude(&app))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn install_claude(app: &AppHandle) -> Result<(), String> {
+    let output = if cfg!(windows) {
+        Command::new("powershell")
+            .args(["-NoProfile", "-Command", "irm https://claude.ai/install.ps1 | iex"])
+            .output()
+    } else {
+        Command::new("/bin/bash")
+            .args(["-c", "curl -fsSL https://claude.ai/install.sh | bash"])
+            .output()
+    }
+    .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let stderr = tail(&String::from_utf8_lossy(&output.stderr));
+        let stdout = tail(&String::from_utf8_lossy(&output.stdout));
+        let message = if stderr.is_empty() { stdout } else { stderr };
+        return Err(if message.is_empty() {
+            "Pemasangan gagal tanpa pesan.".into()
+        } else {
+            message
+        });
+    }
+    find_claude(app)
+        .map(|_| ())
+        .ok_or_else(|| "Pemasangan selesai, tetapi Claude CLI tidak ditemukan di lokasi default.".into())
+}
+
+#[tauri::command]
+pub fn agent_run(
+    app: AppHandle,
+    state: State<'_, AgentState>,
+    run_id: String,
+    project_dir: String,
+    session_id: String,
+    resume: bool,
+    model: String,
+    effort: Option<String>,
+    permission: String,
+    prompt: String,
+) -> Result<(), String> {
+    let bin = find_claude(&app).ok_or("Claude CLI belum terpasang")?;
+    let session = safe_session(&session_id)?;
+    let dir = workspace::allowed_dir(&app, &project_dir)?;
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let model = MODEL_IDS
+        .iter()
+        .copied()
+        .find(|id| *id == model)
+        .ok_or("Model tidak dikenal")?;
+    let effort = match effort.as_deref() {
+        None => None,
+        Some(level) => Some(
+            EFFORT_LEVELS
+                .iter()
+                .copied()
+                .find(|item| *item == level)
+                .ok_or("Tingkat effort tidak dikenal")?,
+        ),
+    };
+    let permission = PERMISSION_MODES
+        .iter()
+        .copied()
+        .find(|mode| *mode == permission)
+        .ok_or("Mode izin tidak dikenal")?;
+
+    let mut slot = state
+        .child
+        .lock()
+        .map_err(|_| "Status agen rusak".to_string())?;
+    if slot.is_some() {
+        return Err("Agen masih berjalan".into());
+    }
+
+    // Project-only settings and strict MCP keep the user's global hooks and servers out of the app's agent.
+    let mut command = Command::new(bin);
+    command
+        .current_dir(&dir)
+        .arg("-p")
+        .arg(&prompt)
+        .args(["--output-format", "stream-json", "--verbose"])
+        .args(["--model", model])
+        .args(["--append-system-prompt", SYSTEM_PROMPT])
+        .args(["--tools", TOOLS, "--permission-mode", permission])
+        .args(["--setting-sources", "project", "--strict-mcp-config"])
+        .args(["--max-turns", MAX_TURNS])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(level) = effort {
+        command.args(["--effort", level]);
+    }
+    if resume {
+        command.args(["--resume", session]);
+    } else {
+        command.args(["--session-id", session]);
+    }
+
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let stdout = child.stdout.take().ok_or("stdout agen tidak tersedia")?;
+    let mut stderr = child.stderr.take().ok_or("stderr agen tidak tersedia")?;
+    *slot = Some(child);
+    drop(slot);
+
+    let app_for_thread = app.clone();
+    thread::spawn(move || {
+        let stderr_reader = thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            text
+        });
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(event) = serde_json::from_str::<Value>(&line) {
+                let _ = app_for_thread.emit(
+                    "agent-event",
+                    json!({ "runId": run_id.as_str(), "event": event }),
+                );
+            }
+        }
+        let stderr_text = stderr_reader.join().unwrap_or_default();
+        let status = app_for_thread
+            .state::<AgentState>()
+            .child
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .map(|mut child| child.wait());
+        let ok = matches!(status, Some(Ok(code)) if code.success());
+        let _ = app_for_thread.emit(
+            "agent-done",
+            json!({ "runId": run_id.as_str(), "ok": ok, "stderr": tail(&stderr_text) }),
+        );
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn agent_cancel(state: State<'_, AgentState>) -> Result<(), String> {
+    let mut slot = state
+        .child
+        .lock()
+        .map_err(|_| "Status agen rusak".to_string())?;
+    if let Some(child) = slot.as_mut() {
+        child.kill().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn project_html(app: AppHandle, project_dir: String, page: String) -> Result<Option<String>, String> {
+    let path = workspace::allowed_dir(&app, &project_dir)?.join(workspace::page_name(&page)?);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn project_attach(
+    app: AppHandle,
+    project_dir: String,
+    name: String,
+    data: Vec<u8>,
+) -> Result<String, String> {
+    const MAX_BYTES: usize = 20 * 1024 * 1024;
+    if data.len() > MAX_BYTES {
+        return Err("Berkas lebih dari 20 MB".into());
+    }
+    let base = Path::new(&name)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .map(sanitize_name)
+        .filter(|value| !value.is_empty())
+        .ok_or("Nama berkas tidak valid")?;
+    let dir = workspace::allowed_dir(&app, &project_dir)?;
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let mut candidate = base.clone();
+    let mut index = 2;
+    while dir.join(&candidate).exists() {
+        candidate = format!("{index}-{base}");
+        index += 1;
+    }
+    fs::write(dir.join(&candidate), data).map_err(|error| error.to_string())?;
+    Ok(candidate)
+}
+
+fn sanitize_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}

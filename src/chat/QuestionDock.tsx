@@ -1,0 +1,120 @@
+import { useState, type KeyboardEvent } from "react";
+import type { QuestionsItem } from "./model";
+
+interface QuestionDockProps {
+  item: QuestionsItem;
+  onAnswer: (itemId: string, questionId: string, value: string) => void;
+  onSubmit: (item: QuestionsItem) => void;
+  onSkip: (itemId: string) => void;
+}
+
+/**
+ * The agent's questions, one per step, docked above the composer. Next slides to the following
+ * question. The last step submits every answer as one message.
+ */
+export function QuestionDock({ item, onAnswer, onSubmit, onSkip }: QuestionDockProps) {
+  const [step, setStep] = useState(0);
+  const total = item.questions.length;
+  if (total === 0) return null;
+
+  const index = Math.min(step, total - 1);
+  const last = index === total - 1;
+  const answerOf = (questionId: string) => item.answers[questionId] ?? "";
+  const answered = (questionId: string) => answerOf(questionId).trim() !== "";
+  const complete = item.questions.every((question) => answered(question.id));
+  const current = item.questions[index];
+
+  const onInputKey = (event: KeyboardEvent<HTMLInputElement>, questionId: string) => {
+    if (event.key === "Enter" && answered(questionId) && !last) {
+      event.preventDefault();
+      setStep(index + 1);
+    }
+  };
+
+  return (
+    <section className="grill" aria-label="Pertanyaan dari agen">
+      <header className="grill-head">
+        <span>
+          Pertanyaan {index + 1} dari {total}
+        </span>
+        <span className="grill-dots" aria-hidden="true">
+          {item.questions.map((question, position) => (
+            <span
+              key={question.id}
+              data-state={position === index ? "current" : answered(question.id) ? "done" : "open"}
+            />
+          ))}
+        </span>
+        <button type="button" className="btn ghost" onClick={() => onSkip(item.id)}>
+          Lewati
+        </button>
+      </header>
+
+      <div className="grill-viewport">
+        <div
+          className="grill-track"
+          style={{ width: `${total * 100}%`, transform: `translateX(-${(index * 100) / total}%)` }}
+        >
+          {item.questions.map((question, position) => {
+            const value = answerOf(question.id);
+            const labels = question.options.map((option) => option.label);
+            const custom = value !== "" && !labels.includes(value) ? value : "";
+            return (
+              <div
+                key={question.id}
+                className="grill-step"
+                aria-hidden={position !== index}
+                style={{ width: `${100 / total}%` }}
+              >
+                <p className="grill-q">{question.question}</p>
+                <div className="grill-options" role="group" aria-label={question.question}>
+                  {question.options.map((option) => (
+                    <button
+                      key={option.label}
+                      type="button"
+                      className="grill-option"
+                      aria-pressed={value === option.label}
+                      onClick={() => onAnswer(item.id, question.id, option.label)}
+                    >
+                      <span>{option.label}</span>
+                      {option.description && <small>{option.description}</small>}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  className="grill-custom"
+                  aria-label="Jawaban sendiri"
+                  placeholder="Atau tulis jawaban sendiri..."
+                  value={custom}
+                  onChange={(event) => onAnswer(item.id, question.id, event.target.value)}
+                  onKeyDown={(event) => onInputKey(event, question.id)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <footer className="grill-foot">
+        <button type="button" className="btn ghost" disabled={index === 0} onClick={() => setStep(index - 1)}>
+          Kembali
+        </button>
+        {last ? (
+          <button type="button" className="btn primary" disabled={!complete} onClick={() => onSubmit(item)}>
+            Kirim
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!answered(current.id)}
+            onClick={() => setStep(index + 1)}
+          >
+            Berikutnya
+          </button>
+        )}
+      </footer>
+    </section>
+  );
+}

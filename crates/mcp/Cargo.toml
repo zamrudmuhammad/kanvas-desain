@@ -1,0 +1,10 @@
+[package]
+name = "kanvas-mcp"
+description = "MCP stdio server for Kanvas Desain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+dirs = "6"
