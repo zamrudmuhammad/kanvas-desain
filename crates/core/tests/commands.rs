@@ -1,13 +1,15 @@
 use kanvas_core::{ArtboardSpec, Command, Document, Editor, Error, Node, NodeKind, Page, TextSpec};
 
 fn rect(id: &str) -> Node {
-    Node::new(id, NodeKind::Rectangle).sized(100.0, 50.0).at(10.0, 20.0)
+    Node::new(id, NodeKind::Rectangle)
+        .sized(100.0, 50.0)
+        .at(10.0, 20.0)
 }
 
 fn create(id: &str) -> Command {
     Command::Create {
         parent: "a1".into(),
-        node: rect(id),
+        node: Box::new(rect(id)),
     }
 }
 
@@ -60,7 +62,7 @@ fn create_into_a_leaf_is_rejected() {
     let error = editor
         .execute(&[Command::Create {
             parent: "r1".into(),
-            node: Node::new("child", NodeKind::Rectangle),
+            node: Box::new(Node::new("child", NodeKind::Rectangle)),
         }])
         .unwrap_err();
     assert!(matches!(error, Error::NotAContainer(_)));
@@ -74,7 +76,7 @@ fn move_updates_absolute_position_of_each_target() {
             create("r1"),
             Command::Create {
                 parent: "a1".into(),
-                node: rect("r2"),
+                node: Box::new(rect("r2")),
             },
         ])
         .unwrap();
@@ -124,7 +126,7 @@ fn text_content_round_trips() {
     editor
         .execute(&[Command::Create {
             parent: "a1".into(),
-            node: Node::new("t1", NodeKind::Text).sized(200.0, 24.0),
+            node: Box::new(Node::new("t1", NodeKind::Text).sized(200.0, 24.0)),
         }])
         .unwrap();
     editor
@@ -206,7 +208,7 @@ fn delete_removes_the_whole_subtree() {
     editor
         .execute(&[Command::Create {
             parent: "a1".into(),
-            node: frame,
+            node: Box::new(frame),
         }])
         .unwrap();
     editor
@@ -328,9 +330,7 @@ fn preset_sets_the_artboard_mode() {
 
 #[test]
 fn artboard_mode_defaults_to_print_when_absent() {
-    let spec: kanvas_core::ArtboardSpec = serde_json::from_str(
-        r#"{"widthMm": 210, "heightMm": 297}"#,
-    )
-    .unwrap();
+    let spec: kanvas_core::ArtboardSpec =
+        serde_json::from_str(r#"{"widthMm": 210, "heightMm": 297}"#).unwrap();
     assert_eq!(spec.mode, kanvas_core::ArtboardMode::Print);
 }

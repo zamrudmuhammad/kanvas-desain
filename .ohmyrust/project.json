@@ -1,0 +1,9 @@
+{
+  "waivers": [
+    {
+      "rule": "CLONE_DENSITY",
+      "file": "crates/core/src/document.rs",
+      "reason": "Diff and undo engine: each Change stores owned before and after Node snapshots, and a Command batch clones the whole Document. The threshold of 8 targets ordinary app code. Move to Arc snapshots only if profiling shows clone cost."
+    }
+  ]
+}

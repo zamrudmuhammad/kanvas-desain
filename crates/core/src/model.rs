@@ -58,10 +58,7 @@ pub enum NodeKind {
 
 impl NodeKind {
     pub fn is_container(self) -> bool {
-        matches!(
-            self,
-            NodeKind::Artboard | NodeKind::Frame | NodeKind::Group
-        )
+        matches!(self, NodeKind::Artboard | NodeKind::Frame | NodeKind::Group)
     }
 
     pub fn accepts_children(self) -> bool {

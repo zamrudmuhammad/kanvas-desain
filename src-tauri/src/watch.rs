@@ -9,7 +9,9 @@ use crate::workspace;
 #[derive(Default)]
 pub struct WatchState(Mutex<Option<RecommendedWatcher>>);
 
-const PREVIEW_EXTENSIONS: &[&str] = &["html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "gif"];
+const PREVIEW_EXTENSIONS: &[&str] = &[
+    "html", "css", "js", "svg", "png", "jpg", "jpeg", "webp", "gif",
+];
 
 /// Watch one project folder. Emits `project-changed` with the folder path when a page or asset changes.
 /// Replaces the previous watch, so only the active project is watched.

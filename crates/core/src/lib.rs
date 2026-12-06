@@ -12,10 +12,10 @@ pub mod presets;
 
 pub use command::{Change, Command, Diff};
 pub use document::{BatchError, Editor, Error, solid, text_node};
-pub use presets::{ARTBOARD_PRESETS, ArtboardPreset, preset};
 pub use model::{
     ArtboardMode, ArtboardSpec, ColorSpace, CrossAlign, Document, Fill, FlexLayout, GradientStop,
     Id, ImageMode, ImageSpec, Justify, LayoutDirection, Node, NodeKind, NodeProps, Padding, Page,
     PathPoint, Rect, SizeMode, Sizing, Stroke, StrokeAlign, TextAlign, TextSpec, Unit,
     VerticalAlign,
 };
+pub use presets::{ARTBOARD_PRESETS, ArtboardPreset, preset};

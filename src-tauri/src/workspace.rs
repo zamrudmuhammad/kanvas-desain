@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 const ROOT_NAME: &str = "Kanvas Desain";
@@ -101,10 +101,10 @@ fn ensure_allowed(app: &AppHandle, dir: &str) -> Result<PathBuf, String> {
         }
     }
     for external in external_dirs(app) {
-        if let Ok(base) = fs::canonicalize(&external) {
-            if path == base || path.starts_with(&base) {
-                return Ok(path);
-            }
+        if let Ok(base) = fs::canonicalize(&external)
+            && (path == base || path.starts_with(&base))
+        {
+            return Ok(path);
         }
     }
     Err("Folder proyek di luar lokasi yang diizinkan".into())
@@ -141,7 +141,13 @@ fn remove_project_dir(path: &Path) -> Result<(), String> {
     fs::remove_dir_all(path).map_err(|error| error.to_string())
 }
 
-fn folder_entry(path: &Path, external: bool) -> Folder {
+/// Where a folder came from: the managed root, or a folder the user added from elsewhere.
+enum Origin {
+    Root,
+    External,
+}
+
+fn folder_entry(path: &Path, origin: Origin) -> Folder {
     Folder {
         name: path
             .file_name()
@@ -149,7 +155,7 @@ fn folder_entry(path: &Path, external: bool) -> Folder {
             .unwrap_or_default(),
         dir: path.display().to_string(),
         has_index: path.join("index.html").is_file(),
-        external,
+        external: matches!(origin, Origin::External),
     }
 }
 
@@ -203,17 +209,17 @@ pub fn folder_projects(app: AppHandle) -> Result<Vec<Folder>, String> {
         let path = entry.path();
         let hidden = entry.file_name().to_string_lossy().starts_with('.');
         if path.is_dir() && !hidden {
-            folders.push(folder_entry(&path, false));
+            folders.push(folder_entry(&path, Origin::Root));
         }
     }
     for dir in external_dirs(&app) {
-        if let Ok(path) = fs::canonicalize(&dir) {
-            if path.is_dir() {
-                folders.push(folder_entry(&path, true));
-            }
+        if let Ok(path) = fs::canonicalize(&dir)
+            && path.is_dir()
+        {
+            folders.push(folder_entry(&path, Origin::External));
         }
     }
-    folders.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    folders.sort_by_key(|folder| folder.name.to_lowercase());
     Ok(folders)
 }
 
@@ -227,7 +233,7 @@ pub fn folder_create(app: AppHandle, name: String) -> Result<Folder, String> {
         return Err("Nama folder sudah dipakai".into());
     }
     fs::create_dir(&dir).map_err(|error| error.to_string())?;
-    Ok(folder_entry(&dir, false))
+    Ok(folder_entry(&dir, Origin::Root))
 }
 
 /// Add an existing folder chosen with the native picker. Its files stay where they are.
@@ -243,7 +249,7 @@ pub fn folder_add(app: AppHandle, dir: String) -> Result<Folder, String> {
         dirs.push(display);
         save_external(&app, &dirs)?;
     }
-    Ok(folder_entry(&path, true))
+    Ok(folder_entry(&path, Origin::External))
 }
 
 /// Clone a Git repo into the root. Runs off the main thread; never prompts for credentials.
@@ -256,18 +262,22 @@ pub async fn folder_clone(
     if !valid_repo_url(&url) {
         return Err("URL repo tidak valid. Pakai https://, ssh://, atau git@".into());
     }
-    let name = match name.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+    let name = match name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         Some(value) => value.to_owned(),
         None => repo_name(&url).ok_or("Tidak bisa membaca nama repo dari URL")?,
     };
     let name = validate_name(&name)?.to_owned();
     let root = root_dir(&app)?;
-    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
     let dest = root.join(&name);
-    if dest.exists() {
-        return Err("Nama folder sudah dipakai".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Folder, String> {
+        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+        if dest.exists() {
+            return Err("Nama folder sudah dipakai".into());
+        }
         let output = Command::new("git")
             .env("GIT_TERMINAL_PROMPT", "0")
             .arg("clone")
@@ -285,7 +295,7 @@ pub async fn folder_clone(
                 stderr
             });
         }
-        Ok(folder_entry(&dest, false))
+        Ok(folder_entry(&dest, Origin::Root))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -356,18 +366,23 @@ pub fn project_reveal(app: AppHandle, dir: String, page: String) -> Result<(), S
 }
 
 /// Create a blank page at the top level of a project folder, using the first free `halaman-N.html`.
+/// Runs off the async runtime, like `folder_clone`.
 #[tauri::command]
-pub fn project_page_create(app: AppHandle, dir: String) -> Result<String, String> {
-    let root = allowed_dir(&app, &dir)?;
-    let mut index = 1;
-    let name = loop {
-        let candidate = format!("halaman-{index}.html");
-        if !root.join(&candidate).exists() {
-            break candidate;
-        }
-        index += 1;
-    };
-    let body = "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Halaman baru</title>\n</head>\n<body>\n</body>\n</html>\n";
-    std::fs::write(root.join(&name), body).map_err(|error| error.to_string())?;
-    Ok(name)
+pub async fn project_page_create(app: AppHandle, dir: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let root = allowed_dir(&app, &dir)?;
+        let mut index = 1;
+        let name = loop {
+            let candidate = format!("halaman-{index}.html");
+            if !root.join(&candidate).exists() {
+                break candidate;
+            }
+            index += 1;
+        };
+        let body = "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Halaman baru</title>\n</head>\n<body>\n</body>\n</html>\n";
+        fs::write(root.join(&name), body).map_err(|error| error.to_string())?;
+        Ok(name)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

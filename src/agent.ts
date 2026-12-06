@@ -49,7 +49,7 @@ export interface FolderEntry {
 export const claudeStatus = () => invoke<ClaudeStatus>("claude_status");
 export const setClaudePath = (path: string | null) => invoke<void>("claude_set_path", { path });
 export const installClaude = () => invoke<void>("claude_install");
-export const runAgent = (request: RunRequest) => invoke<void>("agent_run", { ...request });
+export const runAgent = (request: RunRequest) => invoke<void>("agent_run", { request });
 export const cancelAgent = () => invoke<void>("agent_cancel");
 export const readProjectHtml = (projectDir: string, page: string) =>
   invoke<string | null>("project_html", { projectDir, page });

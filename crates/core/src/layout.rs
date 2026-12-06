@@ -5,7 +5,9 @@
 //! top-down from the parent's final size, so the two never depend on each other.
 //! Text is not measured here: a text node hugs to its stored size.
 
-use crate::model::{CrossAlign, FlexLayout, Id, Justify, LayoutDirection, Node, Page, Rect, SizeMode};
+use crate::model::{
+    CrossAlign, FlexLayout, Id, Justify, LayoutDirection, Node, Page, Rect, SizeMode,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Placement {
@@ -86,7 +88,11 @@ fn is_pinned(node: &Node, dim: Dim) -> bool {
 }
 
 fn gap_total(gap: f32, count: usize) -> f32 {
-    if count > 1 { gap * (count - 1) as f32 } else { 0.0 }
+    if count > 1 {
+        gap * (count - 1) as f32
+    } else {
+        0.0
+    }
 }
 
 /// Size of a node as its parent measures it. A hugging axis of a container with layout
@@ -99,12 +105,21 @@ fn outer_size(node: &Node) -> Size {
     };
     match &node.layout {
         Some(layout)
-            if Dim::Width.mode(node) == SizeMode::Hug || Dim::Height.mode(node) == SizeMode::Hug =>
+            if Dim::Width.mode(node) == SizeMode::Hug
+                || Dim::Height.mode(node) == SizeMode::Hug =>
         {
             let content = content_size(node, layout);
             Size {
-                width: if Dim::Width.mode(node) == SizeMode::Hug { content.width } else { stored.width },
-                height: if Dim::Height.mode(node) == SizeMode::Hug { content.height } else { stored.height },
+                width: if Dim::Width.mode(node) == SizeMode::Hug {
+                    content.width
+                } else {
+                    stored.width
+                },
+                height: if Dim::Height.mode(node) == SizeMode::Hug {
+                    content.height
+                } else {
+                    stored.height
+                },
             }
         }
         _ => stored,
@@ -115,8 +130,16 @@ fn outer_size(node: &Node) -> Size {
 fn measured(node: &Node) -> Size {
     let size = outer_size(node);
     Size {
-        width: if Dim::Width.mode(node) == SizeMode::Fill { 0.0 } else { size.width },
-        height: if Dim::Height.mode(node) == SizeMode::Fill { 0.0 } else { size.height },
+        width: if Dim::Width.mode(node) == SizeMode::Fill {
+            0.0
+        } else {
+            size.width
+        },
+        height: if Dim::Height.mode(node) == SizeMode::Fill {
+            0.0
+        } else {
+            size.height
+        },
     }
 }
 
@@ -137,8 +160,14 @@ fn content_size(node: &Node, layout: &FlexLayout) -> Size {
     let main_len = main_start + main_end + main_sum + gap_total(layout.gap, count);
     let cross_len = cross_start + cross_end + cross_max;
     match main {
-        Dim::Width => Size { width: main_len, height: cross_len },
-        Dim::Height => Size { width: cross_len, height: main_len },
+        Dim::Width => Size {
+            width: main_len,
+            height: cross_len,
+        },
+        Dim::Height => Size {
+            width: cross_len,
+            height: main_len,
+        },
     }
 }
 
@@ -155,7 +184,10 @@ fn free_rect(node: &Node) -> Rect {
 
 fn place(node: &Node, rect: Rect, out: &mut Vec<Placement>) {
     if rect != node.absolute_bounds() {
-        out.push(Placement { id: node.id.clone(), rect });
+        out.push(Placement {
+            id: node.id.clone(),
+            rect,
+        });
     }
     match &node.layout {
         Some(layout) => place_children(

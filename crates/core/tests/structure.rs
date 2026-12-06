@@ -4,13 +4,15 @@ use kanvas_core::{
 };
 
 fn boxed(id: &str, x: f32, y: f32, width: f32, height: f32) -> Node {
-    Node::new(id, NodeKind::Rectangle).at(x, y).sized(width, height)
+    Node::new(id, NodeKind::Rectangle)
+        .at(x, y)
+        .sized(width, height)
 }
 
 fn create(parent: &str, node: Node) -> Command {
     Command::Create {
         parent: parent.into(),
-        node,
+        node: Box::new(node),
     }
 }
 
@@ -61,7 +63,10 @@ fn group_keeps_sibling_order_and_wraps_children_bounds() {
     let node = editor.document().node("g1").unwrap();
     assert_eq!(node.kind, NodeKind::Group);
     assert_eq!(node.name.as_deref(), Some("Grup"));
-    assert_eq!((node.x, node.y, node.width, node.height), (10.0, 20.0, 310.0, 300.0));
+    assert_eq!(
+        (node.x, node.y, node.width, node.height),
+        (10.0, 20.0, 310.0, 300.0)
+    );
     assert_eq!(child_ids(&editor, "g1"), ["r1", "r3"]);
     assert_eq!(geometry(&editor, "r1"), (0.0, 0.0, 100.0, 50.0));
     assert_eq!(geometry(&editor, "r3"), (290.0, 280.0, 20.0, 20.0));
@@ -110,12 +115,18 @@ fn group_rejects_invalid_selections_without_changing_the_document() {
     editor.execute(&[create("a1", frame)]).unwrap();
     let before = editor.document().clone();
 
-    assert!(matches!(editor.execute(&[group(&[], "g1", None)]), Err(Error::Invalid(_))));
+    assert!(matches!(
+        editor.execute(&[group(&[], "g1", None)]),
+        Err(Error::Invalid(_))
+    ));
     assert!(matches!(
         editor.execute(&[group(&["r1", "r4"], "g1", None)]),
         Err(Error::Invalid(_))
     ));
-    assert!(matches!(editor.execute(&[group(&["a1"], "g1", None)]), Err(Error::Invalid(_))));
+    assert!(matches!(
+        editor.execute(&[group(&["a1"], "g1", None)]),
+        Err(Error::Invalid(_))
+    ));
     assert!(matches!(
         editor.execute(&[group(&["r1", "missing"], "g1", None)]),
         Err(Error::NotFound(_))
@@ -172,7 +183,9 @@ fn ungroup_removes_an_empty_group() {
     editor
         .execute(&[create(
             "a1",
-            Node::new("g0", NodeKind::Group).at(0.0, 0.0).sized(10.0, 10.0),
+            Node::new("g0", NodeKind::Group)
+                .at(0.0, 0.0)
+                .sized(10.0, 10.0),
         )])
         .unwrap();
     editor
@@ -346,7 +359,11 @@ fn nested() -> Editor {
         .at(100.0, 100.0)
         .sized(400.0, 400.0)
         .with_child(boxed("r1", 10.0, 10.0, 100.0, 50.0))
-        .with_child(Node::new("g", NodeKind::Frame).at(5.0, 5.0).sized(50.0, 50.0));
+        .with_child(
+            Node::new("g", NodeKind::Frame)
+                .at(5.0, 5.0)
+                .sized(50.0, 50.0),
+        );
     let f2 = Node::new("f2", NodeKind::Frame)
         .at(50.0, 60.0)
         .sized(300.0, 300.0);
@@ -516,7 +533,10 @@ fn set_points_normalises_to_the_bounds_and_localises_the_points() {
     editor.execute(&[set_points("p1", points, None)]).unwrap();
 
     let path = editor.document().node("p1").unwrap();
-    assert_eq!((path.x, path.y, path.width, path.height), (100.0, 100.0, 100.0, 50.0));
+    assert_eq!(
+        (path.x, path.y, path.width, path.height),
+        (100.0, 100.0, 100.0, 50.0)
+    );
     assert_eq!(
         path.points,
         [
@@ -551,7 +571,10 @@ fn set_points_bounds_include_handles() {
     editor.execute(&[set_points("p1", points, None)]).unwrap();
 
     let path = editor.document().node("p1").unwrap();
-    assert_eq!((path.x, path.y, path.width, path.height), (-30.0, 0.0, 80.0, 10.0));
+    assert_eq!(
+        (path.x, path.y, path.width, path.height),
+        (-30.0, 0.0, 80.0, 10.0)
+    );
     assert_eq!(path.points[0].x, 30.0);
     assert_eq!(path.points[0].out, Some([0.0, 10.0]));
     assert_eq!(path.points[1].x, 80.0);
@@ -561,7 +584,11 @@ fn set_points_bounds_include_handles() {
 fn set_points_rejects_non_paths_and_fewer_than_two_points() {
     let mut editor = scene();
     let error = editor
-        .execute(&[set_points("r1", vec![vertex(0.0, 0.0), vertex(1.0, 1.0)], None)])
+        .execute(&[set_points(
+            "r1",
+            vec![vertex(0.0, 0.0), vertex(1.0, 1.0)],
+            None,
+        )])
         .unwrap_err();
     assert!(matches!(error, Error::Invalid(_)));
 
@@ -583,13 +610,17 @@ fn set_points_keeps_closed_when_omitted() {
     let mut editor = path_editor();
     let two = || vec![vertex(0.0, 0.0), vertex(10.0, 10.0)];
 
-    editor.execute(&[set_points("p1", two(), Some(true))]).unwrap();
+    editor
+        .execute(&[set_points("p1", two(), Some(true))])
+        .unwrap();
     assert!(editor.document().node("p1").unwrap().closed);
 
     editor.execute(&[set_points("p1", two(), None)]).unwrap();
     assert!(editor.document().node("p1").unwrap().closed);
 
-    editor.execute(&[set_points("p1", two(), Some(false))]).unwrap();
+    editor
+        .execute(&[set_points("p1", two(), Some(false))])
+        .unwrap();
     assert!(!editor.document().node("p1").unwrap().closed);
 }
 
@@ -598,7 +629,11 @@ fn set_points_undo_restores_the_previous_path() {
     let mut editor = path_editor();
     let before = editor.document().clone();
     editor
-        .execute(&[set_points("p1", vec![vertex(5.0, 5.0), vertex(9.0, 9.0)], Some(true))])
+        .execute(&[set_points(
+            "p1",
+            vec![vertex(5.0, 5.0), vertex(9.0, 9.0)],
+            Some(true),
+        )])
         .unwrap();
     editor.undo();
     assert_eq!(editor.document(), &before);
@@ -658,7 +693,10 @@ fn new_commands_use_the_contract_op_names_and_round_trip() {
             },
             "set_sizing",
         ),
-        (set_points("p", vec![vertex(0.0, 0.0), vertex(1.0, 1.0)], Some(true)), "set_points"),
+        (
+            set_points("p", vec![vertex(0.0, 0.0), vertex(1.0, 1.0)], Some(true)),
+            "set_points",
+        ),
     ];
 
     for (command, op) in &commands {
@@ -701,7 +739,9 @@ fn set_props_parses_only_the_fields_it_is_given() {
 
 #[test]
 fn node_without_new_fields_serializes_exactly_as_before() {
-    let node = Node::new("r1", NodeKind::Rectangle).at(1.0, 2.0).sized(3.0, 4.0);
+    let node = Node::new("r1", NodeKind::Rectangle)
+        .at(1.0, 2.0)
+        .sized(3.0, 4.0);
     let value = serde_json::to_value(&node).unwrap();
     let mut keys: Vec<&str> = value
         .as_object()
@@ -712,7 +752,9 @@ fn node_without_new_fields_serializes_exactly_as_before() {
     keys.sort();
     assert_eq!(
         keys,
-        ["enabled", "height", "id", "opacity", "rotation", "type", "width", "x", "y"]
+        [
+            "enabled", "height", "id", "opacity", "rotation", "type", "width", "x", "y"
+        ]
     );
 
     let old: Node =

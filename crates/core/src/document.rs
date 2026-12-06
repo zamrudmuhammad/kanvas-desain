@@ -68,9 +68,7 @@ impl Document {
     }
 
     pub fn page_of(&self, id: &str) -> Option<&Page> {
-        self.pages
-            .iter()
-            .find(|p| find(&p.children, id).is_some())
+        self.pages.iter().find(|p| find(&p.children, id).is_some())
     }
 
     pub fn all_ids(&self) -> Vec<Id> {
@@ -83,7 +81,8 @@ impl Document {
 
     /// Applies a batch atomically and returns what changed.
     pub fn apply(&mut self, commands: &[Command]) -> Result<Diff, Error> {
-        self.apply_indexed(commands).map_err(|failure| failure.error)
+        self.apply_indexed(commands)
+            .map_err(|failure| failure.error)
     }
 
     /// Applies a batch atomically, naming the command that failed.
@@ -111,6 +110,7 @@ impl Document {
     fn apply_one(&mut self, command: &Command, diff: &mut Diff) -> Result<(), Error> {
         match command {
             Command::Create { parent, node } => {
+                let node: &Node = node;
                 if !self.all_ids().iter().any(|id| id == &node.id) {
                     self.validate_subtree(node)?;
                 } else {
@@ -141,8 +141,10 @@ impl Document {
             }
             Command::Move { ids, dx, dy } => {
                 for id in ids {
-                    let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                    let node = self.node_mut(id).expect("checked above");
+                    let node = self
+                        .node_mut(id)
+                        .ok_or_else(|| Error::NotFound(id.clone()))?;
+                    let before = node.clone();
                     node.x += dx;
                     node.y += dy;
                     diff.changes.push(Change {
@@ -156,8 +158,10 @@ impl Document {
                 if *width < 0.0 || *height < 0.0 {
                     return Err(Error::Invalid("negative size".into()));
                 }
-                let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                let node = self.node_mut(id).expect("checked above");
+                let node = self
+                    .node_mut(id)
+                    .ok_or_else(|| Error::NotFound(id.clone()))?;
+                let before = node.clone();
                 node.width = *width;
                 node.height = *height;
                 diff.changes.push(Change {
@@ -167,8 +171,10 @@ impl Document {
                 });
             }
             Command::SetPosition { id, x, y } => {
-                let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                let node = self.node_mut(id).expect("checked above");
+                let node = self
+                    .node_mut(id)
+                    .ok_or_else(|| Error::NotFound(id.clone()))?;
+                let before = node.clone();
                 node.x = *x;
                 node.y = *y;
                 diff.changes.push(Change {
@@ -179,8 +185,10 @@ impl Document {
             }
             Command::SetFill { ids, fill } => {
                 for id in ids {
-                    let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                    let node = self.node_mut(id).expect("checked above");
+                    let node = self
+                        .node_mut(id)
+                        .ok_or_else(|| Error::NotFound(id.clone()))?;
+                    let before = node.clone();
                     node.fill = fill.clone();
                     diff.changes.push(Change {
                         id: id.clone(),
@@ -191,8 +199,10 @@ impl Document {
             }
             Command::SetStroke { ids, stroke } => {
                 for id in ids {
-                    let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                    let node = self.node_mut(id).expect("checked above");
+                    let node = self
+                        .node_mut(id)
+                        .ok_or_else(|| Error::NotFound(id.clone()))?;
+                    let before = node.clone();
                     node.stroke = stroke.clone();
                     diff.changes.push(Change {
                         id: id.clone(),
@@ -206,8 +216,10 @@ impl Document {
                     return Err(Error::Invalid("opacity outside 0..1".into()));
                 }
                 for id in ids {
-                    let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                    let node = self.node_mut(id).expect("checked above");
+                    let node = self
+                        .node_mut(id)
+                        .ok_or_else(|| Error::NotFound(id.clone()))?;
+                    let before = node.clone();
                     node.opacity = *opacity;
                     diff.changes.push(Change {
                         id: id.clone(),
@@ -217,8 +229,10 @@ impl Document {
                 }
             }
             Command::Rename { id, name } => {
-                let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                let node = self.node_mut(id).expect("checked above");
+                let node = self
+                    .node_mut(id)
+                    .ok_or_else(|| Error::NotFound(id.clone()))?;
+                let before = node.clone();
                 node.name = Some(name.clone());
                 diff.changes.push(Change {
                     id: id.clone(),
@@ -227,8 +241,10 @@ impl Document {
                 });
             }
             Command::SetText { id, text } => {
-                let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                let node = self.node_mut(id).expect("checked above");
+                let node = self
+                    .node_mut(id)
+                    .ok_or_else(|| Error::NotFound(id.clone()))?;
+                let before = node.clone();
                 if node.kind != NodeKind::Text {
                     return Err(Error::Invalid("not a text node".into()));
                 }
@@ -240,8 +256,10 @@ impl Document {
                 });
             }
             Command::SetArtboard { id, spec } => {
-                let before = self.node(id).cloned().ok_or(Error::NotFound(id.clone()))?;
-                let node = self.node_mut(id).expect("checked above");
+                let node = self
+                    .node_mut(id)
+                    .ok_or_else(|| Error::NotFound(id.clone()))?;
+                let before = node.clone();
                 if node.kind != NodeKind::Artboard {
                     return Err(Error::Invalid("not an artboard".into()));
                 }
@@ -359,7 +377,12 @@ impl Document {
         children.reverse();
 
         let (min_x, min_y, max_x, max_y) = children.iter().fold(
-            (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY),
+            (
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::NEG_INFINITY,
+            ),
             |(x0, y0, x1, y1), n| {
                 (
                     x0.min(n.x),
@@ -468,10 +491,14 @@ impl Document {
         Ok(())
     }
 
-    fn reparent(&mut self, id: &Id, parent: &Id, index: usize, diff: &mut Diff) -> Result<(), Error> {
-        let node = self
-            .node(id)
-            .ok_or_else(|| Error::NotFound(id.clone()))?;
+    fn reparent(
+        &mut self,
+        id: &Id,
+        parent: &Id,
+        index: usize,
+        diff: &mut Diff,
+    ) -> Result<(), Error> {
+        let node = self.node(id).ok_or_else(|| Error::NotFound(id.clone()))?;
         if node.kind == NodeKind::Artboard {
             return Err(Error::Invalid("artboards cannot be reparented".into()));
         }
@@ -510,7 +537,12 @@ impl Document {
         Ok(())
     }
 
-    fn set_layout(&mut self, id: &Id, layout: Option<FlexLayout>, diff: &mut Diff) -> Result<(), Error> {
+    fn set_layout(
+        &mut self,
+        id: &Id,
+        layout: Option<FlexLayout>,
+        diff: &mut Diff,
+    ) -> Result<(), Error> {
         let node = self
             .node_mut(id)
             .ok_or_else(|| Error::NotFound(id.clone()))?;
@@ -530,7 +562,12 @@ impl Document {
         Ok(())
     }
 
-    fn set_sizing(&mut self, ids: &[Id], sizing: Option<Sizing>, diff: &mut Diff) -> Result<(), Error> {
+    fn set_sizing(
+        &mut self,
+        ids: &[Id],
+        sizing: Option<Sizing>,
+        diff: &mut Diff,
+    ) -> Result<(), Error> {
         for id in ids {
             let node = self
                 .node_mut(id)
@@ -734,10 +771,10 @@ fn check_props(props: &NodeProps) -> Result<(), Error> {
     if let Some(radius) = props.radius {
         non_negative(radius, "radius")?;
     }
-    if let Some(opacity) = props.opacity {
-        if !(0.0..=1.0).contains(&opacity) {
-            return Err(Error::Invalid("opacity outside 0..1".into()));
-        }
+    if let Some(opacity) = props.opacity
+        && !(0.0..=1.0).contains(&opacity)
+    {
+        return Err(Error::Invalid("opacity outside 0..1".into()));
     }
     Ok(())
 }
@@ -818,15 +855,15 @@ fn apply_placements(pages: &mut [Page], placements: &[Placement]) -> Vec<Change>
     let mut befores = Vec::with_capacity(placements.len());
     let mut next = 0;
     for_each_node_mut(pages, &mut |node| {
-        if let Some(placement) = placements.get(next) {
-            if placement.id == node.id {
-                befores.push(node.clone());
-                node.x = placement.rect.x;
-                node.y = placement.rect.y;
-                node.width = placement.rect.width;
-                node.height = placement.rect.height;
-                next += 1;
-            }
+        if let Some(placement) = placements.get(next)
+            && placement.id == node.id
+        {
+            befores.push(node.clone());
+            node.x = placement.rect.x;
+            node.y = placement.rect.y;
+            node.width = placement.rect.width;
+            node.height = placement.rect.height;
+            next += 1;
         }
     });
 

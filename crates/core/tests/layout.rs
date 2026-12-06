@@ -36,7 +36,7 @@ fn frame_with(children: Vec<Node>, width: f32, height: f32) -> Editor {
     editor
         .execute(&[Command::Create {
             parent: "a1".into(),
-            node: frame,
+            node: Box::new(frame),
         }])
         .unwrap();
     editor
@@ -59,7 +59,11 @@ fn rect_of(editor: &Editor, id: &str) -> (f32, f32, f32, f32) {
 #[test]
 fn row_gap_and_padding_place_children_in_order() {
     let mut editor = frame_with(
-        vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0), boxed("C", 100.0, 50.0)],
+        vec![
+            boxed("A", 100.0, 50.0),
+            boxed("B", 100.0, 50.0),
+            boxed("C", 100.0, 50.0),
+        ],
         400.0,
         200.0,
     );
@@ -80,7 +84,11 @@ fn row_gap_and_padding_place_children_in_order() {
 #[test]
 fn column_stacks_children_with_gap() {
     let mut editor = frame_with(
-        vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0), boxed("C", 100.0, 50.0)],
+        vec![
+            boxed("A", 100.0, 50.0),
+            boxed("B", 100.0, 50.0),
+            boxed("C", 100.0, 50.0),
+        ],
         400.0,
         400.0,
     );
@@ -98,7 +106,11 @@ fn column_stacks_children_with_gap() {
 }
 
 fn three_boxes() -> Vec<Node> {
-    vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0), boxed("C", 100.0, 50.0)]
+    vec![
+        boxed("A", 100.0, 50.0),
+        boxed("B", 100.0, 50.0),
+        boxed("C", 100.0, 50.0),
+    ]
 }
 
 #[test]
@@ -200,7 +212,11 @@ fn align_stretch_fills_children_unless_their_cross_size_is_fixed() {
 
 #[test]
 fn hugging_container_takes_its_content_size() {
-    let mut editor = frame_with(vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0)], 400.0, 200.0);
+    let mut editor = frame_with(
+        vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0)],
+        400.0,
+        200.0,
+    );
     set_layout(
         &mut editor,
         "f1",
@@ -234,7 +250,7 @@ fn hugging_child_inside_a_flex_parent_uses_its_own_content() {
     editor
         .execute(&[Command::Create {
             parent: "a1".into(),
-            node: parent,
+            node: Box::new(parent),
         }])
         .unwrap();
     editor
@@ -293,7 +309,7 @@ fn fill_child_inside_a_hug_parent_resolves_to_zero_on_the_hug_axis() {
     editor
         .execute(&[Command::Create {
             parent: "a1".into(),
-            node: outer,
+            node: Box::new(outer),
         }])
         .unwrap();
     editor
@@ -364,7 +380,11 @@ fn hidden_child_is_excluded_from_the_flow_and_left_as_stored() {
 
 #[test]
 fn clearing_the_layout_keeps_the_solved_geometry() {
-    let mut editor = frame_with(vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0)], 400.0, 200.0);
+    let mut editor = frame_with(
+        vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0)],
+        400.0,
+        200.0,
+    );
     set_layout(
         &mut editor,
         "f1",
@@ -425,7 +445,11 @@ fn set_layout_rejects_non_containers_and_negative_values() {
 
 #[test]
 fn set_layout_undo_restores_the_exact_previous_document() {
-    let mut editor = frame_with(vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0)], 400.0, 200.0);
+    let mut editor = frame_with(
+        vec![boxed("A", 100.0, 50.0), boxed("B", 100.0, 50.0)],
+        400.0,
+        200.0,
+    );
     let before = editor.document().clone();
     set_layout(
         &mut editor,
@@ -476,11 +500,11 @@ fn child_created_into_a_flex_container_is_placed_by_the_solver() {
         .execute(&[
             Command::Create {
                 parent: "f1".into(),
-                node: boxed("A", 100.0, 50.0),
+                node: Box::new(boxed("A", 100.0, 50.0)),
             },
             Command::Create {
                 parent: "f1".into(),
-                node: boxed("B", 100.0, 50.0),
+                node: Box::new(boxed("B", 100.0, 50.0)),
             },
         ])
         .unwrap();
@@ -522,7 +546,7 @@ fn deeply_nested_hug_containers_solve_without_blowing_up() {
     editor
         .execute(&[Command::Create {
             parent: "a1".into(),
-            node: inner,
+            node: Box::new(inner),
         }])
         .unwrap();
     assert_eq!(rect_of(&editor, "f0"), (0.0, 0.0, 90.0, 90.0));

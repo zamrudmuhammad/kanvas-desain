@@ -13,7 +13,7 @@ use crate::model::{
 pub enum Command {
     Create {
         parent: Id,
-        node: Node,
+        node: Box<Node>,
     },
     Delete {
         ids: Vec<Id>,

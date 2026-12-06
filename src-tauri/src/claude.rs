@@ -5,10 +5,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
 
-use serde::Serialize;
+use crate::workspace;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
-use crate::workspace;
 
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
 const TOOLS: &str = "Read,Write,Edit,Glob,Grep";
@@ -58,15 +58,15 @@ impl ClaudeStatus {
 }
 
 fn find_claude(app: &AppHandle) -> Option<PathBuf> {
-    if let Some(path) = saved_claude_path(app).map(PathBuf::from) {
-        if path.is_file() {
-            return Some(path);
-        }
+    if let Some(path) = saved_claude_path(app).map(PathBuf::from)
+        && path.is_file()
+    {
+        return Some(path);
     }
-    if let Some(path) = std::env::var_os("CLAUDE_BIN").map(PathBuf::from) {
-        if path.is_file() {
-            return Some(path);
-        }
+    if let Some(path) = std::env::var_os("CLAUDE_BIN").map(PathBuf::from)
+        && path.is_file()
+    {
+        return Some(path);
     }
     // GUI apps do not inherit the shell PATH on macOS, so probe the install locations directly.
     let home = std::env::var_os("HOME")
@@ -84,7 +84,10 @@ fn find_claude(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn cli_config_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let root = app.path().app_config_dir().map_err(|error| error.to_string())?;
+    let root = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?;
     Ok(root.join("cli.json"))
 }
 
@@ -102,7 +105,6 @@ fn safe_session(id: &str) -> Result<&str, String> {
         Err("ID sesi tidak valid".into())
     }
 }
-
 
 fn tail(text: &str) -> String {
     let mut start = text.len().saturating_sub(STDERR_TAIL_BYTES);
@@ -168,7 +170,11 @@ pub async fn claude_install(app: AppHandle) -> Result<(), String> {
 fn install_claude(app: &AppHandle) -> Result<(), String> {
     let output = if cfg!(windows) {
         Command::new("powershell")
-            .args(["-NoProfile", "-Command", "irm https://claude.ai/install.ps1 | iex"])
+            .args([
+                "-NoProfile",
+                "-Command",
+                "irm https://claude.ai/install.ps1 | iex",
+            ])
             .output()
     } else {
         Command::new("/bin/bash")
@@ -186,15 +192,15 @@ fn install_claude(app: &AppHandle) -> Result<(), String> {
             message
         });
     }
-    find_claude(app)
-        .map(|_| ())
-        .ok_or_else(|| "Pemasangan selesai, tetapi Claude CLI tidak ditemukan di lokasi default.".into())
+    find_claude(app).map(|_| ()).ok_or_else(|| {
+        "Pemasangan selesai, tetapi Claude CLI tidak ditemukan di lokasi default.".into()
+    })
 }
 
-#[tauri::command]
-pub fn agent_run(
-    app: AppHandle,
-    state: State<'_, AgentState>,
+/// One agent run. The frontend sends these fields as a single `request` object.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRequest {
     run_id: String,
     project_dir: String,
     session_id: String,
@@ -203,7 +209,24 @@ pub fn agent_run(
     effort: Option<String>,
     permission: String,
     prompt: String,
+}
+
+#[tauri::command]
+pub fn agent_run(
+    app: AppHandle,
+    state: State<'_, AgentState>,
+    request: RunRequest,
 ) -> Result<(), String> {
+    let RunRequest {
+        run_id,
+        project_dir,
+        session_id,
+        resume,
+        model,
+        effort,
+        permission,
+        prompt,
+    } = request;
     let bin = find_claude(&app).ok_or("Claude CLI belum terpasang")?;
     let session = safe_session(&session_id)?;
     let dir = workspace::allowed_dir(&app, &project_dir)?;
@@ -312,7 +335,11 @@ pub fn agent_cancel(state: State<'_, AgentState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn project_html(app: AppHandle, project_dir: String, page: String) -> Result<Option<String>, String> {
+pub fn project_html(
+    app: AppHandle,
+    project_dir: String,
+    page: String,
+) -> Result<Option<String>, String> {
     let path = workspace::allowed_dir(&app, &project_dir)?.join(workspace::page_name(&page)?);
     if !path.is_file() {
         return Ok(None);

@@ -32,7 +32,10 @@ pub fn run() {
             workspace::project_page_create,
         ])
         .run(tauri::generate_context!())
-        .expect("failed to run Kanvas Desain");
+        .unwrap_or_else(|error| {
+            eprintln!("Kanvas Desain gagal dijalankan: {error}");
+            std::process::exit(1);
+        });
 }
 
 fn main() {

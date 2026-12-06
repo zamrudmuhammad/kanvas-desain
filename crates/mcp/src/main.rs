@@ -146,6 +146,8 @@ fn main() {
         if writeln!(stdout, "{response}").is_err() {
             break;
         }
-        let _ = stdout.flush();
+        if stdout.flush().is_err() {
+            break;
+        }
     }
 }
