@@ -1,0 +1,795 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { Icon } from "../icons";
+
+export type AnnotateMode = "element" | "region" | "draw";
+
+export interface AnnotateRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface AnnotateResult {
+  file: File;
+  label: string;
+  description: string;
+}
+
+interface Stroke {
+  points: { x: number; y: number }[];
+}
+
+interface ElementHit {
+  element: Element | null;
+  rect: AnnotateRect | null;
+  label: string;
+  frameTitle: string | null;
+  crossOrigin: boolean;
+  iframe?: HTMLIFrameElement;
+  innerX?: number;
+  innerY?: number;
+  crossOriginHit?: boolean;
+}
+
+interface AnnotateOverlayProps {
+  onClose: () => void;
+  onAttach: (result: AnnotateResult) => Promise<void>;
+}
+
+const MODES: { id: AnnotateMode; label: string }[] = [
+  { id: "element", label: "Element" },
+  { id: "region", label: "Region" },
+  { id: "draw", label: "Drawing" },
+];
+
+function describeElement(el: Element): string {
+  const tag = el.tagName.toLowerCase();
+  if (el.id) return `${tag}#${el.id}`;
+  const classes = Array.from(el.classList)
+    .filter((name) => name && !name.startsWith("annotate-"))
+    .slice(0, 2);
+  return classes.length > 0 ? `${tag}.${classes.join(".")}` : tag;
+}
+
+const APP_UI_SELECTOR =
+  ".chat, .chat-resizer, .sidebar, .tabstrip, .page-dock, .canvas-hud, .frame-head, .dialog-backdrop, .account-menu";
+
+function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
+  const stack = document.elementsFromPoint(clientX, clientY);
+  for (const el of stack) {
+    if (el.closest("[data-annotate-ui]")) continue;
+    if (el.closest(APP_UI_SELECTOR)) return false;
+    if (el.closest(".artboard-frame") || el.closest(".canvas")) return true;
+    return false;
+  }
+  return false;
+}
+
+function findElementAt(clientX: number, clientY: number): ElementHit | null {
+  if (!isInsideArtboardPanel(clientX, clientY)) return null;
+
+  const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>(".artboard-iframe"));
+  for (let i = iframes.length - 1; i >= 0; i--) {
+    const iframe = iframes[i];
+    const ir = iframe.getBoundingClientRect();
+    if (
+      clientX < ir.left ||
+      clientX > ir.right ||
+      clientY < ir.top ||
+      clientY > ir.bottom
+    ) {
+      continue;
+    }
+
+    try {
+        const scaleX = ir.width / (iframe.offsetWidth || ir.width || 1);
+        const scaleY = ir.height / (iframe.offsetHeight || ir.height || 1);
+        const innerX = (clientX - ir.left) / scaleX;
+        const innerY = (clientY - ir.top) / scaleY;
+        const doc = iframe.contentDocument;
+        if (doc) {
+          const innerList = doc.elementsFromPoint(innerX, innerY);
+          const inner =
+            innerList.find((el) => el !== doc.documentElement && el !== doc.body) ??
+            innerList.find((el) => el !== doc.documentElement);
+          if (inner) {
+            const er = inner.getBoundingClientRect();
+            return {
+              element: inner,
+              rect: {
+                x: ir.left + er.left * scaleX,
+                y: ir.top + er.top * scaleY,
+                width: Math.max(8, er.width * scaleX),
+                height: Math.max(8, er.height * scaleY),
+              },
+              label: describeElement(inner),
+              frameTitle: iframe.title || null,
+              crossOrigin: false,
+            };
+          }
+        }
+      } catch {
+        // Cross-origin URL frame: fall through to postMessage bridge.
+      }
+
+    const scaleX = ir.width / (iframe.offsetWidth || ir.width || 1);
+    const scaleY = ir.height / (iframe.offsetHeight || ir.height || 1);
+    return {
+      element: null,
+      rect: null,
+      label: `${iframe.title || "URL frame"} (drag area untuk anotasi)`,
+      frameTitle: iframe.title || null,
+      crossOrigin: true,
+      iframe,
+      innerX: (clientX - ir.left) / scaleX,
+      innerY: (clientY - ir.top) / scaleY,
+    };
+  }
+
+  return null;
+}
+
+function strokesBounds(strokes: Stroke[]): AnnotateRect | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const stroke of strokes) {
+    for (const pt of stroke.points) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  const pad = 16;
+  return {
+    x: Math.max(0, minX - pad),
+    y: Math.max(0, minY - pad),
+    width: Math.max(40, maxX - minX + pad * 2),
+    height: Math.max(40, maxY - minY + pad * 2),
+  };
+}
+
+function copyComputedStyles(source: Element, target: Element) {
+  const view = source.ownerDocument.defaultView;
+  if (!view) return;
+  const computed = view.getComputedStyle(source);
+  const styleText = Array.from(computed)
+    .map((prop) => `${prop}:${computed.getPropertyValue(prop)};`)
+    .join("");
+  if (target instanceof HTMLElement || target instanceof SVGElement) {
+    target.setAttribute("style", styleText);
+  }
+  const srcChildren = source.children;
+  const tgtChildren = target.children;
+  for (let i = 0; i < srcChildren.length && i < tgtChildren.length; i++) {
+    copyComputedStyles(srcChildren[i], tgtChildren[i]);
+  }
+}
+
+async function rasterizeElement(el: Element, width: number, height: number): Promise<HTMLImageElement | null> {
+  try {
+    const clone = el.cloneNode(true) as Element;
+    copyComputedStyles(el, clone);
+    const serialized = new XMLSerializer().serializeToString(clone);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(width)}" height="${Math.ceil(height)}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${serialized}</div></foreignObject></svg>`;
+    const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("SVG rasterize failed"));
+      img.src = url;
+    });
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+async function captureAnnotationPng(params: {
+  rect: AnnotateRect;
+  label: string;
+  description: string;
+  element: Element | null;
+  strokes: Stroke[];
+}): Promise<File> {
+  const { rect, label, description, element, strokes } = params;
+  const pad = 20;
+  const maxW = 1200;
+  const rawW = Math.max(160, Math.round(rect.width + pad * 2));
+  const rawH = Math.max(100, Math.round(rect.height + pad * 2));
+  const scale = rawW > maxW ? maxW / rawW : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(rawW * scale);
+  canvas.height = Math.round(rawH * scale);
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(0, 0, rawW, rawH);
+
+    if (element) {
+      const er = element.getBoundingClientRect();
+      const snapshot = await rasterizeElement(element, er.width || rect.width, er.height || rect.height);
+      if (snapshot) {
+        try {
+          ctx.drawImage(snapshot, pad, pad, rect.width, rect.height);
+        } catch {
+          // Ignore tainted image draw and keep clean card background.
+        }
+      }
+    }
+
+    // Highlight box
+    ctx.strokeStyle = "#2563eb";
+    ctx.lineWidth = 2;
+    ctx.fillStyle = "rgba(37, 99, 235, 0.06)";
+    ctx.fillRect(pad, pad, rect.width, rect.height);
+    ctx.strokeRect(pad, pad, rect.width, rect.height);
+
+    // Freehand strokes
+    if (strokes.length > 0) {
+      ctx.strokeStyle = "#ef4444";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (const stroke of strokes) {
+        if (stroke.points.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(stroke.points[0].x - rect.x + pad, stroke.points[0].y - rect.y + pad);
+        for (let i = 1; i < stroke.points.length; i++) {
+          ctx.lineTo(stroke.points[i].x - rect.x + pad, stroke.points[i].y - rect.y + pad);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // Label pill
+    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, sans-serif";
+    const textW = ctx.measureText(label).width;
+    const pillW = Math.min(rawW - pad * 2, textW + 14);
+    ctx.fillStyle = "#2563eb";
+    ctx.fillRect(pad, Math.max(2, pad - 20), pillW, 20);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(label, pad + 7, Math.max(15, pad - 6), pillW - 14);
+
+    if (description.trim() !== "") {
+      ctx.font = "500 11px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillStyle = "#334155";
+      ctx.fillText(description.trim(), pad, rawH - 6, rawW - pad * 2);
+    }
+  }
+
+  let blob: Blob | null = null;
+  try {
+    blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  } catch {
+    // Fallback if canvas got tainted by external assets inside foreignObject.
+    const fallback = document.createElement("canvas");
+    fallback.width = 480;
+    fallback.height = 180;
+    const fctx = fallback.getContext("2d");
+    if (fctx) {
+      fctx.fillStyle = "#f8fafc";
+      fctx.fillRect(0, 0, 480, 180);
+      fctx.strokeStyle = "#2563eb";
+      fctx.lineWidth = 2;
+      fctx.strokeRect(16, 16, 448, 148);
+      fctx.fillStyle = "#2563eb";
+      fctx.font = "600 13px -apple-system, sans-serif";
+      fctx.fillText(label, 28, 44);
+      fctx.fillStyle = "#475569";
+      fctx.font = "400 12px -apple-system, sans-serif";
+      fctx.fillText(`${Math.round(rect.width)} × ${Math.round(rect.height)} px`, 28, 68);
+      if (description.trim() !== "") {
+        fctx.fillStyle = "#0f172a";
+        fctx.fillText(description.trim(), 28, 102, 424);
+      }
+    }
+    blob = await new Promise<Blob | null>((resolve) => fallback.toBlob(resolve, "image/png"));
+  }
+
+  const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+  return new File([blob ?? new Blob()], `annotate-${stamp}.png`, { type: "image/png" });
+}
+
+export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
+  const [mode, setMode] = useState<AnnotateMode>("element");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hovered, setHovered] = useState<ElementHit | null>(null);
+  const [selected, setSelected] = useState<ElementHit | null>(null);
+  const [regionStart, setRegionStart] = useState<{ x: number; y: number } | null>(null);
+  const [regionRect, setRegionRect] = useState<AnnotateRect | null>(null);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [drawing, setDrawing] = useState(false);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [description, setDescription] = useState("");
+  const [attaching, setAttaching] = useState(false);
+  const drawCanvas = useRef<HTMLCanvasElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const querySeq = useRef(0);
+  const pendingQueries = useRef(new Map<number, HTMLIFrameElement>());
+  const bridgeActive = useRef(false);
+
+  const [crossOriginHint, setCrossOriginHint] = useState<{ x: number; y: number; label: string } | null>(null);
+
+  const activeBox = useMemo<{ rect: AnnotateRect; label: string; element: Element | null } | null>(() => {
+    if (mode === "element") {
+      if (regionRect) {
+        return {
+          rect: regionRect,
+          label: `region ${Math.round(regionRect.width)}×${Math.round(regionRect.height)}`,
+          element: null,
+        };
+      }
+      const target = selected ?? hovered;
+      if (!target || !target.rect) return null;
+      const prefix = target.frameTitle ? `${target.frameTitle} · ` : "";
+      return { rect: target.rect, label: `${prefix}${target.label}`, element: target.element };
+    }
+    if (mode === "region") {
+      if (!regionRect) return null;
+      return {
+        rect: regionRect,
+        label: `region ${Math.round(regionRect.width)}×${Math.round(regionRect.height)}`,
+        element: null,
+      };
+    }
+    const bounds = strokesBounds(strokes);
+    if (!bounds) return null;
+    return {
+      rect: bounds,
+      label: `drawing ${Math.round(bounds.width)}×${Math.round(bounds.height)}`,
+      element: null,
+    };
+  }, [mode, selected, hovered, regionRect, strokes]);
+
+  const hasSelection =
+    (mode === "element" && (selected !== null || (regionRect !== null && !regionStart))) ||
+    (mode === "region" && regionRect !== null && !regionStart) ||
+    (mode === "draw" && strokes.length > 0 && !drawing);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as
+        | {
+            type?: string;
+            id?: number;
+            select?: boolean;
+            clientX?: number;
+            clientY?: number;
+            label?: string;
+            rect?: AnnotateRect;
+          }
+        | undefined;
+      if (!data || data.type !== "kanvas-annotate-hit" || typeof data.id !== "number" || !data.rect) {
+        return;
+      }
+      const iframe = pendingQueries.current.get(data.id);
+      pendingQueries.current.delete(data.id);
+      if (!iframe) return;
+
+      bridgeActive.current = true;
+      const ir = iframe.getBoundingClientRect();
+      const scaleX = ir.width / (iframe.offsetWidth || ir.width || 1);
+      const scaleY = ir.height / (iframe.offsetHeight || ir.height || 1);
+      const hit: ElementHit = {
+        element: null,
+        rect: {
+          x: ir.left + data.rect.x * scaleX,
+          y: ir.top + data.rect.y * scaleY,
+          width: Math.max(8, data.rect.width * scaleX),
+          height: Math.max(8, data.rect.height * scaleY),
+        },
+        label: data.label ?? "element",
+        frameTitle: iframe.title || null,
+        crossOrigin: false,
+        crossOriginHit: true,
+      };
+      setCrossOriginHint(null);
+      if (data.select) {
+        setSelected(hit);
+        setAnchor({ x: data.clientX ?? ir.left, y: data.clientY ?? ir.top });
+        setTimeout(() => inputRef.current?.focus(), 0);
+      } else {
+        setHovered(hit);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  const queryCrossOriginIframe = useCallback(
+    (hit: ElementHit, clientX: number, clientY: number, select: boolean) => {
+      if (!hit.iframe || hit.innerX === undefined || hit.innerY === undefined) return;
+      const id = ++querySeq.current;
+      if (pendingQueries.current.size > 40) pendingQueries.current.clear();
+      pendingQueries.current.set(id, hit.iframe);
+      hit.iframe.contentWindow?.postMessage(
+        {
+          type: "kanvas-annotate-query",
+          id,
+          x: hit.innerX,
+          y: hit.innerY,
+          select,
+          clientX,
+          clientY,
+        },
+        "*",
+      );
+    },
+    [],
+  );
+
+  const clearSelection = useCallback(() => {
+    setSelected(null);
+    setHovered(null);
+    setRegionStart(null);
+    setRegionRect(null);
+    setStrokes([]);
+    setAnchor(null);
+    setCrossOriginHint(null);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (menuOpen) {
+        setMenuOpen(false);
+        return;
+      }
+      if (hasSelection) {
+        clearSelection();
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [clearSelection, hasSelection, menuOpen, onClose]);
+
+  useEffect(() => {
+    const canvas = drawCanvas.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const stroke of strokes) {
+      if (stroke.points.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+      for (let i = 1; i < stroke.points.length; i++) {
+        ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+      }
+      ctx.stroke();
+    }
+  }, [strokes]);
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (regionStart) {
+      const x = Math.min(regionStart.x, event.clientX);
+      const y = Math.min(regionStart.y, event.clientY);
+      const width = Math.abs(event.clientX - regionStart.x);
+      const height = Math.abs(event.clientY - regionStart.y);
+      setRegionRect({ x, y, width, height });
+      return;
+    }
+    if (mode === "element") {
+      if (selected || regionRect) return;
+      const hit = findElementAt(event.clientX, event.clientY);
+      if (hit?.crossOrigin) {
+        queryCrossOriginIframe(hit, event.clientX, event.clientY, false);
+        if (!bridgeActive.current) {
+          setHovered(null);
+          setCrossOriginHint({ x: event.clientX, y: event.clientY, label: hit.label });
+        }
+      } else {
+        setCrossOriginHint(null);
+        setHovered(hit);
+      }
+      return;
+    }
+    if (mode === "draw" && drawing) {
+      setStrokes((prev) => {
+        if (prev.length === 0) return prev;
+        const next = [...prev];
+        const last = next[next.length - 1];
+        next[next.length - 1] = {
+          points: [...last.points, { x: event.clientX, y: event.clientY }],
+        };
+        return next;
+      });
+    }
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    setMenuOpen(false);
+    if (!isInsideArtboardPanel(event.clientX, event.clientY)) return;
+
+    if (mode === "element") {
+      const hit = findElementAt(event.clientX, event.clientY);
+      if (hit && !hit.crossOrigin && hit.rect) {
+        setRegionRect(null);
+        setCrossOriginHint(null);
+        setSelected(hit);
+        setAnchor({ x: event.clientX, y: event.clientY });
+        setTimeout(() => inputRef.current?.focus(), 0);
+      } else if (hit?.crossOrigin) {
+        if (bridgeActive.current) {
+          setRegionRect(null);
+          setCrossOriginHint(null);
+          queryCrossOriginIframe(hit, event.clientX, event.clientY, true);
+        } else {
+          setSelected(null);
+          setCrossOriginHint(null);
+          const start = { x: event.clientX, y: event.clientY };
+          setRegionStart(start);
+          setRegionRect({ x: start.x, y: start.y, width: 0, height: 0 });
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+      }
+      return;
+    }
+    if (mode === "region") {
+      const start = { x: event.clientX, y: event.clientY };
+      setRegionStart(start);
+      setRegionRect({ x: start.x, y: start.y, width: 0, height: 0 });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (mode === "draw") {
+      setDrawing(true);
+      setStrokes((prev) => [...prev, { points: [{ x: event.clientX, y: event.clientY }] }]);
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (regionStart) {
+      setRegionStart(null);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      if (regionRect && (regionRect.width < 8 || regionRect.height < 8)) {
+        setRegionRect(null);
+      } else {
+        setAnchor({ x: event.clientX, y: event.clientY });
+        setTimeout(() => inputRef.current?.focus(), 0);
+      }
+      return;
+    }
+    if (mode === "draw" && drawing) {
+      setDrawing(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      setAnchor({ x: event.clientX, y: event.clientY });
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
+  };
+
+  const submitAttach = async () => {
+    if (attaching) return;
+    const target = activeBox ?? {
+      rect: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+      label: "viewport",
+      element: null,
+    };
+    if (!hasSelection && description.trim() === "") return;
+    setAttaching(true);
+    try {
+      const file = await captureAnnotationPng({
+        rect: target.rect,
+        label: target.label,
+        description,
+        element: target.element,
+        strokes,
+      });
+      await onAttach({
+        file,
+        label: target.label,
+        description: description.trim(),
+      });
+      onClose();
+    } finally {
+      setAttaching(false);
+    }
+  };
+
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void submitAttach();
+    }
+  };
+
+  const box = activeBox?.rect ?? null;
+  const tagTop = box ? Math.max(8, box.y - 24) : 8;
+
+  const barPos = useMemo(() => {
+    if (!hasSelection || !anchor) return null;
+    const barW = Math.min(420, window.innerWidth - 24);
+    const barH = 46;
+    const pad = 12;
+    const refBox = box ?? { x: anchor.x, y: anchor.y, width: 0, height: 0 };
+    const preferredLeft = anchor.x - barW / 2;
+    const left = Math.max(pad, Math.min(window.innerWidth - barW - pad, preferredLeft));
+    const below = refBox.y + refBox.height + 10;
+    const above = refBox.y - barH - 10;
+    const nearClick = anchor.y + 14;
+    let top: number;
+    if (below + barH <= window.innerHeight - pad) {
+      top = below;
+    } else if (above >= pad) {
+      top = above;
+    } else {
+      top = Math.max(pad, Math.min(window.innerHeight - barH - pad, nearClick));
+    }
+    return { left, top, width: barW };
+  }, [anchor, box, hasSelection]);
+
+  return (
+    <div
+      className="annotate-layer"
+      data-annotate-ui="true"
+      onPointerMove={onPointerMove}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      style={{ cursor: mode === "element" ? "pointer" : "crosshair" }}
+    >
+      <canvas ref={drawCanvas} className="annotate-canvas" />
+
+      {box && box.width > 0 && box.height > 0 && (
+        <>
+          <div
+            className="annotate-box"
+            style={{
+              left: box.x,
+              top: box.y,
+              width: box.width,
+              height: box.height,
+            }}
+          />
+          <div
+            className="annotate-tag"
+            style={{
+              left: Math.max(8, Math.min(window.innerWidth - 220, box.x)),
+              top: tagTop,
+            }}
+          >
+            {activeBox?.label}
+          </div>
+        </>
+      )}
+
+      {crossOriginHint && !box && (
+        <div
+          className="annotate-tag"
+          style={{
+            left: Math.max(8, Math.min(window.innerWidth - 260, crossOriginHint.x + 12)),
+            top: Math.max(52, crossOriginHint.y + 14),
+          }}
+        >
+          {crossOriginHint.label}
+        </div>
+      )}
+
+      {!hasSelection && (
+        <div
+          className="annotate-mode-pill"
+          data-annotate-ui="true"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {MODES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={mode === item.id ? "active" : undefined}
+              onClick={() => {
+                setMode(item.id);
+                clearSelection();
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {barPos && (
+        <div
+          className="annotate-bar"
+          data-annotate-ui="true"
+          style={{ left: barPos.left, top: barPos.top, width: barPos.width }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+        <div className="annotate-mode-wrap">
+          <button
+            type="button"
+            className="icon-btn small annotate-mode-btn"
+            aria-label="Mode anotasi"
+            title={`Mode: ${MODES.find((item) => item.id === mode)?.label ?? mode}`}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <Icon name="sliders" size={14} />
+          </button>
+          {menuOpen && (
+            <div className="annotate-menu" role="menu">
+              {MODES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={mode === item.id}
+                  className={mode === item.id ? "active" : undefined}
+                  onClick={() => {
+                    setMode(item.id);
+                    clearSelection();
+                    setMenuOpen(false);
+                  }}
+                >
+                  <span>{item.label}</span>
+                  {mode === item.id && <Icon name="check" size={13} />}
+                </button>
+              ))}
+              {hasSelection && (
+                <button
+                  type="button"
+                  className="annotate-clear"
+                  onClick={() => {
+                    clearSelection();
+                    setMenuOpen(false);
+                  }}
+                >
+                  Reset pilihan
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <input
+          ref={inputRef}
+          type="text"
+          className="annotate-input"
+          value={description}
+          placeholder="Describe the change..."
+          onChange={(event) => setDescription(event.target.value)}
+          onKeyDown={onInputKeyDown}
+        />
+
+        <button
+          type="button"
+          className="annotate-attach"
+          disabled={attaching || (!hasSelection && description.trim() === "")}
+          onClick={() => void submitAttach()}
+        >
+          {attaching ? "Attaching..." : "Attach"}
+        </button>
+        </div>
+      )}
+    </div>
+  );
+}

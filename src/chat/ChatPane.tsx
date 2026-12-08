@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ClaudeStatus } from "../agent";
 import { Icon } from "../icons";
 import type { Effort, Permission } from "../models";
@@ -52,6 +52,8 @@ interface ChatPaneProps {
   permission: Permission;
   usage: UsageStats;
   attachments: string[];
+  externalThumbs?: Record<string, string>;
+  annotateDraft?: { nonce: number; text: string } | null;
   onSelect: (selection: Selection) => void;
   onAddProvider: (provider: Provider) => void;
   onEffort: (effort: Effort) => void;
@@ -83,6 +85,8 @@ export function ChatPane(props: ChatPaneProps) {
     permission,
     usage,
     attachments,
+    externalThumbs,
+    annotateDraft,
     onSelect,
     onAddProvider,
     onEffort,
@@ -102,6 +106,14 @@ export function ChatPane(props: ChatPaneProps) {
   const [history, setHistory] = useState(false);
   const ready = status?.installed === true && status.loggedIn;
   const openQuestions = openQuestionsOf(chat.items);
+
+  useEffect(() => {
+    if (!annotateDraft) return;
+    setHistory(false);
+    setDraft((prev) =>
+      prev.trim() === "" ? annotateDraft.text : `${prev.trimEnd()}\n${annotateDraft.text}`,
+    );
+  }, [annotateDraft]);
 
   const submit = () => {
     if (!ready || running || blocked || draft.trim() === "") return;
@@ -248,6 +260,8 @@ export function ChatPane(props: ChatPaneProps) {
           usage={usage}
           onRefreshStatus={onRefreshStatus}
           attachments={attachments}
+          externalThumbs={externalThumbs}
+          focusNonce={annotateDraft?.nonce}
           onAttach={onAttach}
           onDetach={onDetach}
         />

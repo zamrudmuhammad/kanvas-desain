@@ -24,6 +24,11 @@ function subtitle(provider: Provider): string {
   return provider.baseUrl || "OpenAI-compatible";
 }
 
+function shortModelLabel(label: string, providerName: string): string {
+  const prefix = `${providerName} `;
+  return label.toLowerCase().startsWith(prefix.toLowerCase()) ? label.slice(prefix.length) : label;
+}
+
 /** Provider rail on the left, models of the chosen provider on the right. The popover is fixed to the trigger so the chat card's clipping does not cut it. */
 export function ModelPicker({
   selection,
@@ -167,8 +172,7 @@ export function ModelPicker({
                       onClick={() => choose(shown.id, item.id)}
                     >
                       <span className="mp-row-text">
-                        <span className="mp-row-name">{item.label}</span>
-                        {item.description !== "" && <span className="mp-row-desc">{item.description}</span>}
+                        <span className="mp-row-name">{shortModelLabel(item.label, shown.name)}</span>
                       </span>
                       {isSelected && <Icon name="check" size={15} />}
                     </button>
@@ -177,16 +181,7 @@ export function ModelPicker({
               </div>
               <div className="mp-foot">
                 {shown.kind === "claude" && supportsEffort ? (
-                  <label className="mp-reasoning">
-                    Reasoning
-                    <select value={effort} onChange={(event) => onEffort(event.target.value as Effort)}>
-                      {EFFORTS.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {item.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <EffortSlider effort={effort} onChange={onEffort} />
                 ) : (
                   <span>{shown.kind === "claude" ? "Model ini tanpa reasoning" : "Runner belum tersedia"}</span>
                 )}
@@ -195,6 +190,58 @@ export function ModelPicker({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+interface EffortSliderProps {
+  effort: Effort;
+  onChange: (effort: Effort) => void;
+}
+
+function EffortSlider({ effort, onChange }: EffortSliderProps) {
+  const index = Math.max(
+    0,
+    EFFORTS.findIndex((item) => item.value === effort),
+  );
+  const max = EFFORTS.length - 1;
+  const ratio = max > 0 ? index / max : 0;
+  const current = EFFORTS[index] ?? EFFORTS[0];
+
+  return (
+    <div className="mp-effort">
+      <span className="mp-effort-heading">Reasoning effort</span>
+      <span className="mp-effort-value">{current.label}</span>
+      <div className="mp-effort-track" style={{ "--ratio": ratio } as React.CSSProperties}>
+        <div className="mp-effort-fill" aria-hidden="true" />
+        {EFFORTS.map((item, idx) => {
+          const stepRatio = max > 0 ? idx / max : 0;
+          const state = idx < index ? "is-filled" : idx === index ? "is-current" : "is-empty";
+          return (
+            <span
+              key={item.value}
+              className={`mp-effort-dot ${state}`}
+              style={{ "--step": stepRatio } as React.CSSProperties}
+              aria-hidden="true"
+            />
+          );
+        })}
+        <span className="mp-effort-thumb" aria-hidden="true" />
+        <input
+          type="range"
+          className="mp-effort-input"
+          min={0}
+          max={max}
+          step={1}
+          value={index}
+          aria-label="Reasoning effort"
+          aria-valuetext={current.label}
+          onChange={(event) => {
+            const next = EFFORTS[Number(event.target.value)];
+            if (next) onChange(next.value);
+          }}
+        />
+      </div>
     </div>
   );
 }

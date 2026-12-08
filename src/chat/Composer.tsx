@@ -52,6 +52,8 @@ interface ComposerProps {
   usage: UsageStats;
   onRefreshStatus: () => void;
   attachments: string[];
+  externalThumbs?: Record<string, string>;
+  focusNonce?: number;
   onAttach: (files: File[]) => Promise<string[]>;
   onDetach: (name: string) => void;
 }
@@ -74,6 +76,8 @@ export function Composer({
   usage,
   onRefreshStatus,
   attachments,
+  externalThumbs,
+  focusNonce,
   onAttach,
   onDetach,
 }: ComposerProps) {
@@ -90,6 +94,10 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [value]);
+
+  useEffect(() => {
+    if (focusNonce) field.current?.focus();
+  }, [focusNonce]);
 
   // Previews of attachments that were sent or removed are released here.
   useEffect(() => {
@@ -158,7 +166,7 @@ export function Composer({
       {attachments.length > 0 && (
         <div className="attach-chips">
           {attachments.map((name) => {
-            const thumb = thumbs[name];
+            const thumb = thumbs[name] ?? externalThumbs?.[name];
             return (
               <span key={name} className={thumb ? "attach-card" : "attach-chip"}>
                 {thumb ? (

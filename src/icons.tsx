@@ -25,6 +25,9 @@ const PATHS = {
   settings: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4",
   history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
   chevronLeft: "M15 6l-6 6 6 6",
+  annotate:
+    "M9 9l5.5 12 2.1-4.8L21.5 14 9 9zM5.5 3.5v3M2.5 6.5h3M9 2.5l-1 2M4 10.5l-2 1",
+  sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4",
 } as const;
 
 export type IconName = keyof typeof PATHS;

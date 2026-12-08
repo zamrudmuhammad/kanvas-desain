@@ -188,7 +188,7 @@ function FrameCard({ item, html, projectDir, onPreset, onUrl, onRemove }: FrameC
               key={reloadKey}
               title={`Pratinjau ${name}`}
               srcDoc={html}
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-same-origin"
               className="artboard-iframe"
               style={{ pointerEvents: pointer }}
             />

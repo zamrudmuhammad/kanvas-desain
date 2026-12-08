@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { claudeStatus, installClaude, pageCreate, setClaudePath, type ClaudeStatus } from "./agent";
+import { claudeStatus, installClaude, isTauri, pageCreate, setClaudePath, type ClaudeStatus } from "./agent";
 import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
+import { AnnotateOverlay, type AnnotateResult } from "./annotate/AnnotateOverlay";
+import { Icon } from "./icons";
 import { ChatPane, type SessionItem } from "./chat/ChatPane";
 import { Frames } from "./preview/Artboard";
 import { Canvas, type CanvasHandle } from "./preview/Canvas";
@@ -49,6 +51,7 @@ function sidebarItems(
         title: project.title,
         running: projectIsRunning(workspace, id),
         active: id === activeId,
+        external: project.external,
       },
     ];
   });
@@ -77,10 +80,11 @@ export default function App() {
   const w = useWorkspace();
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [annotateOpen, setAnnotateOpen] = useState(false);
+  const [annotateDraft, setAnnotateDraft] = useState<{ nonce: number; text: string } | null>(null);
+  const [attachThumbs, setAttachThumbs] = useState<Record<string, string>>({});
   const [addOpen, setAddOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
-  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(
     () => localStorage.getItem(SIDEBAR_KEY) !== "0",
   );
@@ -159,6 +163,7 @@ export default function App() {
     document.documentElement.dataset.platform = navigator.userAgent.includes("Mac")
       ? "mac"
       : "other";
+    document.documentElement.dataset.tauri = isTauri() ? "1" : "0";
     void refreshStatus();
   }, []);
 
@@ -197,18 +202,33 @@ export default function App() {
     await refreshStatus();
   };
 
-  const confirmDelete = async () => {
-    if (pendingDelete === null) return;
-    setDeleteError(null);
-    try {
-      await w.removeProject(pendingDelete);
-      setPendingDelete(null);
-    } catch (reason) {
-      setDeleteError(String(reason));
+  useEffect(() => {
+    setAttachThumbs((prev) => {
+      const stale = Object.keys(prev).filter((name) => !w.attachments.includes(name));
+      if (stale.length === 0) return prev;
+      const next = { ...prev };
+      for (const name of stale) {
+        URL.revokeObjectURL(next[name]);
+        delete next[name];
+      }
+      return next;
+    });
+  }, [w.attachments]);
+
+  const handleAnnotateAttach = async ({ file, label, description }: AnnotateResult) => {
+    const [stored] = await w.attach([file]);
+    if (stored !== undefined) {
+      const url = URL.createObjectURL(file);
+      setAttachThumbs((prev) => ({ ...prev, [stored]: url }));
     }
+    const note = description !== "" ? `[${label}] ${description}` : `[${label}]`;
+    setAnnotateDraft({ nonce: Date.now(), text: note });
   };
 
-  const deleting = pendingDelete !== null ? workspace.projects[pendingDelete] : undefined;
+  const canAnnotate = Boolean(activeProject && activeSession);
+  useEffect(() => {
+    if (!canAnnotate && annotateOpen) setAnnotateOpen(false);
+  }, [canAnnotate, annotateOpen]);
 
   return (
     <div className="app">
@@ -220,10 +240,7 @@ export default function App() {
           onOpen={w.openFile}
           onNewDraft={() => void w.createDraft()}
           onAddProject={() => setAddOpen(true)}
-          onDelete={(id) => {
-            setDeleteError(null);
-            setPendingDelete(id);
-          }}
+          onDelete={w.removeProject}
           onSettings={() => setAccountOpen((open) => !open)}
         />
       )}
@@ -253,6 +270,18 @@ export default function App() {
                 onRemove={frames.removeUrl}
               />
             </Canvas>
+            <div className="canvas-annotate-corner">
+              <button
+                type="button"
+                className={annotateOpen ? "annotate-fab active" : "annotate-fab"}
+                aria-label="Annotate elements, regions, and drawings"
+                aria-pressed={annotateOpen}
+                title="Annotate elements, regions, and drawings"
+                onClick={() => setAnnotateOpen((open) => !open)}
+              >
+                <Icon name="annotate" size={16} />
+              </button>
+            </div>
             <PageDock
               entries={entries}
               activeKey={currentKey}
@@ -281,6 +310,8 @@ export default function App() {
               permission={w.permission}
               usage={w.usage}
               attachments={w.attachments}
+              externalThumbs={attachThumbs}
+              annotateDraft={annotateDraft}
               onSelect={w.setSelection}
               onAddProvider={addProvider}
               onEffort={w.setEffort}
@@ -315,35 +346,6 @@ export default function App() {
           onNew={w.createFolder}
         />
       )}
-      {deleting && (
-        <div className="dialog-backdrop" role="presentation">
-          <div className="dialog" role="alertdialog" aria-label="Konfirmasi">
-            <h3>
-              {deleting.external ? "Lepas" : "Hapus"} {deleting.title}?
-            </h3>
-            <p>
-              {deleting.external
-                ? "Folder hanya dilepas dari daftar. Filenya tetap ada di disk."
-                : deleting.source === "folder"
-                  ? "Folder beserta isinya dipindahkan ke Sampah."
-                  : "Draft beserta sesinya dipindahkan ke Sampah."}
-            </p>
-            {deleteError && (
-              <p className="cli-error" role="alert">
-                {deleteError}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button type="button" className="btn ghost" onClick={() => setPendingDelete(null)}>
-                Batal
-              </button>
-              <button type="button" className="btn primary" onClick={() => void confirmDelete()}>
-                {deleting.external ? "Lepas" : "Hapus"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {accountOpen && (
         <AccountMenu
           status={status}
@@ -352,6 +354,12 @@ export default function App() {
           onSetPath={setPath}
           onInstall={install}
           onClose={() => setAccountOpen(false)}
+        />
+      )}
+      {annotateOpen && canAnnotate && (
+        <AnnotateOverlay
+          onClose={() => setAnnotateOpen(false)}
+          onAttach={handleAnnotateAttach}
         />
       )}
     </div>

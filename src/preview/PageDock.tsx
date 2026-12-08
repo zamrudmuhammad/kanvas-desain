@@ -51,41 +51,41 @@ export function PageDock({ entries, activeKey, leftInset, onSelect, onAddBlank, 
             onSelect={onSelect}
           />
         ))}
-        <div className="page-add">
-          <button
-            type="button"
-            className="page-add-btn"
-            aria-label="Tambah halaman"
-            aria-expanded={menu}
-            onClick={() => setMenu((value) => !value)}
-          >
-            <Icon name="plus" size={18} />
-          </button>
-          {menu && (
-            <div className="page-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(false);
-                  onAddBlank();
-                }}
-              >
-                Halaman kosong
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(false);
-                  onAddUrl();
-                }}
-              >
-                URL live
-              </button>
-            </div>
-          )}
-        </div>
+      </div>
+      <div className="page-add">
+        <button
+          type="button"
+          className="page-add-btn"
+          aria-label="Tambah halaman"
+          aria-expanded={menu}
+          onClick={() => setMenu((value) => !value)}
+        >
+          <Icon name="plus" size={18} />
+        </button>
+        {menu && (
+          <div className="page-menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(false);
+                onAddBlank();
+              }}
+            >
+              Halaman kosong
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(false);
+                onAddUrl();
+              }}
+            >
+              URL live
+            </button>
+          </div>
+        )}
       </div>
       <span className="page-count">
         {entries.length === 0 ? "0/0" : `${Math.max(index, 0) + 1}/${entries.length}`}
