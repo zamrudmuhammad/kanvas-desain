@@ -130,7 +130,7 @@ export function useWorkspace() {
   }, []);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, contextInfo?: string) => {
       const current = latest.current;
       const sessionId = current.active !== null ? current.current[current.active] : undefined;
       const session = sessionId !== undefined ? current.sessions[sessionId] : undefined;
@@ -167,10 +167,13 @@ export function useWorkspace() {
       }
       const runId = crypto.randomUUID();
       const files = attachments[project.id] ?? [];
-      const outgoing =
-        files.length > 0
-          ? `Berkas terlampir di folder proyek (baca dengan alat Read): ${files.join(", ")}\n\n${prompt}`
-          : prompt;
+      const parts: string[] = [];
+      if (contextInfo && contextInfo.trim() !== "") parts.push(contextInfo.trim());
+      if (files.length > 0) {
+        parts.push(`Berkas terlampir di folder proyek (baca dengan alat Read): ${files.join(", ")}`);
+      }
+      parts.push(prompt);
+      const outgoing = parts.join("\n\n");
       runs.current.set(runId, session.id);
       dispatch({
         type: "chat",

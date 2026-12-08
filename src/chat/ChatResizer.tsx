@@ -2,6 +2,7 @@ import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 interface ChatResizerProps {
   width: number;
+  side: "left" | "right";
   min: number;
   /** Largest width allowed right now. The parent keeps room for the canvas. */
   limit: () => number;
@@ -12,7 +13,7 @@ interface ChatResizerProps {
  * Handle in the 12px gap between the chat card and the canvas card. Drag it, or use the arrow keys.
  * The handle is 8px wide and centered in the gap, so its left edge is width + 2.
  */
-export function ChatResizer({ width, min, limit, onWidth }: ChatResizerProps) {
+export function ChatResizer({ width, side, min, limit, onWidth }: ChatResizerProps) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const clamp = (value: number) => Math.round(Math.min(limit(), Math.max(min, value)));
 
@@ -23,7 +24,9 @@ export function ChatResizer({ width, min, limit, onWidth }: ChatResizerProps) {
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const origin = drag.current;
-    if (origin) onWidth(clamp(origin.width + event.clientX - origin.x));
+    if (!origin) return;
+    const delta = side === "left" ? event.clientX - origin.x : origin.x - event.clientX;
+    onWidth(clamp(origin.width + delta));
   };
 
   const endDrag = () => {
@@ -33,7 +36,8 @@ export function ChatResizer({ width, min, limit, onWidth }: ChatResizerProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
-    onWidth(clamp(width + (event.key === "ArrowRight" ? 16 : -16)));
+    const grow = side === "left" ? event.key === "ArrowRight" : event.key === "ArrowLeft";
+    onWidth(clamp(width + (grow ? 16 : -16)));
   };
 
   return (
@@ -46,7 +50,7 @@ export function ChatResizer({ width, min, limit, onWidth }: ChatResizerProps) {
       aria-valuenow={width}
       tabIndex={0}
       className="chat-resizer"
-      style={{ left: width + 2 }}
+      style={side === "left" ? { left: width + 2 } : { right: width + 2 }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

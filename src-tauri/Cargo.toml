@@ -6,16 +6,14 @@ edition.workspace = true
 license.workspace = true
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "3.0.0-alpha.4", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "3.0.0-alpha.6", features = [] }
+tauri-runtime-cef = "3.0.0-alpha.7"
 serde = { workspace = true }
 serde_json = { workspace = true }
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "3.0.0-alpha.4"
 notify = "6"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "=0.6.5"
-objc2-foundation = "=0.3.2"
-objc2-web-kit = "=0.3.2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "brotli", "deflate"] }
+tokio = { version = "1", features = ["net", "io-util", "rt"] }

@@ -34,6 +34,14 @@ function pastedName(file: File): string {
   return `tempel-${stamp}.${ext}`;
 }
 
+export interface SelectedFrameInfo {
+  key: string;
+  kind: "design" | "url";
+  label: string;
+  meta: string;
+  promptInfo: string;
+}
+
 interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
@@ -52,6 +60,7 @@ interface ComposerProps {
   usage: UsageStats;
   onRefreshStatus: () => void;
   attachments: string[];
+  selectedFrame?: SelectedFrameInfo | null;
   externalThumbs?: Record<string, string>;
   focusNonce?: number;
   onAttach: (files: File[]) => Promise<string[]>;
@@ -76,6 +85,7 @@ export function Composer({
   usage,
   onRefreshStatus,
   attachments,
+  selectedFrame,
   externalThumbs,
   focusNonce,
   onAttach,
@@ -163,6 +173,13 @@ export function Composer({
 
   return (
     <div className="composer">
+      {selectedFrame && (
+        <div className="composer-context" title={selectedFrame.promptInfo}>
+          <Icon name={selectedFrame.kind === "design" ? "file" : "monitor"} size={12} />
+          <span className="composer-context-label">{selectedFrame.label}</span>
+          <span className="composer-context-meta">{selectedFrame.meta}</span>
+        </div>
+      )}
       {attachments.length > 0 && (
         <div className="attach-chips">
           {attachments.map((name) => {

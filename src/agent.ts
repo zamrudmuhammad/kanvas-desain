@@ -110,69 +110,180 @@ const browserPages = new Map<string, Record<string, string>>([
 
 const browserDoneListeners = new Set<(done: AgentDone) => void>();
 
-export const claudeStatus = (): Promise<ClaudeStatus> =>
-  isTauri()
-    ? invoke<ClaudeStatus>("claude_status")
-    : Promise.resolve({
-        installed: true,
-        loggedIn: true,
-        authMethod: "browser-preview",
-        email: "preview@localhost",
-        orgName: null,
-        subscriptionType: "Browser Preview",
-        binaryPath: null,
-      });
+let serverAvailable: Promise<boolean> | null = null;
 
-export const setClaudePath = (path: string | null): Promise<void> =>
-  isTauri() ? invoke<void>("claude_set_path", { path }) : Promise.resolve();
+const hasServer = (): Promise<boolean> => {
+  if (isTauri() || typeof window === "undefined") return Promise.resolve(false);
+  if (!serverAvailable) {
+    serverAvailable = fetch("/api/claude_status", { method: "GET" })
+      .then((res) => res.ok)
+      .catch(() => false);
+  }
+  return serverAvailable;
+};
 
-export const installClaude = (): Promise<void> =>
-  isTauri() ? invoke<void>("claude_install") : Promise.resolve();
+async function apiGet<T>(path: string): Promise<T> {
+  const res = await fetch(path, { method: "GET" });
+  if (!res.ok) throw new Error((await res.text()) || res.statusText);
+  return (await res.json()) as T;
+}
 
-export const runAgent = (request: RunRequest): Promise<void> => {
+async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.text()) || res.statusText);
+  return (await res.json()) as T;
+}
+
+const wsAgentEventListeners = new Set<(envelope: AgentEnvelope) => void>();
+const wsAgentDoneListeners = new Set<(done: AgentDone) => void>();
+const wsProjectListeners = new Set<(dir: string) => void>();
+let wsSocket: WebSocket | null = null;
+let wsReconnectTimer: number | null = null;
+
+const ensureWs = () => {
+  if (wsSocket && (wsSocket.readyState === WebSocket.OPEN || wsSocket.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
+  wsSocket = socket;
+
+  socket.onmessage = (msg) => {
+    try {
+      const parsed = JSON.parse(String(msg.data)) as { event?: string; payload?: unknown };
+      if (parsed.event === "agent-event" && parsed.payload) {
+        wsAgentEventListeners.forEach((fn) => fn(parsed.payload as AgentEnvelope));
+      } else if (parsed.event === "agent-done" && parsed.payload) {
+        wsAgentDoneListeners.forEach((fn) => fn(parsed.payload as AgentDone));
+      } else if (parsed.event === "project-changed" && typeof parsed.payload === "string") {
+        const dir = parsed.payload;
+        wsProjectListeners.forEach((fn) => fn(dir));
+      }
+    } catch {
+      // Ignore malformed frames.
+    }
+  };
+
+  socket.onclose = () => {
+    if (wsSocket === socket) wsSocket = null;
+    const hasListeners =
+      wsAgentEventListeners.size > 0 ||
+      wsAgentDoneListeners.size > 0 ||
+      wsProjectListeners.size > 0;
+    if (hasListeners && wsReconnectTimer === null) {
+      wsReconnectTimer = window.setTimeout(() => {
+        wsReconnectTimer = null;
+        ensureWs();
+      }, 1500);
+    }
+  };
+};
+
+export const claudeStatus = async (): Promise<ClaudeStatus> => {
+  if (isTauri()) return invoke<ClaudeStatus>("claude_status");
+  if (await hasServer()) return apiGet<ClaudeStatus>("/api/claude_status");
+  return {
+    installed: true,
+    loggedIn: true,
+    authMethod: "browser-preview",
+    email: "preview@localhost",
+    orgName: null,
+    subscriptionType: "Browser Preview",
+    binaryPath: null,
+  };
+};
+
+export const setClaudePath = async (path: string | null): Promise<void> => {
+  if (isTauri()) return invoke<void>("claude_set_path", { path });
+  if (await hasServer()) return apiPost<void>("/api/claude_set_path", { path });
+};
+
+export const installClaude = async (): Promise<void> => {
+  if (isTauri()) return invoke<void>("claude_install");
+  if (await hasServer()) return apiPost<void>("/api/claude_install", {});
+};
+
+export const runAgent = async (request: RunRequest): Promise<void> => {
   if (isTauri()) return invoke<void>("agent_run", { request });
+  if (await hasServer()) return apiPost<void>("/api/agent_run", { request });
   queueMicrotask(() => {
     const notice: AgentDone = {
       runId: request.runId,
       ok: false,
-      stderr: "Mode browser preview: jalankan aplikasi Tauri (npm run tauri dev) untuk menjalankan Claude CLI.",
+      stderr: "Mode browser preview: jalankan kanvas-server atau Tauri untuk menjalankan Claude CLI.",
     };
     browserDoneListeners.forEach((listener) => listener(notice));
   });
-  return Promise.resolve();
 };
 
-export const cancelAgent = (): Promise<void> =>
-  isTauri() ? invoke<void>("agent_cancel") : Promise.resolve();
+export const cancelAgent = async (): Promise<void> => {
+  if (isTauri()) return invoke<void>("agent_cancel");
+  if (await hasServer()) return apiPost<void>("/api/agent_cancel", {});
+};
 
-export const readProjectHtml = (projectDir: string, page: string): Promise<string | null> =>
-  isTauri()
-    ? invoke<string | null>("project_html", { projectDir, page })
-    : Promise.resolve(browserPages.get(projectDir)?.[page] ?? null);
+export const readProjectHtml = async (projectDir: string, page: string): Promise<string | null> => {
+  if (isTauri()) return invoke<string | null>("project_html", { projectDir, page });
+  if (await hasServer()) return apiPost<string | null>("/api/project_html", { projectDir, page });
+  return browserPages.get(projectDir)?.[page] ?? null;
+};
 
-export const projectPages = (dir: string): Promise<string[]> =>
-  isTauri()
-    ? invoke<string[]>("project_pages", { dir })
-    : Promise.resolve(Object.keys(browserPages.get(dir) ?? {}));
+export const writeProjectHtml = async (
+  projectDir: string,
+  page: string,
+  html: string,
+): Promise<void> => {
+  if (isTauri()) return invoke<void>("project_write_html", { projectDir, page, html });
+  const prev = browserPages.get(projectDir) ?? {};
+  browserPages.set(projectDir, { ...prev, [page]: html });
+};
 
-export const watchProject = (dir: string): Promise<void> =>
-  isTauri() ? invoke<void>("watch_project", { dir }) : Promise.resolve();
+export const readDesignSceneFile = async (projectDir: string): Promise<string | null> => {
+  if (isTauri()) return invoke<string | null>("design_scene_read", { projectDir });
+  return null;
+};
 
-export const attachFile = (projectDir: string, name: string, data: number[]): Promise<string> =>
-  isTauri() ? invoke<string>("project_attach", { projectDir, name, data }) : Promise.resolve(name);
+export const writeDesignSceneFile = async (projectDir: string, json: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("design_scene_write", { projectDir, json });
+};
 
-export const draftCreate = (): Promise<string> => {
+export const projectPages = async (dir: string): Promise<string[]> => {
+  if (isTauri()) return invoke<string[]>("project_pages", { dir });
+  if (await hasServer()) return apiPost<string[]>("/api/project_pages", { dir });
+  return Object.keys(browserPages.get(dir) ?? {});
+};
+
+export const watchProject = async (dir: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("watch_project", { dir });
+  if (await hasServer()) return apiPost<void>("/api/watch_project", { dir });
+};
+
+export const attachFile = async (projectDir: string, name: string, data: number[]): Promise<string> => {
+  if (isTauri()) return invoke<string>("project_attach", { projectDir, name, data });
+  if (await hasServer()) return apiPost<string>("/api/project_attach", { projectDir, name, data });
+  return name;
+};
+
+export const draftCreate = async (): Promise<string> => {
   if (isTauri()) return invoke<string>("draft_create");
+  if (await hasServer()) return apiPost<string>("/api/draft_create", {});
   const dir = `/browser-preview/draft-${crypto.randomUUID().slice(0, 8)}`;
   browserPages.set(dir, { "index.html": SAMPLE_HTML });
-  return Promise.resolve(dir);
+  return dir;
 };
 
-export const folderProjects = (): Promise<FolderEntry[]> =>
-  isTauri() ? invoke<FolderEntry[]>("folder_projects") : Promise.resolve([...browserFolders.values()]);
+export const folderProjects = async (): Promise<FolderEntry[]> => {
+  if (isTauri()) return invoke<FolderEntry[]>("folder_projects");
+  if (await hasServer()) return apiGet<FolderEntry[]>("/api/folder_projects");
+  return [...browserFolders.values()];
+};
 
-export const folderCreate = (name: string): Promise<FolderEntry> => {
+export const folderCreate = async (name: string): Promise<FolderEntry> => {
   if (isTauri()) return invoke<FolderEntry>("folder_create", { name });
+  if (await hasServer()) return apiPost<FolderEntry>("/api/folder_create", { name });
   const entry: FolderEntry = {
     name,
     dir: `/browser-preview/${name}`,
@@ -181,43 +292,59 @@ export const folderCreate = (name: string): Promise<FolderEntry> => {
   };
   browserFolders.set(entry.dir, entry);
   browserPages.set(entry.dir, { "index.html": SAMPLE_HTML });
-  return Promise.resolve(entry);
+  return entry;
 };
 
-export const folderAdd = (dir: string): Promise<FolderEntry> => {
+export const folderAdd = async (dir: string): Promise<FolderEntry> => {
   if (isTauri()) return invoke<FolderEntry>("folder_add", { dir });
+  if (await hasServer()) return apiPost<FolderEntry>("/api/folder_add", { dir });
   const name = dir.split("/").filter(Boolean).pop() ?? "folder";
   const entry: FolderEntry = { name, dir, hasIndex: true, external: true };
   browserFolders.set(dir, entry);
   browserPages.set(dir, { "index.html": SAMPLE_HTML });
-  return Promise.resolve(entry);
+  return entry;
 };
 
-export const folderClone = (url: string, name: string | null): Promise<FolderEntry> => {
+export const folderClone = async (url: string, name: string | null): Promise<FolderEntry> => {
   if (isTauri()) return invoke<FolderEntry>("folder_clone", { url, name });
+  if (await hasServer()) return apiPost<FolderEntry>("/api/folder_clone", { url, name });
   const folderName =
     name?.trim() || url.split("/").pop()?.replace(/\.git$/, "") || "cloned-preview";
   return folderCreate(folderName);
 };
 
-export const folderForget = (dir: string): Promise<void> => {
+export const folderForget = async (dir: string): Promise<void> => {
   if (isTauri()) return invoke<void>("folder_forget", { dir });
+  if (await hasServer()) return apiPost<void>("/api/folder_forget", { dir });
   browserFolders.delete(dir);
-  return Promise.resolve();
 };
 
-export const projectRemove = (dir: string): Promise<void> => {
+export const projectRemove = async (dir: string): Promise<void> => {
   if (isTauri()) return invoke<void>("project_remove", { dir });
+  if (await hasServer()) return apiPost<void>("/api/project_remove", { dir });
   browserFolders.delete(dir);
   browserPages.delete(dir);
-  return Promise.resolve();
 };
 
-export const projectReveal = (dir: string, page: string): Promise<void> =>
-  isTauri() ? invoke<void>("project_reveal", { dir, page }) : Promise.resolve();
+export const projectReveal = async (dir: string, page: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("project_reveal", { dir, page });
+  if (await hasServer()) return apiPost<void>("/api/project_reveal", { dir, page });
+};
 
-export const pageCreate = (dir: string): Promise<string> => {
+export const proxyUrl = async (url: string): Promise<string> => {
+  if (isTauri()) return invoke<string>("proxy_url", { url }).catch(() => url);
+  if (await hasServer()) return apiPost<string>("/api/proxy_url", { url }).catch(() => url);
+  return url;
+};
+
+export const pickFolder = async (): Promise<string | null | undefined> => {
+  if (await hasServer()) return apiPost<string | null>("/api/pick_folder", {});
+  return undefined;
+};
+
+export const pageCreate = async (dir: string): Promise<string> => {
   if (isTauri()) return invoke<string>("project_page_create", { dir });
+  if (await hasServer()) return apiPost<string>("/api/project_page_create", { dir });
   const pages = browserPages.get(dir) ?? {};
   let index = Object.keys(pages).length + 1;
   let filename = `page-${index}.html`;
@@ -226,37 +353,58 @@ export const pageCreate = (dir: string): Promise<string> => {
     filename = `page-${index}.html`;
   }
   browserPages.set(dir, { ...pages, [filename]: SAMPLE_HTML });
-  return Promise.resolve(filename);
+  return filename;
 };
 
 export async function listenProjectChanged(
   projectDir: string,
   onChange: () => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) return () => undefined;
-  return listen<string>("project-changed", (event) => {
-    if (event.payload === projectDir) onChange();
-  });
+  if (isTauri()) {
+    return listen<string>("project-changed", (event) => {
+      if (event.payload === projectDir) onChange();
+    });
+  }
+  if (await hasServer()) {
+    const handler = (dir: string) => {
+      if (dir === projectDir) onChange();
+    };
+    wsProjectListeners.add(handler);
+    ensureWs();
+    return () => {
+      wsProjectListeners.delete(handler);
+    };
+  }
+  return () => undefined;
 }
 
 export async function listenAgent(
   onEvent: (envelope: AgentEnvelope) => void,
   onDone: (done: AgentDone) => void,
 ): Promise<UnlistenFn> {
-  if (!isTauri()) {
-    browserDoneListeners.add(onDone);
+  if (isTauri()) {
+    const unlistenEvent = await listen<AgentEnvelope>("agent-event", (message) =>
+      onEvent(message.payload),
+    );
+    const unlistenDone = await listen<AgentDone>("agent-done", (message) =>
+      onDone(message.payload),
+    );
     return () => {
-      browserDoneListeners.delete(onDone);
+      unlistenEvent();
+      unlistenDone();
     };
   }
-  const unlistenEvent = await listen<AgentEnvelope>("agent-event", (message) =>
-    onEvent(message.payload),
-  );
-  const unlistenDone = await listen<AgentDone>("agent-done", (message) =>
-    onDone(message.payload),
-  );
+  if (await hasServer()) {
+    wsAgentEventListeners.add(onEvent);
+    wsAgentDoneListeners.add(onDone);
+    ensureWs();
+    return () => {
+      wsAgentEventListeners.delete(onEvent);
+      wsAgentDoneListeners.delete(onDone);
+    };
+  }
+  browserDoneListeners.add(onDone);
   return () => {
-    unlistenEvent();
-    unlistenDone();
+    browserDoneListeners.delete(onDone);
   };
 }

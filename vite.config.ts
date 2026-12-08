@@ -8,5 +8,12 @@ export default defineConfig({
     port: 4005,
     strictPort: true,
     watch: { ignored: ["**/src-tauri/**", "**/crates/**"] },
+    proxy: {
+      "/api": "http://127.0.0.1:4006",
+      "/ws": {
+        target: "ws://127.0.0.1:4006",
+        ws: true,
+      },
+    },
   },
 });

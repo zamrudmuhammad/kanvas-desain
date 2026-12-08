@@ -77,7 +77,7 @@ function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
 function findElementAt(clientX: number, clientY: number): ElementHit | null {
   if (!isInsideArtboardPanel(clientX, clientY)) return null;
 
-  const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>(".artboard-iframe"));
+  const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.artboard-iframe"));
   for (let i = iframes.length - 1; i >= 0; i--) {
     const iframe = iframes[i];
     const ir = iframe.getBoundingClientRect();

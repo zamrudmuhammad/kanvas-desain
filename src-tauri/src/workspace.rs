@@ -345,23 +345,43 @@ pub fn page_name(page: &str) -> Result<&str, String> {
 #[tauri::command]
 pub fn project_reveal(app: AppHandle, dir: String, page: String) -> Result<(), String> {
     let root = allowed_dir(&app, &dir)?;
-    let file = root.join(page_name(&page)?);
-    if !file.is_file() {
-        return Err("Berkas halaman tidak ditemukan".into());
-    }
+    let target = if page.trim().is_empty() {
+        if !root.is_dir() {
+            return Err("Folder proyek tidak ditemukan".into());
+        }
+        root
+    } else {
+        let file = root.join(page_name(&page)?);
+        if !file.is_file() {
+            return Err("Berkas halaman tidak ditemukan".into());
+        }
+        file
+    };
+
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(&file)
+        let mut cmd = std::process::Command::new("open");
+        if target.is_file() {
+            cmd.arg("-R");
+        }
+        cmd.arg(&target).spawn().map_err(|error| error.to_string())?;
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&target)
             .spawn()
             .map_err(|error| error.to_string())?;
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let _ = file;
-        Err("Tampilkan di Finder hanya tersedia di macOS".into())
+        std::process::Command::new("xdg-open")
+            .arg(&target)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }
 

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
-import type { ClaudeStatus } from "../agent";
+import { useEffect, useRef, useState } from "react";
+import { projectReveal, type ClaudeStatus } from "../agent";
 import { Icon } from "../icons";
+import { useDismiss } from "./useDismiss";
 import type { Effort, Permission } from "../models";
 import type { Provider, Selection } from "../providers";
-import { Composer } from "./Composer";
+import { Composer, type SelectedFrameInfo } from "./Composer";
 import { Message, Notice } from "./Message";
 import { QuestionDock } from "./QuestionDock";
 import { ThinkingStrip } from "./ThinkingStrip";
@@ -40,6 +41,10 @@ export interface SessionItem {
 
 interface ChatPaneProps {
   width: number;
+  side: "left" | "right";
+  onToggleSide: () => void;
+  projectDir: string;
+  projectKind: "draft" | "folder";
   chat: ChatState;
   sessions: SessionItem[];
   activeSessionId: string;
@@ -52,6 +57,7 @@ interface ChatPaneProps {
   permission: Permission;
   usage: UsageStats;
   attachments: string[];
+  selectedFrame?: SelectedFrameInfo | null;
   externalThumbs?: Record<string, string>;
   annotateDraft?: { nonce: number; text: string } | null;
   onSelect: (selection: Selection) => void;
@@ -61,7 +67,7 @@ interface ChatPaneProps {
   onAttach: (files: File[]) => Promise<string[]>;
   onDetach: (name: string) => void;
   onRefreshStatus: () => void;
-  onSend: (text: string) => void;
+  onSend: (text: string, contextInfo?: string) => void;
   onStop: () => void;
   onNewSession: () => void;
   onSelectSession: (sessionId: string) => void;
@@ -73,6 +79,10 @@ interface ChatPaneProps {
 export function ChatPane(props: ChatPaneProps) {
   const {
     width,
+    side,
+    onToggleSide,
+    projectDir,
+    projectKind,
     chat,
     sessions,
     activeSessionId,
@@ -85,6 +95,7 @@ export function ChatPane(props: ChatPaneProps) {
     permission,
     usage,
     attachments,
+    selectedFrame,
     externalThumbs,
     annotateDraft,
     onSelect,
@@ -104,6 +115,9 @@ export function ChatPane(props: ChatPaneProps) {
   } = props;
   const [draft, setDraft] = useState("");
   const [history, setHistory] = useState(false);
+  const [folderMenu, setFolderMenu] = useState(false);
+  const folderMenuRef = useRef<HTMLDivElement>(null);
+  useDismiss(folderMenu, folderMenuRef, () => setFolderMenu(false));
   const ready = status?.installed === true && status.loggedIn;
   const openQuestions = openQuestionsOf(chat.items);
 
@@ -117,7 +131,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   const submit = () => {
     if (!ready || running || blocked || draft.trim() === "") return;
-    onSend(draft);
+    onSend(draft, selectedFrame?.promptInfo);
     setDraft("");
   };
 
@@ -137,6 +151,17 @@ export function ChatPane(props: ChatPaneProps) {
         )}
         <span className="chat-title">{history ? "Riwayat sesi" : chat.title}</span>
         <span className="chat-actions">
+          {!history && (
+            <button
+              type="button"
+              className="chat-side-btn"
+              aria-label={side === "left" ? "Pindah agen ke kanan" : "Pindah agen ke kiri"}
+              title={side === "left" ? "Pindah agen ke kanan" : "Pindah agen ke kiri"}
+              onClick={onToggleSide}
+            >
+              {side === "left" ? "Kanan →" : "← Kiri"}
+            </button>
+          )}
           {!history && (
             <button
               type="button"
@@ -260,11 +285,50 @@ export function ChatPane(props: ChatPaneProps) {
           usage={usage}
           onRefreshStatus={onRefreshStatus}
           attachments={attachments}
+          selectedFrame={selectedFrame}
           externalThumbs={externalThumbs}
           focusNonce={annotateDraft?.nonce}
           onAttach={onAttach}
           onDetach={onDetach}
         />
+        <div className="chat-project-bar" ref={folderMenuRef}>
+          <div className="chat-project-anchor">
+            <button
+              type="button"
+              className="chat-project-btn"
+              aria-expanded={folderMenu}
+              onClick={() => setFolderMenu((open) => !open)}
+              title={projectDir}
+            >
+              <Icon name="folder" size={13} />
+              <span className="chat-project-name">
+                {projectDir.split(/[\\/]/).filter(Boolean).pop() || projectDir}
+              </span>
+            </button>
+            {folderMenu && (
+              <div className="chat-project-popover" role="dialog" aria-label="Info folder proyek">
+                <div className="chat-project-path" title={projectDir}>
+                  {projectDir.replace(/^\/Users\/[^/]+/, "~")}
+                </div>
+                <div className="chat-project-divider" />
+                <button
+                  type="button"
+                  className="chat-project-action"
+                  onClick={() => {
+                    setFolderMenu(false);
+                    void projectReveal(projectDir, "");
+                  }}
+                >
+                  <Icon name="external" size={13} />
+                  <span>Buka folder</span>
+                </button>
+              </div>
+            )}
+          </div>
+          <span className="chat-project-meta">
+            {projectKind === "draft" ? "Draft" : "Folder lokal"}
+          </span>
+        </div>
       </div>
     </section>
   );

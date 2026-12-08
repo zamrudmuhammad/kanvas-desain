@@ -26,17 +26,30 @@ const FOCUS_MS = 260;
 const TOP_PAD = 56;
 const BOTTOM_PAD = 120;
 const RIGHT_PAD = 24;
-const SHOW_FPS = import.meta.env.DEV;
+const SHOW_FPS = true;
+
+const ZOOM_STEP = 0.2;
 
 function clamp(value: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
+}
+
+function snapZoom(value: number): number {
+  return clamp(Math.max(ZOOM_STEP, Math.round(value / ZOOM_STEP) * ZOOM_STEP));
 }
 
 interface CanvasProps {
   children: ReactNode;
   /** Width the chat column covers on the left of the canvas. Focus and fit keep frames clear of it. */
   leftInset: number;
+  marqueeMode?: boolean;
+  spacePanning?: boolean;
   onFitAll: () => void;
+  onBackgroundClick?: () => void;
+  renderBackdrop?: (camera: {
+    latest: React.MutableRefObject<View>;
+    subscribe: (listener: (view: View) => void) => () => void;
+  }) => ReactNode;
 }
 
 /**
@@ -47,7 +60,7 @@ interface CanvasProps {
  * Input only updates `latest`; paint writes the DOM directly, so pan and zoom never render React.
  */
 export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
-  { children, leftInset, onFitAll },
+  { children, leftInset, marqueeMode = false, spacePanning = false, onFitAll, onBackgroundClick, renderBackdrop },
   ref,
 ) {
   const root = useRef<HTMLDivElement>(null);
@@ -59,26 +72,48 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   const frame = useRef<number | null>(null);
   const moving = useRef<number | null>(null);
   const tween = useRef<number | null>(null);
-  const drag = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; originX: number; originY: number; onEmpty: boolean } | null>(null);
+  const wheelZoomAccum = useRef(0);
+  const lastVarScale = useRef<number | null>(null);
+  const lastHudScale = useRef<number | null>(null);
+  const cameraListeners = useRef(new Set<(view: View) => void>());
+
+  const subscribeCamera = useCallback((listener: (view: View) => void) => {
+    cameraListeners.current.add(listener);
+    return () => {
+      cameraListeners.current.delete(listener);
+    };
+  }, []);
+
+  const syncScaleVars = useCallback((scale: number) => {
+    const element = world.current;
+    if (!element || lastVarScale.current === scale) return;
+    lastVarScale.current = scale;
+    element.style.setProperty("--s", String(scale));
+    element.style.setProperty("--inv", String(1 / scale));
+  }, []);
 
   const paint = useCallback(() => {
     frame.current = null;
     const view = latest.current;
     const element = world.current;
     if (element) {
-      element.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
-      element.style.setProperty("--s", String(view.scale));
-      element.style.setProperty("--inv", String(1 / view.scale));
+      element.style.transform = `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`;
+      if (lastVarScale.current === null) syncScaleVars(view.scale);
     }
-    if (label.current) label.current.textContent = `${Math.round(view.scale * 100)}%`;
-    if (slider.current) slider.current.value = String(Math.round(view.scale * 100));
-  }, []);
+    if (lastHudScale.current !== view.scale) {
+      lastHudScale.current = view.scale;
+      if (label.current) label.current.textContent = `${Math.round(view.scale * 100)}%`;
+      if (slider.current) slider.current.value = String(Math.round(view.scale * 100));
+    }
+    cameraListeners.current.forEach((listener) => listener(view));
+  }, [syncScaleVars]);
 
   const commit = useCallback(() => {
     if (frame.current === null) frame.current = requestAnimationFrame(paint);
   }, [paint]);
 
-  // Keeps the world on its own compositing layer while panning. Released once input settles.
+  // Keeps the world on its own compositing layer while panning/zooming. Syncs header scale vars once input settles.
   const markMoving = useCallback(() => {
     const element = root.current;
     if (!element) return;
@@ -87,8 +122,9 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     moving.current = window.setTimeout(() => {
       element.classList.remove("moving");
       moving.current = null;
+      syncScaleVars(latest.current.scale);
     }, MOVING_MS);
-  }, []);
+  }, [syncScaleVars]);
 
   const stopTween = useCallback(() => {
     if (tween.current !== null) {
@@ -111,11 +147,16 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
           scale: from.scale + (target.scale - from.scale) * eased,
         };
         commit();
-        tween.current = t < 1 ? requestAnimationFrame(step) : null;
+        if (t < 1) {
+          tween.current = requestAnimationFrame(step);
+        } else {
+          tween.current = null;
+          syncScaleVars(target.scale);
+        }
       };
       tween.current = requestAnimationFrame(step);
     },
-    [commit, stopTween],
+    [commit, stopTween, syncScaleVars],
   );
 
   const zoomAt = useCallback(
@@ -128,9 +169,10 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
         x: px - (px - current.x) * ratio,
         y: py - (py - current.y) * ratio,
       };
+      markMoving();
       commit();
     },
-    [commit],
+    [commit, markMoving],
   );
 
   const center = useCallback(() => {
@@ -201,9 +243,14 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       event.preventDefault();
       stopTween();
       if (event.ctrlKey || event.metaKey) {
+        wheelZoomAccum.current += event.deltaY;
+        if (Math.abs(wheelZoomAccum.current) < 36) return;
+        const dir = wheelZoomAccum.current < 0 ? 1 : -1;
+        wheelZoomAccum.current = 0;
+        const next = snapZoom(latest.current.scale + dir * ZOOM_STEP);
+        if (next === latest.current.scale) return;
         const rect = element.getBoundingClientRect();
-        const factor = Math.exp(-event.deltaY * 0.0015);
-        zoomAt(event.clientX - rect.left, event.clientY - rect.top, latest.current.scale * factor);
+        zoomAt(event.clientX - rect.left, event.clientY - rect.top, next);
       } else {
         const current = latest.current;
         latest.current = { ...current, x: current.x - event.deltaX, y: current.y - event.deltaY };
@@ -217,7 +264,8 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const onEmpty = !(event.target as HTMLElement).closest(".artboard, .chat, .canvas-zoom");
-    if (!(event.button === 1 || (event.button === 0 && onEmpty))) return;
+    const canPanLeft = event.button === 0 && (spacePanning || (onEmpty && !marqueeMode));
+    if (!(event.button === 1 || canPanLeft)) return;
     event.preventDefault();
     stopTween();
     drag.current = {
@@ -225,6 +273,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       y: event.clientY,
       originX: latest.current.x,
       originY: latest.current.y,
+      onEmpty,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     event.currentTarget.classList.add("panning");
@@ -244,8 +293,12 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   };
 
   const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+    const origin = drag.current;
     drag.current = null;
     event.currentTarget.classList.remove("panning");
+    if (origin && origin.onEmpty && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 4) {
+      onBackgroundClick?.();
+    }
   };
 
   return (
@@ -257,6 +310,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
+      {renderBackdrop?.({ latest, subscribe: subscribeCamera })}
       <div ref={world} className="canvas-world">
         {children}
       </div>
@@ -272,7 +326,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
           onClick={() => {
             stopTween();
             const { x, y } = center();
-            zoomAt(x, y, latest.current.scale / 1.2);
+            zoomAt(x, y, snapZoom(latest.current.scale - ZOOM_STEP));
           }}
         >
           −
@@ -281,14 +335,15 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
           ref={slider}
           type="range"
           className="zoom-slider"
-          min={10}
+          min={20}
           max={300}
+          step={20}
           defaultValue={Math.round(INITIAL_VIEW.scale * 100)}
           aria-label="Zoom kanvas"
           onChange={(event) => {
             stopTween();
             const { x, y } = center();
-            zoomAt(x, y, Number(event.target.value) / 100);
+            zoomAt(x, y, snapZoom(Number(event.target.value) / 100));
           }}
         />
         <button
@@ -298,7 +353,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
           onClick={() => {
             stopTween();
             const { x, y } = center();
-            zoomAt(x, y, latest.current.scale * 1.2);
+            zoomAt(x, y, snapZoom(latest.current.scale + ZOOM_STEP));
           }}
         >
           +

@@ -1,5 +1,5 @@
-import { useState, type CSSProperties } from "react";
-import { projectReveal } from "../agent";
+import { useEffect, useState, type CSSProperties } from "react";
+import { projectReveal, proxyUrl } from "../agent";
 import { Icon } from "../icons";
 import {
   DESIGN_PRESETS,
@@ -19,6 +19,8 @@ interface FramesProps {
   htmls: Record<string, string>;
   store: FrameStore;
   projectDir: string | null;
+  selectedKey?: string | null;
+  onSelect?: (key: string) => void;
   onPreset: (key: string, preset: string) => void;
   onUrl: (id: string, url: string) => void;
   onRemove: (id: string) => void;
@@ -28,7 +30,17 @@ interface FramesProps {
  * Every frame on the canvas, in one row: design pages from the project folder, then live URL frames.
  * Frames keep their preset size; the canvas transform scales them, so each page keeps its own layout.
  */
-export function Frames({ pages, htmls, store, projectDir, onPreset, onUrl, onRemove }: FramesProps) {
+export function Frames({
+  pages,
+  htmls,
+  store,
+  projectDir,
+  selectedKey = null,
+  onSelect,
+  onPreset,
+  onUrl,
+  onRemove,
+}: FramesProps) {
   const placed = layoutFrames(pages, store);
   if (placed.length === 0) {
     return (
@@ -53,6 +65,8 @@ export function Frames({ pages, htmls, store, projectDir, onPreset, onUrl, onRem
           item={item}
           html={item.page === undefined ? undefined : htmls[item.page]}
           projectDir={projectDir}
+          selected={item.key === selectedKey}
+          onSelect={onSelect}
           onPreset={onPreset}
           onUrl={onUrl}
           onRemove={onRemove}
@@ -66,19 +80,37 @@ interface FrameCardProps {
   item: PlacedFrame;
   html: string | undefined;
   projectDir: string | null;
+  selected: boolean;
+  onSelect?: (key: string) => void;
   onPreset: (key: string, preset: string) => void;
   onUrl: (id: string, url: string) => void;
   onRemove: (id: string) => void;
 }
 
-function FrameCard({ item, html, projectDir, onPreset, onUrl, onRemove }: FrameCardProps) {
+function FrameCard({ item, html, projectDir, selected, onSelect, onPreset, onUrl, onRemove }: FrameCardProps) {
   const [mode, setMode] = useState<"preview" | "code">("preview");
   const [interactive, setInteractive] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [draft, setDraft] = useState(item.url?.url ?? "");
+  const [proxiedUrl, setProxiedUrl] = useState<string | null>(null);
   const isDesign = item.kind === "design";
   const place = frameVars(item.x, item.width, item.height);
   const pointer = interactive ? "auto" : "none";
+
+  const urlHref = item.url?.url ?? "";
+  useEffect(() => {
+    if (isDesign || urlHref === "") {
+      setProxiedUrl(null);
+      return;
+    }
+    let active = true;
+    void proxyUrl(urlHref).then((resolved) => {
+      if (active) setProxiedUrl(resolved);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isDesign, urlHref]);
 
   const options = isDesign ? [...WEB_PRESETS, ...DESIGN_PRESETS] : WEB_PRESETS;
 
@@ -126,7 +158,11 @@ function FrameCard({ item, html, projectDir, onPreset, onUrl, onRemove }: FrameC
     const path = projectDir === null ? name : `${projectDir}/${name}`;
     const folder = projectDir?.split("/").pop() ?? "";
     return (
-      <div className="frame artboard" style={place}>
+      <div
+        className={selected ? "frame artboard selected" : "frame artboard"}
+        style={place}
+        onPointerDown={() => onSelect?.(item.key)}
+      >
         <div className="frame-head">
           <Icon name="file" size={14} />
           <span className="frame-title">{name}</span>
@@ -207,7 +243,11 @@ function FrameCard({ item, html, projectDir, onPreset, onUrl, onRemove }: FrameC
   };
 
   return (
-    <div className="frame artboard" style={place}>
+    <div
+      className={selected ? "frame artboard selected" : "frame artboard"}
+      style={place}
+      onPointerDown={() => onSelect?.(item.key)}
+    >
       <div className="frame-head">
         <Icon name="monitor" size={14} />
         <input
@@ -248,7 +288,7 @@ function FrameCard({ item, html, projectDir, onPreset, onUrl, onRemove }: FrameC
           <iframe
             key={reloadKey}
             title={url.url}
-            src={url.url}
+            src={proxiedUrl ?? url.url}
             sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
             className="artboard-iframe"
             style={{ pointerEvents: pointer }}

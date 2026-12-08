@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { Icon } from "../icons";
+import { ClaudeLogo, Icon } from "../icons";
 import { EFFORTS, modelInfo, type Effort, type ModelId } from "../models";
 import { OPENAI_BASE_URL, parseModelList, type Provider, type Selection } from "../providers";
 import { useDismiss } from "./useDismiss";
@@ -96,7 +96,11 @@ export function ModelPicker({
         aria-expanded={open}
         onClick={toggle}
       >
-        <Icon name="sparkle" size={14} />
+        {providers.find((p) => p.id === selection.provider)?.kind === "claude" ? (
+          <ClaudeLogo size={14} />
+        ) : (
+          <Icon name="sparkle" size={14} />
+        )}
         <span className="trigger-label">{label}</span>
         <span className="chevron">
           <Icon name="chevronDown" size={14} />
@@ -123,7 +127,11 @@ export function ModelPicker({
                   setAdding(false);
                 }}
               >
-                {provider.name.charAt(0).toUpperCase()}
+                {provider.kind === "claude" ? (
+                  <ClaudeLogo size={16} />
+                ) : (
+                  provider.name.charAt(0).toUpperCase()
+                )}
               </button>
             ))}
             <button
@@ -171,6 +179,7 @@ export function ModelPicker({
                       className="mp-row"
                       onClick={() => choose(shown.id, item.id)}
                     >
+                      {shown.kind === "claude" && <ClaudeLogo size={15} />}
                       <span className="mp-row-text">
                         <span className="mp-row-name">{shortModelLabel(item.label, shown.name)}</span>
                       </span>

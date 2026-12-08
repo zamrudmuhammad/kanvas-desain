@@ -266,7 +266,12 @@ pub fn agent_run(
         .current_dir(&dir)
         .arg("-p")
         .arg(&prompt)
-        .args(["--output-format", "stream-json", "--verbose"])
+        .args([
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+        ])
         .args(["--model", model])
         .args(["--append-system-prompt", SYSTEM_PROMPT])
         .args(["--tools", TOOLS, "--permission-mode", permission])
@@ -335,6 +340,30 @@ pub fn agent_cancel(state: State<'_, AgentState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn design_scene_read(
+    app: AppHandle,
+    project_dir: String,
+) -> Result<Option<String>, String> {
+    let path = workspace::allowed_dir(&app, &project_dir)?.join("kanvas.design.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn design_scene_write(
+    app: AppHandle,
+    project_dir: String,
+    json: String,
+) -> Result<(), String> {
+    let path = workspace::allowed_dir(&app, &project_dir)?.join("kanvas.design.json");
+    fs::write(path, json).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn project_html(
     app: AppHandle,
     project_dir: String,
@@ -347,6 +376,17 @@ pub fn project_html(
     fs::read_to_string(path)
         .map(Some)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn project_write_html(
+    app: AppHandle,
+    project_dir: String,
+    page: String,
+    html: String,
+) -> Result<(), String> {
+    let path = workspace::allowed_dir(&app, &project_dir)?.join(workspace::page_name(&page)?);
+    fs::write(path, html).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
