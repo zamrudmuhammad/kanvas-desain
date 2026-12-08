@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { isTauri } from "../agent";
 import { Icon } from "../icons";
 
 type Mode = "existing" | "clone" | "new";
@@ -39,6 +40,10 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
   };
 
   const browse = async () => {
+    if (!isTauri()) {
+      setError("Pemilih folder native hanya tersedia di aplikasi Tauri. Gunakan tab New folder untuk preview browser.");
+      return;
+    }
     let picked: string | string[] | null;
     try {
       picked = await open({ directory: true, multiple: false });

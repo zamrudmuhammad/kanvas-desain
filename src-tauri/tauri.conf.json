@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "identifier": "dev.kanvas.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "sh -c 'if lsof -i :4005 -sTCP:LISTEN >/dev/null 2>&1; then while lsof -i :4005 -sTCP:LISTEN >/dev/null 2>&1; do sleep 2; done; else exec npm run dev; fi'",
+    "devUrl": "http://localhost:4005",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },

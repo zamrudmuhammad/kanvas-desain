@@ -88,7 +88,7 @@ export const PERMISSIONS: { value: Permission; label: string; description: strin
   },
 ];
 
-export const DEFAULT_MODEL: ModelId = "claude-sonnet-5-5";
+export const DEFAULT_MODEL: ModelId = "claude-haiku-5-5";
 export const DEFAULT_EFFORT: Effort = "high";
 export const DEFAULT_PERMISSION: Permission = "acceptEdits";
 

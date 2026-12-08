@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { projectPages, readProjectHtml, watchProject } from "../agent";
+import { listenProjectChanged, projectPages, readProjectHtml, watchProject } from "../agent";
 
 /**
  * Pages of the active project and their HTML. Reloaded when the folder changes: the Rust watcher
@@ -24,8 +23,7 @@ export function usePreview(projectDir: string | null) {
     let alive = true;
     let timer: number | undefined;
     let off: (() => void) | undefined;
-    listen<string>("project-changed", (event) => {
-      if (event.payload !== projectDir) return;
+    listenProjectChanged(projectDir, () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(reload, 150);
     }).then((unlisten) => {
