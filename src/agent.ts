@@ -73,7 +73,7 @@ const SAMPLE_HTML = `<!doctype html>
         display: grid;
         place-items: center;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        background: #f5f5f4;
+        background: #ffffff;
         color: #1c1917;
       }
       .card {
@@ -81,7 +81,7 @@ const SAMPLE_HTML = `<!doctype html>
         padding: 28px;
         border-radius: 16px;
         background: #ffffff;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+        border: 1px solid #e7e5e4;
       }
       .badge {
         display: inline-block;

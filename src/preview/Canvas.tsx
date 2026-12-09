@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, type PointerEvent, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 interface View {
   x: number;
@@ -18,24 +18,38 @@ export interface CanvasHandle {
   focus(rect: Rect): void;
 }
 
-const MIN_SCALE = 0.1;
-const MAX_SCALE = 3;
+const MIN_SCALE = 0.02;
+const MAX_SCALE = 8;
 const INITIAL_VIEW: View = { x: 96, y: 72, scale: 0.6 };
 const MOVING_MS = 180;
 const FOCUS_MS = 260;
 const TOP_PAD = 56;
 const BOTTOM_PAD = 120;
 const RIGHT_PAD = 24;
-const SHOW_FPS = true;
-
-const ZOOM_STEP = 0.2;
+const SHOW_FPS = false;
 
 function clamp(value: number): number {
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 }
 
-function snapZoom(value: number): number {
-  return clamp(Math.max(ZOOM_STEP, Math.round(value / ZOOM_STEP) * ZOOM_STEP));
+function stepZoom(scale: number, dir: 1 | -1): number {
+  const step =
+    dir > 0
+      ? scale < 0.1
+        ? 0.02
+        : scale < 0.25
+          ? 0.05
+          : scale < 1
+            ? 0.1
+            : 0.25
+      : scale <= 0.1
+        ? 0.02
+        : scale <= 0.25
+          ? 0.05
+          : scale <= 1
+            ? 0.1
+            : 0.25;
+  return clamp(Math.round((scale + dir * step) * 100) / 100);
 }
 
 interface CanvasProps {
@@ -45,7 +59,10 @@ interface CanvasProps {
   marqueeMode?: boolean;
   spacePanning?: boolean;
   onFitAll: () => void;
+  onZoomSelection?: () => void;
   onBackgroundClick?: () => void;
+  overlay?: ReactNode;
+  renderBottom?: () => ReactNode;
   renderBackdrop?: (camera: {
     latest: React.MutableRefObject<View>;
     subscribe: (listener: (view: View) => void) => () => void;
@@ -60,20 +77,31 @@ interface CanvasProps {
  * Input only updates `latest`; paint writes the DOM directly, so pan and zoom never render React.
  */
 export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
-  { children, leftInset, marqueeMode = false, spacePanning = false, onFitAll, onBackgroundClick, renderBackdrop },
+  {
+    children,
+    leftInset,
+    marqueeMode = false,
+    spacePanning = false,
+    onFitAll,
+    onZoomSelection,
+    onBackgroundClick,
+    overlay,
+    renderBottom,
+    renderBackdrop,
+  },
   ref,
 ) {
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
-  const slider = useRef<HTMLInputElement>(null);
+  const zoomWrapRef = useRef<HTMLDivElement>(null);
   const fps = useRef<HTMLSpanElement>(null);
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const latest = useRef<View>(INITIAL_VIEW);
   const frame = useRef<number | null>(null);
   const moving = useRef<number | null>(null);
   const tween = useRef<number | null>(null);
   const drag = useRef<{ x: number; y: number; originX: number; originY: number; onEmpty: boolean } | null>(null);
-  const wheelZoomAccum = useRef(0);
   const lastVarScale = useRef<number | null>(null);
   const lastHudScale = useRef<number | null>(null);
   const cameraListeners = useRef(new Set<(view: View) => void>());
@@ -104,7 +132,6 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     if (lastHudScale.current !== view.scale) {
       lastHudScale.current = view.scale;
       if (label.current) label.current.textContent = `${Math.round(view.scale * 100)}%`;
-      if (slider.current) slider.current.value = String(Math.round(view.scale * 100));
     }
     cameraListeners.current.forEach((listener) => listener(view));
   }, [syncScaleVars]);
@@ -240,15 +267,14 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     const element = root.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
+      if ((event.target as HTMLElement).closest(".design-chat-drawer, .design-turn-agent-body")) {
+        return;
+      }
       event.preventDefault();
       stopTween();
       if (event.ctrlKey || event.metaKey) {
-        wheelZoomAccum.current += event.deltaY;
-        if (Math.abs(wheelZoomAccum.current) < 36) return;
-        const dir = wheelZoomAccum.current < 0 ? 1 : -1;
-        wheelZoomAccum.current = 0;
-        const next = snapZoom(latest.current.scale + dir * ZOOM_STEP);
-        if (next === latest.current.scale) return;
+        const next = clamp(latest.current.scale * Math.exp(-event.deltaY * 0.004));
+        if (Math.abs(next - latest.current.scale) < 0.0005) return;
         const rect = element.getBoundingClientRect();
         zoomAt(event.clientX - rect.left, event.clientY - rect.top, next);
       } else {
@@ -263,7 +289,9 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   }, [commit, markMoving, stopTween, zoomAt]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    const onEmpty = !(event.target as HTMLElement).closest(".artboard, .chat, .canvas-zoom");
+    const onEmpty = !(event.target as HTMLElement).closest(
+      ".artboard, .chat, .canvas-zoom, .design-composer-float",
+    );
     const canPanLeft = event.button === 0 && (spacePanning || (onEmpty && !marqueeMode));
     if (!(event.button === 1 || canPanLeft)) return;
     event.preventDefault();
@@ -301,7 +329,181 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     }
   };
 
-  return (
+  useEffect(() => {
+    if (!zoomMenuOpen) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (!zoomWrapRef.current?.contains(event.target as Node)) setZoomMenuOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setZoomMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [zoomMenuOpen]);
+
+  const setZoomScale = (nextScale: number) => {
+    stopTween();
+    const { x, y } = center();
+    zoomAt(x, y, clamp(nextScale));
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && (event.key === "=" || event.key === "+")) {
+        event.preventDefault();
+        setZoomScale(stepZoom(latest.current.scale, 1));
+        return;
+      }
+      if (mod && event.key === "-") {
+        event.preventDefault();
+        setZoomScale(stepZoom(latest.current.scale, -1));
+        return;
+      }
+      if (mod && event.key === "0") {
+        event.preventDefault();
+        setZoomScale(1);
+        return;
+      }
+      if (event.shiftKey && event.code === "Digit1") {
+        event.preventDefault();
+        onFitAll();
+        return;
+      }
+      if (event.shiftKey && event.code === "Digit2") {
+        event.preventDefault();
+        (onZoomSelection ?? onFitAll)();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onFitAll, onZoomSelection]);
+
+  const zoomControl = (
+    <div ref={zoomWrapRef} className="canvas-zoom" role="group" aria-label="Zoom">
+      {zoomMenuOpen && (
+        <div className="canvas-zoom-menu" role="menu" aria-label="Zoom options">
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              setZoomScale(stepZoom(latest.current.scale, 1));
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom in</span>
+            <kbd>⌘ +</kbd>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              setZoomScale(stepZoom(latest.current.scale, -1));
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom out</span>
+            <kbd>⌘ -</kbd>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              onFitAll();
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom to fit</span>
+            <kbd>⇧ 1</kbd>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              (onZoomSelection ?? onFitAll)();
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom to selection</span>
+            <kbd>⇧ 2</kbd>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              setZoomScale(0.5);
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom to 50%</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              setZoomScale(1);
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom to 100%</span>
+            <kbd>⌘ 0</kbd>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="canvas-zoom-item"
+            onClick={() => {
+              setZoomScale(2);
+              setZoomMenuOpen(false);
+            }}
+          >
+            <span>Zoom to 200%</span>
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="canvas-step"
+        aria-label="Zoom out"
+        onClick={() => setZoomScale(stepZoom(latest.current.scale, -1))}
+      >
+        −
+      </button>
+      <button
+        type="button"
+        className={zoomMenuOpen ? "canvas-percent active" : "canvas-percent"}
+        aria-label="Zoom menu"
+        aria-expanded={zoomMenuOpen}
+        onClick={() => setZoomMenuOpen((open) => !open)}
+      >
+        <span ref={label}>{Math.round(INITIAL_VIEW.scale * 100)}%</span>
+      </button>
+      <button
+        type="button"
+        className="canvas-step"
+        aria-label="Zoom in"
+        onClick={() => setZoomScale(stepZoom(latest.current.scale, 1))}
+      >
+        +
+      </button>
+    </div>
+  );
+
+  const board = (
     <div
       ref={root}
       className="canvas"
@@ -315,62 +517,17 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
         {children}
       </div>
       {SHOW_FPS && <span ref={fps} className="fps-hud" aria-hidden="true" />}
-      <div className="canvas-zoom" role="group" aria-label="Zoom kanvas">
-        <button type="button" className="canvas-fit" onClick={onFitAll}>
-          Semua
-        </button>
-        <button
-          type="button"
-          className="canvas-step"
-          aria-label="Perkecil"
-          onClick={() => {
-            stopTween();
-            const { x, y } = center();
-            zoomAt(x, y, snapZoom(latest.current.scale - ZOOM_STEP));
-          }}
-        >
-          −
-        </button>
-        <input
-          ref={slider}
-          type="range"
-          className="zoom-slider"
-          min={20}
-          max={300}
-          step={20}
-          defaultValue={Math.round(INITIAL_VIEW.scale * 100)}
-          aria-label="Zoom kanvas"
-          onChange={(event) => {
-            stopTween();
-            const { x, y } = center();
-            zoomAt(x, y, snapZoom(Number(event.target.value) / 100));
-          }}
-        />
-        <button
-          type="button"
-          className="canvas-step"
-          aria-label="Perbesar"
-          onClick={() => {
-            stopTween();
-            const { x, y } = center();
-            zoomAt(x, y, snapZoom(latest.current.scale + ZOOM_STEP));
-          }}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="canvas-percent"
-          aria-label="Ukuran 100 persen"
-          onClick={() => {
-            stopTween();
-            const { x, y } = center();
-            zoomAt(x, y, 1);
-          }}
-        >
-          <span ref={label}>{Math.round(INITIAL_VIEW.scale * 100)}%</span>
-        </button>
-      </div>
+      {overlay}
+      {zoomControl}
+    </div>
+  );
+
+  if (!renderBottom) return board;
+
+  return (
+    <div className="design-stage-col">
+      {board}
+      {renderBottom()}
     </div>
   );
 });

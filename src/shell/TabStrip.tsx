@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import { useLang } from "../i18n";
 import { Icon } from "../icons";
 
 export interface TabInfo {
@@ -6,13 +8,17 @@ export interface TabInfo {
   running: boolean;
 }
 
+export type CanvasMode = "frame" | "live";
+
 interface TabStripProps {
   tabs: TabInfo[];
   activeId: string | null;
   sidebarOpen: boolean;
   initial: string;
   accountOpen: boolean;
-  onToggleSidebar: () => void;
+  showCanvasMode?: boolean;
+  canvasMode: CanvasMode;
+  onCanvasMode: (mode: CanvasMode) => void;
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
@@ -25,24 +31,31 @@ export function TabStrip({
   sidebarOpen,
   initial,
   accountOpen,
-  onToggleSidebar,
+  showCanvasMode = false,
+  canvasMode,
+  onCanvasMode,
   onActivate,
   onClose,
   onNew,
   onAccount,
 }: TabStripProps) {
+  const { tr, lang } = useLang();
+  const modeRef = useRef<HTMLDivElement>(null);
+  const [indicator, setIndicator] = useState<{ left: number; width: number }>({
+    left: 4,
+    width: 0,
+  });
+
+  useLayoutEffect(() => {
+    if (!showCanvasMode) return;
+    const activeBtn = modeRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    if (!activeBtn) return;
+    setIndicator({ left: activeBtn.offsetLeft, width: activeBtn.offsetWidth });
+  }, [canvasMode, showCanvasMode, lang]);
+
   return (
     <header className={sidebarOpen ? "tabstrip" : "tabstrip tabstrip-inset"} data-tauri-drag-region>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label={sidebarOpen ? "Sembunyikan sidebar" : "Tampilkan sidebar"}
-        title={sidebarOpen ? "Sembunyikan sidebar" : "Tampilkan sidebar"}
-        onClick={onToggleSidebar}
-      >
-        <Icon name="panel" size={16} />
-      </button>
-      <div className="tabs" role="tablist" aria-label="Tab proyek" data-tauri-drag-region>
+      <div className="tabs" role="tablist" aria-label={tr("Project tabs", "Tab proyek")} data-tauri-drag-region>
         {tabs.map((tab) => {
           const selected = tab.id === activeId;
           return (
@@ -62,8 +75,8 @@ export function TabStrip({
               <button
                 type="button"
                 className="tab-close"
-                aria-label={`Tutup ${tab.title}`}
-                title="Tutup tab"
+                aria-label={tr(`Close ${tab.title}`, `Tutup ${tab.title}`)}
+                title={tr("Close tab", "Tutup tab")}
                 onClick={(event) => {
                   event.stopPropagation();
                   onClose(tab.id);
@@ -74,15 +87,58 @@ export function TabStrip({
             </div>
           );
         })}
-        <button type="button" className="icon-btn" aria-label="Proyek baru" title="Proyek baru" onClick={onNew}>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={tr("New project", "Proyek baru")}
+          title={tr("New project", "Proyek baru")}
+          onClick={onNew}
+        >
           <Icon name="plus" size={16} />
         </button>
       </div>
+      {showCanvasMode && (
+        <div
+          ref={modeRef}
+          className="canvas-mode-slider"
+          role="tablist"
+          aria-label={tr("Canvas mode", "Mode kanvas")}
+        >
+          {indicator.width > 0 && (
+            <span
+              className="canvas-mode-indicator"
+              aria-hidden="true"
+              style={{
+                width: indicator.width,
+                transform: `translateX(${indicator.left - 4}px)`,
+              }}
+            />
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={canvasMode === "live"}
+            className={canvasMode === "live" ? "canvas-mode-tab active" : "canvas-mode-tab"}
+            onClick={() => onCanvasMode("live")}
+          >
+            Live Web
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={canvasMode === "frame"}
+            className={canvasMode === "frame" ? "canvas-mode-tab active" : "canvas-mode-tab"}
+            onClick={() => onCanvasMode("frame")}
+          >
+            {tr("Design Frame", "Frame Desain")}
+          </button>
+        </div>
+      )}
       <button
         type="button"
         className="avatar"
         data-account-trigger
-        aria-label="Akun"
+        aria-label={tr("Account", "Akun")}
         aria-expanded={accountOpen}
         onClick={onAccount}
       >

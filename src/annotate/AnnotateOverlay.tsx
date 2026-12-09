@@ -61,14 +61,14 @@ function describeElement(el: Element): string {
 }
 
 const APP_UI_SELECTOR =
-  ".chat, .chat-resizer, .sidebar, .tabstrip, .page-dock, .canvas-hud, .frame-head, .dialog-backdrop, .account-menu";
+  ".chat, .chat-resizer, .sidebar, .tabstrip, .page-dock, .canvas-hud, .frame-head, .dialog-backdrop, .account-menu, .ws-topbar, .ws-inspector";
 
 function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
   const stack = document.elementsFromPoint(clientX, clientY);
   for (const el of stack) {
     if (el.closest("[data-annotate-ui]")) continue;
     if (el.closest(APP_UI_SELECTOR)) return false;
-    if (el.closest(".artboard-frame") || el.closest(".canvas")) return true;
+    if (el.closest(".artboard-frame, .canvas, .ws-frame-wrap, .ws-stage")) return true;
     return false;
   }
   return false;
@@ -77,7 +77,9 @@ function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
 function findElementAt(clientX: number, clientY: number): ElementHit | null {
   if (!isInsideArtboardPanel(clientX, clientY)) return null;
 
-  const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>("iframe.artboard-iframe"));
+  const iframes = Array.from(
+    document.querySelectorAll<HTMLIFrameElement>("iframe.artboard-iframe, iframe.ws-iframe"),
+  );
   for (let i = iframes.length - 1; i >= 0; i--) {
     const iframe = iframes[i];
     const ir = iframe.getBoundingClientRect();
@@ -319,6 +321,11 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
   const [attaching, setAttaching] = useState(false);
   const drawCanvas = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    layerRef.current?.focus({ preventScroll: true });
+  }, []);
   const querySeq = useRef(0);
   const pendingQueries = useRef(new Map<number, HTMLIFrameElement>());
   const bridgeActive = useRef(false);
@@ -446,6 +453,9 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       if (menuOpen) {
         setMenuOpen(false);
         return;
@@ -456,8 +466,8 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
         onClose();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [clearSelection, hasSelection, menuOpen, onClose]);
 
   useEffect(() => {
@@ -651,6 +661,8 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
 
   return (
     <div
+      ref={layerRef}
+      tabIndex={-1}
       className="annotate-layer"
       data-annotate-ui="true"
       onPointerMove={onPointerMove}
@@ -692,28 +704,6 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
           }}
         >
           {crossOriginHint.label}
-        </div>
-      )}
-
-      {!hasSelection && (
-        <div
-          className="annotate-mode-pill"
-          data-annotate-ui="true"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          {MODES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={mode === item.id ? "active" : undefined}
-              onClick={() => {
-                setMode(item.id);
-                clearSelection();
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
         </div>
       )}
 

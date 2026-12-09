@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLang } from "../i18n";
 import { BrandLogo, Icon } from "../icons";
 
 export interface SidebarItem {
@@ -14,12 +15,15 @@ interface SidebarProps {
   drafts: SidebarItem[];
   folders: SidebarItem[];
   rootName: string;
+  userEmail?: string | null;
+  userOnline?: boolean;
   onOpen: (projectId: string) => void;
   onNewDraft: () => void;
   onAddProject: () => void;
   onDelete: (projectId: string) => Promise<void>;
   onSettings: () => void;
   onExpand?: () => void;
+  onCollapse?: () => void;
 }
 
 const SEARCH_SHORTCUT = navigator.userAgent.includes("Mac") ? "⌘F" : "Ctrl F";
@@ -29,13 +33,17 @@ export function Sidebar({
   drafts,
   folders,
   rootName,
+  userEmail,
+  userOnline = false,
   onOpen,
   onNewDraft,
   onAddProject,
   onDelete,
   onSettings,
   onExpand,
+  onCollapse,
 }: SidebarProps) {
+  const { tr } = useLang();
   const [query, setQuery] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -125,17 +133,23 @@ export function Sidebar({
     );
   };
 
-  if (collapsed) {
-    const allItems = [...folders, ...drafts];
-    return (
-      <aside className="sidebar sidebar-rail" aria-label="Sidebar ringkas">
-        <div className="sidebar-top" data-tauri-drag-region />
+  const allItems = [...folders, ...drafts];
+
+  return (
+    <aside
+      className={collapsed ? "sidebar sidebar-rail" : "sidebar"}
+      aria-label={collapsed ? tr("Compact sidebar", "Sidebar ringkas") : "Sidebar"}
+    >
+      <div className="sidebar-top" data-tauri-drag-region />
+
+      <div className="sidebar-rail-wrap" aria-hidden={!collapsed}>
         <div className="sidebar-rail-body">
           <button
             type="button"
             className="sidebar-rail-brand"
-            title="Perluas sidebar"
-            aria-label="Perluas sidebar"
+            data-tooltip={tr("Expand sidebar", "Perluas sidebar")}
+            aria-label={tr("Expand sidebar", "Perluas sidebar")}
+            tabIndex={collapsed ? 0 : -1}
             onClick={onExpand}
           >
             <BrandLogo className="sidebar-logo" size={22} />
@@ -143,8 +157,19 @@ export function Sidebar({
           <button
             type="button"
             className="rail-btn"
-            title="Draft baru"
-            aria-label="Draft baru"
+            data-tooltip={tr("Show sidebar", "Tampilkan sidebar")}
+            aria-label={tr("Show sidebar", "Tampilkan sidebar")}
+            tabIndex={collapsed ? 0 : -1}
+            onClick={onExpand}
+          >
+            <Icon name="panel" size={16} />
+          </button>
+          <button
+            type="button"
+            className="rail-btn"
+            data-tooltip={tr("New draft", "Draft baru")}
+            aria-label={tr("New draft", "Draft baru")}
+            tabIndex={collapsed ? 0 : -1}
             onClick={onNewDraft}
           >
             <Icon name="plus" size={16} />
@@ -152,22 +177,24 @@ export function Sidebar({
           <button
             type="button"
             className="rail-btn"
-            title="Cari proyek"
-            aria-label="Cari proyek"
+            data-tooltip={tr("Search projects", "Cari proyek")}
+            aria-label={tr("Search projects", "Cari proyek")}
+            tabIndex={collapsed ? 0 : -1}
             onClick={onExpand}
           >
             <Icon name="search" size={16} />
           </button>
           {allItems.length > 0 && <span className="rail-sep" aria-hidden="true" />}
-          <div className="rail-list" role="list" aria-label="Daftar proyek">
+          <div className="rail-list" role="list" aria-label={tr("Project list", "Daftar proyek")}>
             {allItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 role="listitem"
                 className={item.active ? "rail-item active" : "rail-item"}
-                title={item.title}
+                data-tooltip={item.title}
                 aria-label={item.title}
+                tabIndex={collapsed ? 0 : -1}
                 onClick={() => onOpen(item.id)}
               >
                 <span className="rail-badge">{item.title.charAt(0).toUpperCase() || "?"}</span>
@@ -178,8 +205,9 @@ export function Sidebar({
           <button
             type="button"
             className="rail-btn"
-            title="Tambah proyek"
-            aria-label="Tambah proyek"
+            data-tooltip={tr("Add project", "Tambah proyek")}
+            aria-label={tr("Add project", "Tambah proyek")}
+            tabIndex={collapsed ? 0 : -1}
             onClick={onAddProject}
           >
             <Icon name="folder" size={16} />
@@ -189,70 +217,152 @@ export function Sidebar({
           <button
             type="button"
             className="rail-btn"
-            title="Pengaturan"
-            aria-label="Pengaturan"
+            data-tooltip={tr("Settings", "Pengaturan")}
+            aria-label={tr("Settings", "Pengaturan")}
+            tabIndex={collapsed ? 0 : -1}
             onClick={onSettings}
           >
             <Icon name="settings" size={16} />
           </button>
         </div>
-      </aside>
-    );
-  }
+      </div>
 
-  return (
-    <aside className="sidebar" aria-label="Sidebar">
-      <div className="sidebar-top" data-tauri-drag-region />
-      <div className="sidebar-body">
-        <div className="sidebar-brand">
-          <BrandLogo className="sidebar-logo" size={24} />
+      <div className="sidebar-full-wrap" aria-hidden={collapsed}>
+        <div className="sidebar-body">
+          <div className="sidebar-brand">
+            <button
+              type="button"
+              className="sidebar-rail-brand"
+              data-tooltip={tr("Hide sidebar", "Sembunyikan sidebar")}
+              data-tooltip-align="left"
+              aria-label={tr("Hide sidebar", "Sembunyikan sidebar")}
+              tabIndex={collapsed ? -1 : 0}
+              onClick={onCollapse}
+            >
+              <BrandLogo className="sidebar-logo" size={24} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              data-tooltip={tr("Hide sidebar", "Sembunyikan sidebar")}
+              data-tooltip-align="right"
+              aria-label={tr("Hide sidebar", "Sembunyikan sidebar")}
+              tabIndex={collapsed ? -1 : 0}
+              onClick={onCollapse}
+            >
+              <Icon name="panel" size={16} />
+            </button>
+          </div>
+          <button type="button" className="side-btn" tabIndex={collapsed ? -1 : 0} onClick={onNewDraft}>
+            <Icon name="plus" size={15} />
+            {tr("New draft", "Draft baru")}
+          </button>
+          <label className="side-search">
+            <Icon name="search" size={15} />
+            <input
+              ref={search}
+              type="text"
+              value={query}
+              placeholder={tr("Search projects", "Cari proyek")}
+              aria-label={tr("Search projects", "Cari proyek")}
+              spellCheck={false}
+              tabIndex={collapsed ? -1 : 0}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <kbd>{SEARCH_SHORTCUT}</kbd>
+          </label>
+
+          <div className="side-label">{tr("Drafts", "Draft")}</div>
+          <ul className="side-list">
+            {visibleDrafts.map(row)}
+            {visibleDrafts.length === 0 && (
+              <li className="side-empty">{tr("No drafts yet.", "Belum ada draft.")}</li>
+            )}
+          </ul>
+
+          <div className="side-label side-label-row">
+            <span>{rootName}</span>
+            <button
+              type="button"
+              className="icon-btn small"
+              aria-label={tr("Add project", "Tambah proyek")}
+              data-tooltip={tr("Add project", "Tambah proyek")}
+              data-tooltip-align="right"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={onAddProject}
+            >
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
+          <ul className="side-list">
+            {visibleFolders.map(row)}
+            {visibleFolders.length === 0 && (
+              <li className="side-empty">{tr("No folders yet.", "Belum ada folder.")}</li>
+            )}
+          </ul>
         </div>
-        <button type="button" className="side-btn" onClick={onNewDraft}>
-          <Icon name="plus" size={15} />
-          Draft baru
-        </button>
-        <label className="side-search">
-          <Icon name="search" size={15} />
-          <input
-            ref={search}
-            type="text"
-            value={query}
-            placeholder="Cari proyek"
-            aria-label="Cari proyek"
-            spellCheck={false}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <kbd>{SEARCH_SHORTCUT}</kbd>
-        </label>
-
-        <div className="side-label">Draft</div>
-        <ul className="side-list">
-          {visibleDrafts.map(row)}
-          {visibleDrafts.length === 0 && <li className="side-empty">Belum ada draft.</li>}
-        </ul>
-
-        <div className="side-label side-label-row">
-          <span>{rootName}</span>
+        <div className="sidebar-foot">
           <button
             type="button"
-            className="icon-btn small"
-            aria-label="Tambah proyek"
-            title="Tambah proyek"
-            onClick={onAddProject}
+            className="sidebar-promo-card"
+            tabIndex={collapsed ? -1 : 0}
+            onClick={onSettings}
           >
-            <Icon name="plus" size={14} />
+            <div className="sidebar-promo-text">
+              <strong>{tr("Share Kanvas", "Bagikan Kanvas")}</strong>
+              <span>{tr("Realtime AI design studio", "Studio desain AI realtime")}</span>
+            </div>
+            <div className="sidebar-promo-art" aria-hidden="true">
+              <svg viewBox="0 0 64 56" width="58" height="50" fill="none">
+                <defs>
+                  <linearGradient id="kanvasPromoGrad" x1="0" y1="56" x2="64" y2="0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#93c5fd" />
+                    <stop offset="50%" stopColor="#c084fc" />
+                    <stop offset="100%" stopColor="#fb7185" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M22 6c-6 0-11 4.5-11 10.5 0 2 .6 3.9 1.6 5.5C7.8 23.6 4.5 28 4.5 33.2c0 5.8 4.2 10.6 9.8 11.4-.4 1.3-.6 2.7-.6 4.1 0 3.2.9 5.3 2.5 7.3H64V6H22z"
+                  fill="url(#kanvasPromoGrad)"
+                />
+                <path
+                  d="M42 18l2.2 6.8L51 27l-6.8 2.2L42 36l-2.2-6.8L33 27l6.8-2.2L42 18z"
+                  fill="#ffffff"
+                  fillOpacity="0.95"
+                />
+              </svg>
+            </div>
           </button>
+
+          <div className="sidebar-profile-row">
+            <button
+              type="button"
+              className="sidebar-profile-btn"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={onSettings}
+              title={userEmail || tr("Account & settings", "Akun & pengaturan")}
+            >
+              <span className="sidebar-avatar">
+                {(userEmail ?? "Z").charAt(0).toUpperCase()}
+                <span className={userOnline ? "sidebar-avatar-dot online" : "sidebar-avatar-dot"} />
+              </span>
+              <span className="sidebar-profile-label">
+                {userEmail || tr("Account", "Akun")}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn small"
+              aria-label={tr("Settings", "Pengaturan")}
+              data-tooltip={tr("Settings", "Pengaturan")}
+              data-tooltip-align="right"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={onSettings}
+            >
+              <Icon name="settings" size={15} />
+            </button>
+          </div>
         </div>
-        <ul className="side-list">
-          {visibleFolders.map(row)}
-          {visibleFolders.length === 0 && <li className="side-empty">Belum ada folder.</li>}
-        </ul>
-      </div>
-      <div className="sidebar-foot">
-        <button type="button" className="side-btn" onClick={onSettings}>
-          <Icon name="settings" size={15} />
-          Pengaturan
-        </button>
       </div>
     </aside>
   );

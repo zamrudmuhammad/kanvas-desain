@@ -152,7 +152,10 @@ function toValidFrame(raw: Record<string, unknown>, idx: number): DesignFrameNod
  * Parses a streaming `Write` tool `partial_json` buffer (`{"file_path":"...","content":"..."}`)
  * and returns any complete OR in-progress `DesignFrameNode`s so elements render live as Claude types!
  */
-export function extractStreamingDesignScene(partialToolJson: string): DesignScene | null {
+export function extractStreamingDesignScene(
+  partialToolJson: string,
+  baseScene?: DesignScene,
+): DesignScene | null {
   if (!partialToolJson.includes("kanvas.design.json")) return null;
   const contentKeyIdx = partialToolJson.indexOf("\"content\"");
   if (contentKeyIdx === -1) return null;
@@ -208,10 +211,15 @@ export function extractStreamingDesignScene(partialToolJson: string): DesignScen
         const m = partialSlice.match(new RegExp(`"${key}"\\s*:\\s*"([^"\\\\]*)"`));
         return m ? m[1] : null;
       };
-      const w = numField("width");
-      const h = numField("height");
-      if (w !== null && h !== null) {
-        const childrenIdx = partialSlice.indexOf("\"children\"");
+      const frameId = strField("id");
+      const frameName = strField("name");
+      const baseFrame = baseScene?.frames.find(
+        (f) => (frameId && f.id === frameId) || (frameName && f.name === frameName),
+      );
+      const w = numField("width") ?? baseFrame?.width ?? null;
+      const h = numField("height") ?? baseFrame?.height ?? null;
+      const childrenIdx = partialSlice.indexOf("\"children\"");
+      if ((w !== null && h !== null) || childrenIdx !== -1) {
         const childrenArrIdx = childrenIdx !== -1 ? partialSlice.indexOf("[", childrenIdx) : -1;
         const partialChildren: DesignChildNode[] = [];
         if (childrenArrIdx !== -1) {
@@ -222,16 +230,16 @@ export function extractStreamingDesignScene(partialToolJson: string): DesignScen
           });
         }
         frames.push({
-          id: strField("id") ?? `stream-f-${frames.length}`,
+          id: frameId ?? baseFrame?.id ?? `stream-f-${frames.length}`,
           type: "frame",
-          name: strField("name") ?? `Frame ${frames.length + 1}`,
-          x: numField("x") ?? frames.length * 1140,
-          y: numField("y") ?? 1060,
-          width: w,
-          height: h,
-          fill: strField("fill") ?? "#ffffff",
-          stroke: strField("stroke") ?? "#e4e4e7",
-          radius: numField("radius") ?? 16,
+          name: frameName ?? baseFrame?.name ?? `Frame ${frames.length + 1}`,
+          x: numField("x") ?? baseFrame?.x ?? frames.length * 1140,
+          y: numField("y") ?? baseFrame?.y ?? 1060,
+          width: w ?? 1080,
+          height: h ?? 1080,
+          fill: strField("fill") ?? baseFrame?.fill ?? "#ffffff",
+          stroke: strField("stroke") ?? baseFrame?.stroke ?? "#e4e4e7",
+          radius: numField("radius") ?? baseFrame?.radius ?? 16,
           children: partialChildren,
         });
       }
@@ -239,4 +247,75 @@ export function extractStreamingDesignScene(partialToolJson: string): DesignScen
   }
 
   return frames.length > 0 ? { frames } : null;
+}
+
+function readJsonFieldString(raw: string, fieldName: string): string | null {
+  const key = `"${fieldName}"`;
+  const idx = raw.indexOf(key);
+  if (idx === -1) return null;
+  const colon = raw.indexOf(":", idx + key.length);
+  if (colon === -1) return null;
+  const quote = raw.indexOf("\"", colon + 1);
+  if (quote === -1) return null;
+  return readPartialJsonString(raw, quote);
+}
+
+/**
+ * Parses a streaming `Edit` tool `partial_json` buffer (`{"file_path":"...","old_string":"...","new_string":"..."}`)
+ * and patches matching frame(s) or children onto `baseScene` in real time.
+ */
+export function extractStreamingDesignEdit(
+  partialToolJson: string,
+  baseScene: DesignScene,
+): DesignScene | null {
+  if (!partialToolJson.includes("kanvas.design.json")) return null;
+  const newStr = readJsonFieldString(partialToolJson, "new_string");
+  if (!newStr) return null;
+
+  // If new_string contains a full/partial frame object or `"frames": [...]`, reuse frame extraction
+  if (newStr.includes("\"frames\"")) {
+    const fakeWrite = JSON.stringify({ file_path: "kanvas.design.json", content: newStr });
+    return extractStreamingDesignScene(fakeWrite, baseScene);
+  }
+
+  const oldStr = readJsonFieldString(partialToolJson, "old_string") ?? "";
+  const idMatch = /"id"\s*:\s*"([^"]+)"/.exec(newStr) ?? /"id"\s*:\s*"([^"]+)"/.exec(oldStr);
+  const nameMatch = /"name"\s*:\s*"([^"]+)"/.exec(newStr) ?? /"name"\s*:\s*"([^"]+)"/.exec(oldStr);
+
+  // Locate target frame in baseScene
+  let targetIdx = -1;
+  if (idMatch) {
+    targetIdx = baseScene.frames.findIndex((f) => f.id === idMatch[1]);
+  }
+  if (targetIdx === -1 && nameMatch) {
+    targetIdx = baseScene.frames.findIndex((f) => f.name === nameMatch[1]);
+  }
+  if (targetIdx === -1 && oldStr.length > 12) {
+    const snippet = oldStr.trim().slice(0, 60);
+    targetIdx = baseScene.frames.findIndex((f) => JSON.stringify(f).includes(snippet));
+  }
+  if (targetIdx === -1) return null;
+
+  const childrenIdx = newStr.indexOf("\"children\"");
+  const arrStart = childrenIdx !== -1 ? newStr.indexOf("[", childrenIdx) : newStr.indexOf("[");
+  const parsedObjs = arrStart !== -1 ? extractBalancedObjects(newStr, arrStart + 1) : [];
+
+  // Check if parsedObjs are frames or children
+  const validFrames = parsedObjs.map((o, i) => toValidFrame(o, i)).filter((x): x is DesignFrameNode => x !== null);
+  if (validFrames.length > 0) {
+    const nextFrames = [...baseScene.frames];
+    const replacement = validFrames[0];
+    nextFrames[targetIdx] = replacement;
+    return { frames: nextFrames };
+  }
+
+  const validChildren = parsedObjs
+    .map((o, i) => toValidChild(o, i))
+    .filter((x): x is DesignChildNode => x !== null);
+  if (validChildren.length === 0) return null;
+
+  const nextFrames = baseScene.frames.map((f, idx) =>
+    idx === targetIdx ? { ...f, children: validChildren } : f,
+  );
+  return { frames: nextFrames };
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useLang } from "../i18n";
 import { Icon } from "../icons";
 import { PERMISSIONS, type Effort, type Permission } from "../models";
 import type { Provider, Selection } from "../providers";
@@ -42,10 +43,17 @@ export interface SelectedFrameInfo {
   promptInfo: string;
 }
 
+export interface AnnotateTag {
+  id: number;
+  label: string;
+  attachment?: string;
+}
+
 interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
   onSubmit: () => void;
+  onSteer?: () => void;
   onStop: () => void;
   running: boolean;
   disabled: boolean;
@@ -60,17 +68,21 @@ interface ComposerProps {
   usage: UsageStats;
   onRefreshStatus: () => void;
   attachments: string[];
+  annotateTags?: AnnotateTag[];
   selectedFrame?: SelectedFrameInfo | null;
   externalThumbs?: Record<string, string>;
   focusNonce?: number;
   onAttach: (files: File[]) => Promise<string[]>;
   onDetach: (name: string) => void;
+  onRemoveAnnotate?: (id: number) => void;
+  onClearSelectedFrame?: () => void;
 }
 
 export function Composer({
   value,
   onChange,
   onSubmit,
+  onSteer,
   onStop,
   running,
   disabled,
@@ -85,12 +97,16 @@ export function Composer({
   usage,
   onRefreshStatus,
   attachments,
+  annotateTags = [],
   selectedFrame,
   externalThumbs,
   focusNonce,
   onAttach,
   onDetach,
+  onRemoveAnnotate,
+  onClearSelectedFrame,
 }: ComposerProps) {
+  const { tr } = useLang();
   const field = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const recognizer = useRef<SpeechRecognitionLike | null>(null);
@@ -140,7 +156,11 @@ export function Composer({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      onSubmit();
+      if (running && (event.metaKey || event.ctrlKey)) {
+        onSteer?.();
+      } else {
+        onSubmit();
+      }
     }
   };
 
@@ -178,6 +198,17 @@ export function Composer({
           <Icon name={selectedFrame.kind === "design" ? "file" : "monitor"} size={12} />
           <span className="composer-context-label">{selectedFrame.label}</span>
           <span className="composer-context-meta">{selectedFrame.meta}</span>
+          {onClearSelectedFrame && (
+            <button
+              type="button"
+              className="composer-context-clear"
+              aria-label={tr("Clear selection", "Lepas pilihan")}
+              title={tr("Clear selection", "Lepas pilihan")}
+              onClick={onClearSelectedFrame}
+            >
+              <Icon name="x" size={11} />
+            </button>
+          )}
         </div>
       )}
       {attachments.length > 0 && (
@@ -207,13 +238,37 @@ export function Composer({
           })}
         </div>
       )}
+      {annotateTags.length > 0 && (
+        <div className="annotate-context-row">
+          {annotateTags.map((tag) => (
+            <span key={tag.id} className="annotate-context-chip">
+              <Icon name="annotate" size={12} />
+              <span className="annotate-chip-label">{tag.label}</span>
+              {onRemoveAnnotate && (
+                <button
+                  type="button"
+                  className="icon-btn small"
+                  aria-label={`Hapus anotasi ${tag.label}`}
+                  onClick={() => onRemoveAnnotate(tag.id)}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       <textarea
         ref={field}
         rows={1}
         value={value}
         disabled={disabled}
-        aria-label="Pesan"
-        placeholder={running ? "Agen sedang bekerja..." : "Tulis pesan untuk agen"}
+        aria-label={tr("Message", "Pesan")}
+        placeholder={
+          running
+            ? tr("Agent is working...", "Agen sedang bekerja...")
+            : tr("Message the agent...", "Tulis pesan untuk agen")
+        }
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -223,8 +278,8 @@ export function Composer({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Lampirkan berkas"
-            title="Lampirkan berkas"
+            aria-label={tr("Attach files", "Lampirkan berkas")}
+            title={tr("Attach files", "Lampirkan berkas")}
             onClick={() => fileInput.current?.click()}
           >
             <Icon name="plus" size={16} />
@@ -261,23 +316,54 @@ export function Composer({
           <button
             type="button"
             className={listening ? "icon-btn active" : "icon-btn"}
-            aria-label={listening ? "Berhenti merekam" : "Rekam suara"}
-            title={speech ? (listening ? "Berhenti merekam" : "Rekam suara") : "Perekaman suara tidak tersedia"}
+            aria-label={listening ? tr("Stop recording", "Berhenti merekam") : tr("Voice input", "Rekam suara")}
+            title={
+              speech
+                ? listening
+                  ? tr("Stop recording", "Berhenti merekam")
+                  : tr("Voice input", "Rekam suara")
+                : tr("Voice input unavailable", "Perekaman suara tidak tersedia")
+            }
             disabled={speech === null}
             onClick={toggleMic}
           >
             <Icon name="mic" size={16} />
           </button>
+          {running && (value.trim() !== "" || annotateTags.length > 0) && (
+            <button
+              type="button"
+              className="send queue-steer"
+              aria-label={tr(
+                "Click to queue, ⌘-click or ⌘Enter to steer",
+                "Klik untuk antre, ⌘-klik atau ⌘Enter untuk langsung kirim",
+              )}
+              data-tooltip={tr(
+                "Click to queue, ⌘-click or ⌘Enter to steer",
+                "Klik untuk antre, ⌘-klik atau ⌘Enter untuk langsung kirim",
+              )}
+              data-tooltip-align="right"
+              disabled={disabled}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey) {
+                  onSteer?.();
+                } else {
+                  onSubmit();
+                }
+              }}
+            >
+              <Icon name="cornerUpRight" size={16} />
+            </button>
+          )}
           {running ? (
-            <button type="button" className="send stop" aria-label="Hentikan" onClick={onStop}>
+            <button type="button" className="send stop" aria-label={tr("Stop", "Hentikan")} onClick={onStop}>
               <Icon name="stop" size={12} fill />
             </button>
           ) : (
             <button
               type="button"
               className="send"
-              aria-label="Kirim"
-              disabled={disabled || value.trim() === ""}
+              aria-label={tr("Send", "Kirim")}
+              disabled={disabled || (value.trim() === "" && annotateTags.length === 0)}
               onClick={onSubmit}
             >
               <Icon name="arrowUp" size={16} />

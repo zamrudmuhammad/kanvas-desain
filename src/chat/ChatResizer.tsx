@@ -7,13 +7,21 @@ interface ChatResizerProps {
   /** Largest width allowed right now. The parent keeps room for the canvas. */
   limit: () => number;
   onWidth: (width: number) => void;
+  ariaLabel?: string;
 }
 
 /**
  * Handle in the 12px gap between the chat card and the canvas card. Drag it, or use the arrow keys.
  * The handle is 8px wide and centered in the gap, so its left edge is width + 2.
  */
-export function ChatResizer({ width, side, min, limit, onWidth }: ChatResizerProps) {
+export function ChatResizer({
+  width,
+  side,
+  min,
+  limit,
+  onWidth,
+  ariaLabel = "Ubah lebar chat",
+}: ChatResizerProps) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const clamp = (value: number) => Math.round(Math.min(limit(), Math.max(min, value)));
 
@@ -44,13 +52,13 @@ export function ChatResizer({ width, side, min, limit, onWidth }: ChatResizerPro
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Ubah lebar chat"
+      aria-label={ariaLabel}
       aria-valuemin={min}
       aria-valuemax={limit()}
       aria-valuenow={width}
       tabIndex={0}
       className="chat-resizer"
-      style={side === "left" ? { left: width + 2 } : { right: width + 2 }}
+      style={side === "left" ? { left: width - 2 } : { right: width - 2 }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

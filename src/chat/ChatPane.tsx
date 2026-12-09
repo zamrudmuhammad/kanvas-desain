@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { projectReveal, type ClaudeStatus } from "../agent";
+import { useLang } from "../i18n";
 import { Icon } from "../icons";
 import { useDismiss } from "./useDismiss";
 import type { Effort, Permission } from "../models";
 import type { Provider, Selection } from "../providers";
-import { Composer, type SelectedFrameInfo } from "./Composer";
+import { Composer, type AnnotateTag, type SelectedFrameInfo } from "./Composer";
 import { Message, Notice } from "./Message";
 import { QuestionDock } from "./QuestionDock";
 import { ThinkingStrip } from "./ThinkingStrip";
 import type { ChatState, QuestionsItem } from "./model";
+import type { QueuedMessage } from "../workspace/useWorkspace";
 import type { UsageStats } from "./usage";
 
 const SUGGESTIONS = [
@@ -24,7 +26,7 @@ const STAMP = new Intl.DateTimeFormat("id-ID", {
   minute: "2-digit",
 });
 
-function openQuestionsOf(items: ChatState["items"]): QuestionsItem | null {
+export function openQuestionsOf(items: ChatState["items"]): QuestionsItem | null {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index];
     if (item.kind === "questions" && item.status === "open") return item;
@@ -57,9 +59,21 @@ interface ChatPaneProps {
   permission: Permission;
   usage: UsageStats;
   attachments: string[];
+  queued?: QueuedMessage[];
   selectedFrame?: SelectedFrameInfo | null;
+  onClearSelectedFrame?: () => void;
   externalThumbs?: Record<string, string>;
-  annotateDraft?: { nonce: number; text: string } | null;
+  hideComposer?: boolean;
+  draft?: string;
+  onDraftChange?: (value: string) => void;
+  annotateTags?: AnnotateTag[];
+  onAnnotateTagsChange?: (updater: (prev: AnnotateTag[]) => AnnotateTag[]) => void;
+  annotateDraft?: {
+    nonce: number;
+    label: string;
+    description: string;
+    attachment?: string;
+  } | null;
   onSelect: (selection: Selection) => void;
   onAddProvider: (provider: Provider) => void;
   onEffort: (effort: Effort) => void;
@@ -68,9 +82,15 @@ interface ChatPaneProps {
   onDetach: (name: string) => void;
   onRefreshStatus: () => void;
   onSend: (text: string, contextInfo?: string) => void;
+  onSteer?: (text: string, contextInfo?: string) => void;
+  onRetry?: () => void;
+  onRemoveQueued?: (id: string) => void;
+  onSendQueuedNow?: (id: string) => void;
   onStop: () => void;
   onNewSession: () => void;
   onSelectSession: (sessionId: string) => void;
+  onRenameSession?: (title: string) => void;
+  onGenerateTitle?: () => Promise<void>;
   onAnswer: (itemId: string, questionId: string, value: string) => void;
   onSubmitAnswers: (item: QuestionsItem) => void;
   onSkip: (itemId: string) => void;
@@ -95,8 +115,15 @@ export function ChatPane(props: ChatPaneProps) {
     permission,
     usage,
     attachments,
+    queued = [],
     selectedFrame,
+    onClearSelectedFrame,
     externalThumbs,
+    hideComposer = false,
+    draft: controlledDraft,
+    onDraftChange,
+    annotateTags: controlledAnnotateTags,
+    onAnnotateTagsChange,
     annotateDraft,
     onSelect,
     onAddProvider,
@@ -106,68 +133,218 @@ export function ChatPane(props: ChatPaneProps) {
     onDetach,
     onRefreshStatus,
     onSend,
+    onSteer,
+    onRetry,
+    onRemoveQueued,
+    onSendQueuedNow,
     onStop,
     onNewSession,
     onSelectSession,
+    onRenameSession,
+    onGenerateTitle,
     onAnswer,
     onSubmitAnswers,
     onSkip,
   } = props;
-  const [draft, setDraft] = useState("");
+  const { tr } = useLang();
+  const [internalDraft, setInternalDraft] = useState("");
+  const [internalAnnotateTags, setInternalAnnotateTags] = useState<AnnotateTag[]>([]);
+  const draft = controlledDraft ?? internalDraft;
+  const setDraft = onDraftChange ?? setInternalDraft;
+  const annotateTags = controlledAnnotateTags ?? internalAnnotateTags;
+  const updateAnnotateTags = onAnnotateTagsChange ?? setInternalAnnotateTags;
   const [history, setHistory] = useState(false);
   const [folderMenu, setFolderMenu] = useState(false);
+  const [hoveredTurn, setHoveredTurn] = useState<number | null>(null);
+  const [showAllQueued, setShowAllQueued] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [generatingTitle, setGeneratingTitle] = useState(false);
   const folderMenuRef = useRef<HTMLDivElement>(null);
+  const chatBodyRef = useRef<HTMLDivElement>(null);
   useDismiss(folderMenu, folderMenuRef, () => setFolderMenu(false));
   const ready = status?.installed === true && status.loggedIn;
   const openQuestions = openQuestionsOf(chat.items);
 
+  const turns = useMemo(() => {
+    const list: { id: string; userText: string; replyText: string }[] = [];
+    for (const item of chat.items) {
+      if (item.kind === "user") {
+        list.push({ id: item.id, userText: item.text.trim(), replyText: "" });
+      } else if (item.kind === "assistant" && list.length > 0 && !list[list.length - 1].replyText) {
+        list[list.length - 1].replyText = item.text.replace(/[#*`>_]/g, "").trim();
+      }
+    }
+    return list;
+  }, [chat.items]);
+
+  const scrollToTurn = (id: string) => {
+    const el = chatBodyRef.current?.querySelector<HTMLElement>(`[data-turn-id="${id}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   useEffect(() => {
     if (!annotateDraft) return;
     setHistory(false);
-    setDraft((prev) =>
-      prev.trim() === "" ? annotateDraft.text : `${prev.trimEnd()}\n${annotateDraft.text}`,
+    updateAnnotateTags((prev) =>
+      prev.some((item) => item.id === annotateDraft.nonce)
+        ? prev
+        : [
+            ...prev,
+            {
+              id: annotateDraft.nonce,
+              label: annotateDraft.label,
+              attachment: annotateDraft.attachment,
+            },
+          ],
     );
+    const noteText = annotateDraft.description.trim();
+    if (noteText !== "") {
+      setDraft(draft.trim() === "" ? noteText : `${draft.trimEnd()}\n${noteText}`);
+    }
   }, [annotateDraft]);
 
-  const submit = () => {
-    if (!ready || running || blocked || draft.trim() === "") return;
-    onSend(draft, selectedFrame?.promptInfo);
+  const handleDetach = (name: string) => {
+    updateAnnotateTags((prev) => prev.filter((item) => item.attachment !== name));
+    onDetach(name);
+  };
+
+  const buildOutgoingPayload = () => {
+    const annotateNote =
+      annotateTags.length > 0
+        ? `Anotasi elemen: ${annotateTags.map((tag) => tag.label).join(", ")}`
+        : undefined;
+    const contextParts = [selectedFrame?.promptInfo, annotateNote].filter(Boolean);
+    const message = draft.trim() !== "" ? draft : "Lihat anotasi elemen yang dilampirkan.";
+    return {
+      message,
+      contextInfo: contextParts.length > 0 ? contextParts.join("\n") : undefined,
+    };
+  };
+
+  const dispatchComposer = (handler: (text: string, contextInfo?: string) => void) => {
+    if (!ready || blocked || (draft.trim() === "" && annotateTags.length === 0)) return;
+    const { message, contextInfo } = buildOutgoingPayload();
+    handler(message, contextInfo);
     setDraft("");
+    updateAnnotateTags(() => []);
+  };
+
+  const submit = () => dispatchComposer(onSend);
+  const handleSteer = () => dispatchComposer(onSteer ?? onSend);
+
+  const editQueued = (item: QueuedMessage) => {
+    setDraft(item.text);
+    onRemoveQueued?.(item.id);
+  };
+
+  const commitTitle = () => {
+    setEditingTitle(false);
+    const trimmed = titleDraft.trim();
+    if (trimmed !== "" && trimmed !== chat.title) {
+      onRenameSession?.(trimmed);
+    }
+  };
+
+  const handleGenerateTitle = async () => {
+    if (!onGenerateTitle || generatingTitle || running) return;
+    setGeneratingTitle(true);
+    try {
+      await onGenerateTitle();
+    } finally {
+      setGeneratingTitle(false);
+    }
   };
 
   return (
-    <section className="chat" aria-label="Percakapan" style={{ width }}>
+    <section className="chat" aria-label={tr("Conversation", "Percakapan")} style={{ width }}>
       <header className="chat-header">
         {history && (
           <button
             type="button"
             className="icon-btn"
-            aria-label="Kembali ke chat"
-            title="Kembali ke chat"
+            aria-label={tr("Back to chat", "Kembali ke chat")}
+            data-tooltip={tr("Back to chat", "Kembali ke chat")}
+            data-tooltip-align="left"
             onClick={() => setHistory(false)}
           >
             <Icon name="chevronLeft" size={16} />
           </button>
         )}
-        <span className="chat-title">{history ? "Riwayat sesi" : chat.title}</span>
+        {history ? (
+          <span className="chat-title">{tr("Session history", "Riwayat sesi")}</span>
+        ) : editingTitle ? (
+          <input
+            type="text"
+            className="chat-title-input"
+            value={titleDraft}
+            autoFocus
+            aria-label={tr("Session name", "Nama sesi")}
+            onChange={(event) => setTitleDraft(event.target.value)}
+            onBlur={commitTitle}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commitTitle();
+              } else if (event.key === "Escape") {
+                setEditingTitle(false);
+              }
+            }}
+          />
+        ) : (
+          <div className="chat-title-wrap">
+            <button
+              type="button"
+              className="chat-title-btn"
+              title={tr("Click to rename session", "Klik untuk ganti nama sesi")}
+              onClick={() => {
+                if (!onRenameSession) return;
+                setTitleDraft(chat.title);
+                setEditingTitle(true);
+              }}
+            >
+              <span className="chat-title">{chat.title}</span>
+            </button>
+            {onGenerateTitle && chat.items.length > 0 && (
+              <button
+                type="button"
+                className={generatingTitle ? "chat-title-ai-btn busy" : "chat-title-ai-btn"}
+                aria-label={
+                  running
+                    ? tr("Wait for agent to finish", "Tunggu agen selesai")
+                    : tr("Generate title with AI", "Buat nama sesi dengan AI")
+                }
+                data-tooltip={
+                  running
+                    ? tr("Wait for agent to finish", "Tunggu agen selesai")
+                    : tr("Generate title with AI", "Buat nama sesi dengan AI")
+                }
+                disabled={running || generatingTitle}
+                onClick={() => void handleGenerateTitle()}
+              >
+                <Icon name="sparkle" size={13} />
+              </button>
+            )}
+          </div>
+        )}
         <span className="chat-actions">
           {!history && (
             <button
               type="button"
-              className="chat-side-btn"
-              aria-label={side === "left" ? "Pindah agen ke kanan" : "Pindah agen ke kiri"}
-              title={side === "left" ? "Pindah agen ke kanan" : "Pindah agen ke kiri"}
+              className="icon-btn"
+              aria-label={side === "left" ? tr("Move agent right", "Pindah agen ke kanan") : tr("Move agent left", "Pindah agen ke kiri")}
+              data-tooltip={side === "left" ? tr("Move agent right", "Pindah agen ke kanan") : tr("Move agent left", "Pindah agen ke kiri")}
               onClick={onToggleSide}
             >
-              {side === "left" ? "Kanan →" : "← Kiri"}
+              <Icon name="grip" size={16} />
             </button>
           )}
           {!history && (
             <button
               type="button"
               className="icon-btn"
-              aria-label="Riwayat sesi"
-              title="Riwayat sesi"
+              aria-label={tr("Session history", "Riwayat sesi")}
+              data-tooltip={tr("Session history", "Riwayat sesi")}
               onClick={() => setHistory(true)}
             >
               <Icon name="history" size={16} />
@@ -176,8 +353,9 @@ export function ChatPane(props: ChatPaneProps) {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Sesi baru"
-            title="Sesi baru"
+            aria-label={tr("New session", "Sesi baru")}
+            data-tooltip={tr("New session", "Sesi baru")}
+            data-tooltip-align="right"
             onClick={() => {
               onNewSession();
               setHistory(false);
@@ -188,24 +366,61 @@ export function ChatPane(props: ChatPaneProps) {
         </span>
       </header>
 
-      <div className="chat-body">
+      <div className="chat-body-wrap">
+        {!history && turns.length > 0 && (
+          <nav
+            className="chat-timeline"
+            aria-label={tr("Conversation steps", "Langkah percakapan")}
+            onMouseLeave={() => setHoveredTurn(null)}
+          >
+            {turns.map((turn, idx) => {
+              const dist = hoveredTurn === null ? null : Math.abs(idx - hoveredTurn);
+              return (
+                <button
+                  key={turn.id}
+                  type="button"
+                  className={hoveredTurn === idx ? "chat-timeline-tick active" : "chat-timeline-tick"}
+                  data-dist={dist !== null && dist <= 2 ? String(dist) : undefined}
+                  aria-label={turn.userText}
+                  onMouseEnter={() => setHoveredTurn(idx)}
+                  onFocus={() => setHoveredTurn(idx)}
+                  onBlur={() => setHoveredTurn(null)}
+                  onClick={() => scrollToTurn(turn.id)}
+                >
+                  <span className="chat-tick-line" />
+                  {hoveredTurn === idx && (
+                    <div className="chat-timeline-card" role="tooltip">
+                      <strong>{turn.userText}</strong>
+                      {turn.replyText && <p>{turn.replyText}</p>}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+        <div ref={chatBodyRef} className="chat-body">
         {status?.installed === false && (
           <Notice tone="error">
-            Claude CLI belum terpasang. Buka menu akun untuk memasangnya.
+            {tr("Claude CLI is not installed. Open the account menu to install it.", "Claude CLI belum terpasang. Buka menu akun untuk memasangnya.")}
           </Notice>
         )}
         {status?.installed === true && !status.loggedIn && (
           <Notice tone="error">
-            Belum login ke Claude. Jalankan <code>claude</code> di Terminal, lalu login.
+            {tr("Not signed in to Claude. Run ", "Belum login ke Claude. Jalankan ")}
+            <code>claude</code>
+            {tr(" in Terminal, then sign in.", " di Terminal, lalu login.")}
           </Notice>
         )}
         {blocked && (
-          <Notice tone="info">Agen sedang bekerja di sesi lain. Tunggu selesai atau hentikan dulu.</Notice>
+          <Notice tone="info">
+            {tr("Agent is busy in another session. Wait or stop it first.", "Agen sedang bekerja di sesi lain. Tunggu selesai atau hentikan dulu.")}
+          </Notice>
         )}
 
         {history ? (
           sessions.length === 0 ? (
-            <p className="session-empty">Belum ada sesi.</p>
+            <p className="session-empty">{tr("No sessions yet.", "Belum ada sesi.")}</p>
           ) : (
             <ul className="session-list">
               {sessions.map((session) => (
@@ -222,7 +437,7 @@ export function ChatPane(props: ChatPaneProps) {
                   >
                     <span className="session-title">{session.title}</span>
                     <span className="session-meta">
-                      {session.running ? "Sedang berjalan" : STAMP.format(session.updatedAt)}
+                      {session.running ? tr("Running", "Sedang berjalan") : STAMP.format(session.updatedAt)}
                     </span>
                   </button>
                 </li>
@@ -231,8 +446,13 @@ export function ChatPane(props: ChatPaneProps) {
           )
         ) : chat.items.length === 0 ? (
           <div className="welcome">
-            <h2>Jelaskan situs yang ingin Anda buat</h2>
-            <p>Agen menanyakan hal penting dulu, lalu menulis halaman di pratinjau.</p>
+            <h2>{tr("Describe the site you want to build", "Jelaskan situs yang ingin Anda buat")}</h2>
+            <p>
+              {tr(
+                "The agent asks key questions first, then writes the page in preview.",
+                "Agen menanyakan hal penting dulu, lalu menulis halaman di pratinjau.",
+              )}
+            </p>
             <div className="chips">
               {SUGGESTIONS.map((suggestion) => (
                 <button
@@ -248,13 +468,110 @@ export function ChatPane(props: ChatPaneProps) {
           </div>
         ) : (
           chat.items.map((item) =>
-            item.kind === "questions" ? null : <Message key={item.id} item={item} />,
+            item.kind === "questions" ? null : item.kind === "user" ? (
+              <div key={item.id} data-turn-id={item.id} className="chat-turn-anchor">
+                <Message item={item} />
+              </div>
+            ) : (
+              <Message key={item.id} item={item} onRetry={onRetry} />
+            ),
           )
         )}
 
         {!history && (running || chat.steps.length > 0) && (
           <ThinkingStrip steps={chat.steps} running={running} />
         )}
+
+        {!history && queued.length > 0 && (() => {
+          const COLLAPSE_LIMIT = 3;
+          const hasOverflow = queued.length > COLLAPSE_LIMIT;
+          const visibleQueued =
+            hasOverflow && !showAllQueued ? queued.slice(0, COLLAPSE_LIMIT) : queued;
+          return (
+            <div className="queued-list" aria-label={tr("Queued messages", "Antrean pesan")}>
+              {visibleQueued.map((item, idx) => (
+                <div key={item.id} className="queued-item">
+                  <div className="queued-card">
+                    {item.attachments && item.attachments.length > 0 && (
+                      <div className="queued-thumbs">
+                        {item.attachments.map((name) => {
+                          const src = externalThumbs?.[name];
+                          return src ? (
+                            <img key={name} src={src} alt={name} className="queued-thumb" />
+                          ) : (
+                            <span key={name} className="queued-file-chip">
+                              <Icon name="file" size={11} />
+                              {name}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <p className="queued-text">{item.text}</p>
+                  </div>
+                  <div className="queued-actions">
+                    {onSendQueuedNow && (
+                      <button
+                        type="button"
+                        className="queued-action-btn"
+                        onClick={() => onSendQueuedNow(item.id)}
+                      >
+                        <Icon name="arrowUp" size={11} />
+                        <span>{tr("Send now", "Kirim sekarang")}</span>
+                        {idx === 0 && (
+                          <span className="queued-keys" aria-hidden="true">
+                            <kbd>⌃</kbd>
+                            <kbd>↵</kbd>
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    {onRemoveQueued && (
+                      <button
+                        type="button"
+                        className="queued-icon-btn"
+                        aria-label={tr("Edit queued message", "Edit pesan antrean")}
+                        data-tooltip={tr("Edit", "Edit")}
+                        onClick={() => editQueued(item)}
+                      >
+                        <Icon name="edit" size={12} />
+                      </button>
+                    )}
+                    {onRemoveQueued && (
+                      <button
+                        type="button"
+                        className="queued-icon-btn"
+                        aria-label={tr("Remove from queue", "Hapus dari antrean")}
+                        data-tooltip={tr("Remove", "Hapus")}
+                        onClick={() => onRemoveQueued(item.id)}
+                      >
+                        <Icon name="x" size={12} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {hasOverflow && (
+                <button
+                  type="button"
+                  className="queued-toggle-btn"
+                  onClick={() => setShowAllQueued((prev) => !prev)}
+                >
+                  <span>
+                    {showAllQueued
+                      ? tr("Show fewer", "Tampilkan lebih sedikit")
+                      : tr(
+                          `Show ${queued.length - COLLAPSE_LIMIT} more`,
+                          `Tampilkan ${queued.length - COLLAPSE_LIMIT} lagi`,
+                        )}
+                  </span>
+                  <Icon name={showAllQueued ? "chevronUp" : "chevronDown"} size={12} />
+                </button>
+              )}
+            </div>
+          );
+        })()}
+        </div>
       </div>
 
       <div className="chat-foot">
@@ -267,30 +584,38 @@ export function ChatPane(props: ChatPaneProps) {
             onSkip={onSkip}
           />
         )}
-        <Composer
-          value={draft}
-          onChange={setDraft}
-          onSubmit={submit}
-          onStop={onStop}
-          running={running}
-          disabled={!ready || blocked}
-          selection={selection}
-          providers={providers}
-          effort={effort}
-          permission={permission}
-          onSelect={onSelect}
-          onAddProvider={onAddProvider}
-          onEffort={onEffort}
-          onPermission={onPermission}
-          usage={usage}
-          onRefreshStatus={onRefreshStatus}
-          attachments={attachments}
-          selectedFrame={selectedFrame}
-          externalThumbs={externalThumbs}
-          focusNonce={annotateDraft?.nonce}
-          onAttach={onAttach}
-          onDetach={onDetach}
-        />
+        {!hideComposer && (
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={submit}
+            onSteer={handleSteer}
+            onStop={onStop}
+            running={running}
+            disabled={!ready || blocked}
+            selection={selection}
+            providers={providers}
+            effort={effort}
+            permission={permission}
+            onSelect={onSelect}
+            onAddProvider={onAddProvider}
+            onEffort={onEffort}
+            onPermission={onPermission}
+            usage={usage}
+            onRefreshStatus={onRefreshStatus}
+            attachments={attachments}
+            annotateTags={annotateTags}
+            selectedFrame={selectedFrame}
+            onClearSelectedFrame={onClearSelectedFrame}
+            externalThumbs={externalThumbs}
+            focusNonce={annotateDraft?.nonce}
+            onAttach={onAttach}
+            onDetach={handleDetach}
+            onRemoveAnnotate={(id) =>
+              updateAnnotateTags((prev) => prev.filter((item) => item.id !== id))
+            }
+          />
+        )}
         <div className="chat-project-bar" ref={folderMenuRef}>
           <div className="chat-project-anchor">
             <button

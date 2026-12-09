@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 const ROOT_NAME: &str = "Kanvas Desain";
+const DESIGN_WORK_SUBDIR: &str = "design-concept";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,10 +111,25 @@ fn ensure_allowed(app: &AppHandle, dir: &str) -> Result<PathBuf, String> {
     Err("Folder proyek di luar lokasi yang diizinkan".into())
 }
 
+fn work_dir_for(base: &Path, origin: &Origin) -> PathBuf {
+    match origin {
+        Origin::Root => base.to_path_buf(),
+        Origin::External => base.join(DESIGN_WORK_SUBDIR),
+    }
+}
+
+fn ensure_work_dir(base: &Path, origin: &Origin) -> Result<PathBuf, String> {
+    let work = work_dir_for(base, origin);
+    if matches!(origin, Origin::External) && !work.exists() {
+        fs::create_dir_all(&work).map_err(|error| error.to_string())?;
+    }
+    Ok(work)
+}
+
 fn is_external(app: &AppHandle, path: &Path) -> bool {
     external_dirs(app).iter().any(|dir| {
         fs::canonicalize(dir)
-            .map(|base| base == path)
+            .map(|base| base == path || base.join(DESIGN_WORK_SUBDIR) == path)
             .unwrap_or(false)
     })
 }
@@ -148,13 +164,14 @@ enum Origin {
 }
 
 fn folder_entry(path: &Path, origin: Origin) -> Folder {
+    let work = work_dir_for(path, &origin);
     Folder {
         name: path
             .file_name()
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        dir: path.display().to_string(),
-        has_index: path.join("index.html").is_file(),
+        dir: work.display().to_string(),
+        has_index: work.join("index.html").is_file(),
         external: matches!(origin, Origin::External),
     }
 }
@@ -216,6 +233,7 @@ pub fn folder_projects(app: AppHandle) -> Result<Vec<Folder>, String> {
         if let Ok(path) = fs::canonicalize(&dir)
             && path.is_dir()
         {
+            let _ = ensure_work_dir(&path, &Origin::External);
             folders.push(folder_entry(&path, Origin::External));
         }
     }
@@ -243,6 +261,7 @@ pub fn folder_add(app: AppHandle, dir: String) -> Result<Folder, String> {
     if !path.is_dir() {
         return Err("Pilih folder, bukan berkas".into());
     }
+    ensure_work_dir(&path, &Origin::External)?;
     let display = path.display().to_string();
     let mut dirs = external_dirs(&app);
     if !dirs.contains(&display) {
@@ -305,7 +324,12 @@ pub async fn folder_clone(
 #[tauri::command]
 pub fn folder_forget(app: AppHandle, dir: String) -> Result<(), String> {
     let path = fs::canonicalize(&dir).map_err(|_| "Folder tidak ditemukan".to_string())?;
-    let display = path.display().to_string();
+    let target = if path.file_name().and_then(|n| n.to_str()) == Some(DESIGN_WORK_SUBDIR) {
+        path.parent().unwrap_or(&path).to_path_buf()
+    } else {
+        path
+    };
+    let display = target.display().to_string();
     let dirs: Vec<String> = external_dirs(&app)
         .into_iter()
         .filter(|item| item != &display)

@@ -35,6 +35,14 @@ import {
   type FolderInfo,
 } from "./store";
 
+export interface QueuedMessage {
+  id: string;
+  text: string;
+  contextInfo?: string;
+  attachments: string[];
+  at: number;
+}
+
 export function useWorkspace() {
   const [ws, dispatch] = useReducer(workspaceReducer, undefined, loadWorkspace);
   const latest = useRef(ws);
@@ -45,6 +53,19 @@ export function useWorkspace() {
   const [usage, setUsage] = useState<Record<string, UsageStats>>({});
   /** Attachments, keyed by project. */
   const [attachments, setAttachments] = useState<Record<string, string[]>>({});
+  const [queuedBySession, setQueuedBySession] = useState<Record<string, QueuedMessage[]>>({});
+  const queueRef = useRef<Record<string, QueuedMessage[]>>({});
+  const lastAttemptRef = useRef<
+    Record<string, { text: string; contextInfo?: string; attachments: string[] }>
+  >({});
+  const executePromptRef = useRef<
+    (
+      sessionId: string,
+      text: string,
+      contextInfo?: string,
+      explicitAttachments?: string[],
+    ) => Promise<void>
+  >(async () => undefined);
   const [selection, setSelection] = useState<Selection>(DEFAULT_SELECTION);
   const [effort, setEffort] = useState<Effort>(DEFAULT_EFFORT);
   const [permission, setPermission] = useState<Permission>(DEFAULT_PERMISSION);
@@ -112,6 +133,21 @@ export function useWorkspace() {
             at: Date.now(),
           },
         });
+        // Guard: only advance the queue when the run succeeded. On provider/runner errors, keep all queued items intact.
+        if (done.ok) {
+          const pending = queueRef.current[sessionId] ?? [];
+          if (pending.length > 0) {
+            const [nextItem, ...rest] = pending;
+            queueRef.current = { ...queueRef.current, [sessionId]: rest };
+            setQueuedBySession((prev) => ({ ...prev, [sessionId]: rest }));
+            void executePromptRef.current(
+              sessionId,
+              nextItem.text,
+              nextItem.contextInfo,
+              nextItem.attachments,
+            );
+          }
+        }
       },
     ).then((unlisten) => {
       if (alive) off = unlisten;
@@ -129,22 +165,22 @@ export function useWorkspace() {
     if (id !== undefined) dispatch({ type: "chat", id, action });
   }, []);
 
-  const send = useCallback(
-    async (text: string, contextInfo?: string) => {
+  const executePrompt = useCallback(
+    async (
+      sessionId: string,
+      text: string,
+      contextInfo?: string,
+      explicitAttachments?: string[],
+    ) => {
       const current = latest.current;
-      const sessionId = current.active !== null ? current.current[current.active] : undefined;
-      const session = sessionId !== undefined ? current.sessions[sessionId] : undefined;
+      const session = current.sessions[sessionId];
       const project = session ? current.projects[session.projectId] : undefined;
       const prompt = text.trim();
-      if (
-        !session ||
-        !project ||
-        prompt === "" ||
-        session.chat.runId !== null ||
-        runs.current.size > 0
-      ) {
-        return;
-      }
+      if (!session || !project || prompt === "") return;
+
+      const files = explicitAttachments ?? attachments[project.id] ?? [];
+      lastAttemptRef.current[session.id] = { text: prompt, contextInfo, attachments: files };
+
       if (selection.provider !== CLAUDE) {
         const blockedRun = crypto.randomUUID();
         dispatch({
@@ -165,8 +201,8 @@ export function useWorkspace() {
         });
         return;
       }
+
       const runId = crypto.randomUUID();
-      const files = attachments[project.id] ?? [];
       const parts: string[] = [];
       if (contextInfo && contextInfo.trim() !== "") parts.push(contextInfo.trim());
       if (files.length > 0) {
@@ -180,7 +216,9 @@ export function useWorkspace() {
         id: session.id,
         action: { type: "send", runId, text: prompt, at: Date.now() },
       });
-      setAttachments((prev) => ({ ...prev, [project.id]: [] }));
+      if (!explicitAttachments) {
+        setAttachments((prev) => ({ ...prev, [project.id]: [] }));
+      }
       try {
         await runAgent({
           runId,
@@ -203,6 +241,116 @@ export function useWorkspace() {
       }
     },
     [attachments, selection, effort, permission],
+  );
+
+  useEffect(() => {
+    executePromptRef.current = executePrompt;
+  }, [executePrompt]);
+
+  const send = useCallback(
+    async (text: string, contextInfo?: string) => {
+      const current = latest.current;
+      const sessionId = current.active !== null ? current.current[current.active] : undefined;
+      const session = sessionId !== undefined ? current.sessions[sessionId] : undefined;
+      const project = session ? current.projects[session.projectId] : undefined;
+      const prompt = text.trim();
+      if (!session || !project || prompt === "") return;
+
+      if (session.chat.runId !== null || runs.current.size > 0) {
+        const files = attachments[project.id] ?? [];
+        const queuedItem: QueuedMessage = {
+          id: crypto.randomUUID(),
+          text: prompt,
+          contextInfo,
+          attachments: files,
+          at: Date.now(),
+        };
+        const nextList = [...(queueRef.current[session.id] ?? []), queuedItem];
+        queueRef.current = { ...queueRef.current, [session.id]: nextList };
+        setQueuedBySession((prev) => ({ ...prev, [session.id]: nextList }));
+        if (files.length > 0) setAttachments((prev) => ({ ...prev, [project.id]: [] }));
+        return;
+      }
+
+      await executePrompt(session.id, prompt, contextInfo);
+    },
+    [attachments, executePrompt],
+  );
+
+  const steer = useCallback(
+    async (text: string, contextInfo?: string) => {
+      const current = latest.current;
+      const sessionId = current.active !== null ? current.current[current.active] : undefined;
+      const session = sessionId !== undefined ? current.sessions[sessionId] : undefined;
+      const project = session ? current.projects[session.projectId] : undefined;
+      const prompt = text.trim();
+      if (!session || !project || prompt === "") return;
+
+      const activeRunId = session.chat.runId;
+      if (activeRunId !== null) {
+        runs.current.delete(activeRunId);
+        dispatch({ type: "chat", id: session.id, action: { type: "cancel", runId: activeRunId, at: Date.now() } });
+        void cancelAgent();
+      }
+      await executePrompt(session.id, prompt, contextInfo);
+    },
+    [executePrompt],
+  );
+
+  const retryLast = useCallback(() => {
+    const current = latest.current;
+    const sessionId = current.active !== null ? current.current[current.active] : undefined;
+    const session = sessionId !== undefined ? current.sessions[sessionId] : undefined;
+    if (!session || session.chat.runId !== null || runs.current.size > 0) return;
+
+    const lastAttempt = lastAttemptRef.current[session.id];
+    if (lastAttempt) {
+      void executePrompt(session.id, lastAttempt.text, lastAttempt.contextInfo, lastAttempt.attachments);
+      return;
+    }
+    const lastUser = [...session.chat.items].reverse().find((item) => item.kind === "user");
+    if (lastUser && lastUser.kind === "user") {
+      void executePrompt(session.id, lastUser.text, undefined, []);
+    }
+  }, [executePrompt]);
+
+  const removeQueued = useCallback((id: string) => {
+    const current = latest.current;
+    const sessionId = current.active !== null ? current.current[current.active] : undefined;
+    if (sessionId === undefined) return;
+    const nextList = (queueRef.current[sessionId] ?? []).filter((item) => item.id !== id);
+    queueRef.current = { ...queueRef.current, [sessionId]: nextList };
+    setQueuedBySession((prev) => ({ ...prev, [sessionId]: nextList }));
+  }, []);
+
+  const sendQueuedNow = useCallback(
+    (id: string) => {
+      const current = latest.current;
+      const sessionId = current.active !== null ? current.current[current.active] : undefined;
+      const session = sessionId !== undefined ? current.sessions[sessionId] : undefined;
+      if (!session) return;
+      const list = queueRef.current[session.id] ?? [];
+      const target = list.find((item) => item.id === id);
+      if (!target) return;
+      const rest = list.filter((item) => item.id !== id);
+      queueRef.current = { ...queueRef.current, [session.id]: rest };
+      setQueuedBySession((prev) => ({ ...prev, [session.id]: rest }));
+
+      const activeRunId = session.chat.runId;
+      if (activeRunId !== null || runs.current.size > 0) {
+        if (activeRunId !== null) {
+          runs.current.delete(activeRunId);
+          dispatch({
+            type: "chat",
+            id: session.id,
+            action: { type: "cancel", runId: activeRunId, at: Date.now() },
+          });
+        }
+        void cancelAgent();
+      }
+      void executePrompt(session.id, target.text, target.contextInfo, target.attachments);
+    },
+    [executePrompt],
   );
 
   /** Sidebar "Draft baru": a draft in the app store, with its first session. */
@@ -350,7 +498,9 @@ export function useWorkspace() {
   const skipQuestions = useCallback(
     (itemId: string) => {
       chatActive({ type: "resolve", itemId, status: "skipped" });
-      void send("Lewati pertanyaan. Lanjutkan dengan asumsi yang wajar dan tulis index.html.");
+      void send(
+        "Lewati pertanyaan. Lanjutkan dengan asumsi yang wajar dan tulis berkas HTML dengan nama file rekomendasi yang sesuai.",
+      );
     },
     [chatActive, send],
   );
@@ -366,6 +516,103 @@ export function useWorkspace() {
     void cancelAgent();
   }, []);
 
+  const renameSession = useCallback((title: string) => {
+    const current = latest.current;
+    const projectId = current.active;
+    const id = projectId !== null ? (current.current[projectId] ?? null) : null;
+    if (id === null) return;
+    dispatch({ type: "chat", id, action: { type: "rename", title } });
+  }, []);
+
+  const generateSessionTitle = useCallback(async () => {
+    const current = latest.current;
+    const projectId = current.active;
+    const id = projectId !== null ? (current.current[projectId] ?? null) : null;
+    if (id === null) return;
+    const session = current.sessions[id];
+    const project = session ? current.projects[session.projectId] : undefined;
+    if (!session || !project) return;
+    if (runningSessionId(current) !== null) return;
+
+    const snippets = session.chat.items
+      .filter((item) => item.kind === "user" || item.kind === "assistant")
+      .slice(0, 4)
+      .map((item) => `${item.kind === "user" ? "User" : "Assistant"}: ${item.text.slice(0, 220)}`)
+      .join("\n");
+    if (snippets === "") return;
+
+    if (selection.provider !== CLAUDE) {
+      const firstUser = session.chat.items.find((item) => item.kind === "user");
+      if (firstUser) {
+        const fallback = firstUser.text.split("\n")[0].trim().slice(0, 36);
+        if (fallback) dispatch({ type: "chat", id, action: { type: "rename", title: fallback } });
+      }
+      return;
+    }
+
+    const titleRunId = crypto.randomUUID();
+    let collected = "";
+    let off: (() => void) | undefined;
+
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        off?.();
+        off = undefined;
+        resolve();
+      };
+      const timer = window.setTimeout(finish, 15000);
+      void listenAgent(
+        (envelope) => {
+          if (envelope.runId !== titleRunId) return;
+          const ev = envelope.event as {
+            type?: string;
+            message?: { content?: Array<{ type?: string; text?: string }> };
+            delta?: { type?: string; text?: string };
+          };
+          if (ev.type === "assistant" && Array.isArray(ev.message?.content)) {
+            const text = ev.message.content
+              .filter((b) => b.type === "text" && typeof b.text === "string")
+              .map((b) => b.text)
+              .join("");
+            if (text) collected = text;
+          } else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) {
+            collected += ev.delta.text;
+          }
+        },
+        (done) => {
+          if (done.runId !== titleRunId) return;
+          window.clearTimeout(timer);
+          finish();
+        },
+      ).then((unlisten) => {
+        off = unlisten;
+        void runAgent({
+          runId: titleRunId,
+          projectDir: project.dir,
+          sessionId: crypto.randomUUID(),
+          resume: false,
+          model: selection.model as ModelId,
+          effort: null,
+          permission,
+          prompt: `Reply ONLY with a concise 2 to 5 word title for this conversation (no quotes, no trailing period, same language as the user):\n\n${snippets}`,
+        }).catch(() => {
+          window.clearTimeout(timer);
+          finish();
+        });
+      });
+    });
+
+    const cleaned = collected
+      .replace(/^["'`]+|["'`]+$/g, "")
+      .replace(/[.!?]+$/, "")
+      .split("\n")[0]
+      .trim()
+      .slice(0, 48);
+    if (cleaned !== "") {
+      dispatch({ type: "chat", id, action: { type: "rename", title: cleaned } });
+    }
+  }, [selection, permission]);
+
   const runningId = runningSessionId(ws);
 
   return {
@@ -377,6 +624,7 @@ export function useWorkspace() {
     blocked: runningId !== null && runningId !== activeSessionId,
     usage: activeSessionId !== null ? (usage[activeSessionId] ?? EMPTY_USAGE) : EMPTY_USAGE,
     attachments: activeProjectId !== null ? (attachments[activeProjectId] ?? []) : [],
+    queued: activeSessionId !== null ? (queuedBySession[activeSessionId] ?? []) : [],
     selection,
     setSelection,
     effort,
@@ -392,7 +640,13 @@ export function useWorkspace() {
     closeFile,
     removeProject,
     selectSession,
+    renameSession,
+    generateSessionTitle,
     send,
+    steer,
+    retryLast,
+    removeQueued,
+    sendQueuedNow,
     stop,
     answer,
     submitAnswers,

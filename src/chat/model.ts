@@ -24,7 +24,7 @@ interface ItemBase {
 export type ChatItem =
   | (ItemBase & { kind: "user"; text: string })
   | (ItemBase & { kind: "assistant"; text: string })
-  | (ItemBase & { kind: "notice"; tone: "error" | "info"; text: string })
+  | (ItemBase & { kind: "notice"; tone: "error" | "info"; text: string; retryable?: boolean })
   | (ItemBase & {
       kind: "questions";
       questions: Question[];
@@ -57,6 +57,7 @@ export type ChatAction =
   | { type: "cancel"; runId: string; at: number }
   | { type: "answer"; itemId: string; questionId: string; value: string }
   | { type: "resolve"; itemId: string; status: "answered" | "skipped" }
+  | { type: "rename"; title: string }
   | { type: "reset" };
 
 const QUESTIONS_RE = /<questions>([\s\S]*?)<\/questions>/;
@@ -92,6 +93,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         at: action.at,
         tone: "error",
         text: action.stderr || "Agen berhenti sebelum menyelesaikan tugas.",
+        retryable: true,
       }));
     }
     case "cancel": {
@@ -114,6 +116,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...item,
         status: action.status,
       }));
+    case "rename": {
+      const trimmed = action.title.trim();
+      return trimmed === "" ? state : { ...state, title: trimmed };
+    }
     case "reset":
       return initialChat;
   }
@@ -231,6 +237,20 @@ function describeTool(name: string, input: unknown): string {
     case "Glob":
     case "Grep":
       return "Searching project";
+    case "mcp__kanvas__canvas_list_frames":
+      return "Listing canvas frames";
+    case "mcp__kanvas__canvas_get_frame":
+      return "Inspecting frame";
+    case "mcp__kanvas__canvas_create_frame":
+      return "Creating frame";
+    case "mcp__kanvas__canvas_update_frame":
+      return "Updating frame";
+    case "mcp__kanvas__canvas_add_elements":
+      return "Drawing elements";
+    case "mcp__kanvas__canvas_replace_elements":
+      return "Updating elements";
+    case "mcp__kanvas__canvas_delete_frame":
+      return "Deleting frame";
     default:
       return "Preparing step";
   }

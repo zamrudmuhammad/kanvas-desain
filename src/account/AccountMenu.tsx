@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClaudeStatus } from "../agent";
+import { useLang, type Lang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 
 export type ThemeChoice = "light" | "system" | "dark";
 
-const THEMES: { value: ThemeChoice; label: string; icon: IconName }[] = [
-  { value: "light", label: "Terang", icon: "sun" },
-  { value: "system", label: "Sistem", icon: "monitor" },
-  { value: "dark", label: "Gelap", icon: "moon" },
+const LANGUAGES: { value: Lang; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "id", label: "Indonesia" },
 ];
 
 const INSTALL_COMMAND = navigator.userAgent.includes("Windows")
@@ -31,11 +31,18 @@ export function AccountMenu({
   onInstall,
   onClose,
 }: AccountMenuProps) {
+  const { lang, setLang, tr } = useLang();
   const panel = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(status?.binaryPath ?? "");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const themes: { value: ThemeChoice; label: string; icon: IconName }[] = [
+    { value: "light", label: tr("Light", "Terang"), icon: "sun" },
+    { value: "system", label: tr("System", "Sistem"), icon: "monitor" },
+    { value: "dark", label: tr("Dark", "Gelap"), icon: "moon" },
+  ];
 
   useEffect(() => {
     const onPointer = (event: MouseEvent) => {
@@ -57,7 +64,7 @@ export function AccountMenu({
 
   const plan = status?.subscriptionType
     ? status.subscriptionType.charAt(0).toUpperCase() + status.subscriptionType.slice(1)
-    : "Tidak diketahui";
+    : tr("Unknown", "Tidak diketahui");
   const missing = status !== null && !status.installed;
 
   const run = async (task: () => Promise<void>) => {
@@ -85,21 +92,21 @@ export function AccountMenu({
     });
 
   return (
-    <div ref={panel} className="popover account" role="dialog" aria-label="Akun">
-      <div className="account-email">{status?.email ?? "Belum login"}</div>
+    <div ref={panel} className="popover account" role="dialog" aria-label={tr("Account", "Akun")}>
+      <div className="account-email">{status?.email ?? tr("Not signed in", "Belum login")}</div>
       <div className="account-org">
         <span className="org-mark" aria-hidden="true" />
         <div>
-          <strong>{status?.orgName ?? "Akun Claude"}</strong>
+          <strong>{status?.orgName ?? tr("Claude Account", "Akun Claude")}</strong>
           <span>
-            {plan} · {status?.loggedIn ? "Aktif" : "Belum aktif"}
+            {plan} · {status?.loggedIn ? tr("Active", "Aktif") : tr("Inactive", "Belum aktif")}
           </span>
         </div>
       </div>
       <div className="account-section">
-        <span className="section-label">Tampilan</span>
-        <div className="segmented" role="radiogroup" aria-label="Tampilan">
-          {THEMES.map((choice) => (
+        <span className="section-label">{tr("Appearance", "Tampilan")}</span>
+        <div className="segmented" role="radiogroup" aria-label={tr("Appearance", "Tampilan")}>
+          {themes.map((choice) => (
             <button
               key={choice.value}
               type="button"
@@ -114,13 +121,36 @@ export function AccountMenu({
         </div>
       </div>
       <div className="account-section">
+        <span className="section-label">{tr("Language", "Bahasa")}</span>
+        <div className="segmented" role="radiogroup" aria-label={tr("Language", "Bahasa")}>
+          {LANGUAGES.map((choice) => (
+            <button
+              key={choice.value}
+              type="button"
+              role="radio"
+              aria-checked={lang === choice.value}
+              onClick={() => setLang(choice.value)}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="account-section">
         <span className="section-label">Claude CLI</span>
         {missing ? (
           <div className="install-block">
-            <p className="cli-path">Claude Code belum terpasang di mesin ini.</p>
+            <p className="cli-path">
+              {tr("Claude Code is not installed on this machine.", "Claude Code belum terpasang di mesin ini.")}
+            </p>
             {confirming ? (
               <>
-                <p className="cli-path">Perintah dari installer resmi Anthropic yang akan dijalankan:</p>
+                <p className="cli-path">
+                  {tr(
+                    "Official Anthropic installer command that will run:",
+                    "Perintah dari installer resmi Anthropic yang akan dijalankan:",
+                  )}
+                </p>
                 <code className="install-cmd">{INSTALL_COMMAND}</code>
                 <div className="cli-form">
                   <button
@@ -129,26 +159,28 @@ export function AccountMenu({
                     disabled={busy}
                     onClick={() => setConfirming(false)}
                   >
-                    Batal
+                    {tr("Cancel", "Batal")}
                   </button>
                   <button type="button" className="btn primary" disabled={busy} onClick={() => void install()}>
-                    Setuju, pasang
+                    {tr("Install", "Setuju, pasang")}
                   </button>
                 </div>
                 {busy && (
-                  <p className="cli-path">Sedang memasang. Proses ini bisa memakan beberapa menit.</p>
+                  <p className="cli-path">
+                    {tr("Installing. This may take a few minutes.", "Sedang memasang. Proses ini bisa memakan beberapa menit.")}
+                  </p>
                 )}
               </>
             ) : (
               <button type="button" className="btn primary" onClick={() => setConfirming(true)}>
-                Pasang Claude Code
+                {tr("Install Claude Code", "Pasang Claude Code")}
               </button>
             )}
           </div>
         ) : (
           <>
             <p className="cli-path" title={status?.binaryPath ?? undefined}>
-              {status?.binaryPath ?? "Memeriksa Claude CLI..."}
+              {status?.binaryPath ?? tr("Checking Claude CLI...", "Memeriksa Claude CLI...")}
             </p>
             <form
               className="cli-form"
@@ -161,13 +193,13 @@ export function AccountMenu({
               <input
                 type="text"
                 value={draft}
-                placeholder="/path/ke/claude"
-                aria-label="Path Claude CLI"
+                placeholder="/path/to/claude"
+                aria-label="Claude CLI Path"
                 spellCheck={false}
                 onChange={(event) => setDraft(event.target.value)}
               />
               <button type="submit" className="btn primary" disabled={busy || draft.trim() === ""}>
-                Simpan
+                {tr("Save", "Simpan")}
               </button>
             </form>
             <button
@@ -176,7 +208,7 @@ export function AccountMenu({
               disabled={busy}
               onClick={() => void savePath(null)}
             >
-              Pakai path default
+              {tr("Use default path", "Pakai path default")}
             </button>
           </>
         )}

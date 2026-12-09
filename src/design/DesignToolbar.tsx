@@ -1,9 +1,37 @@
+import { useEffect, useRef, useState } from "react";
+import { useLang } from "../i18n";
 import type { DesignScene, DesignSelection, DesignTool } from "./scene";
+
+export interface FramePreset {
+  name: string;
+  width: number;
+  height: number;
+}
+
+export const FRAME_PRESET_GROUPS: { category: string; items: FramePreset[] }[] = [
+  {
+    category: "Web",
+    items: [
+      { name: "Desktop", width: 1440, height: 900 },
+      { name: "Tablet", width: 768, height: 1024 },
+      { name: "Mobile", width: 390, height: 844 },
+    ],
+  },
+  {
+    category: "Social Media",
+    items: [
+      { name: "Instagram Post", width: 1080, height: 1080 },
+      { name: "Instagram Story", width: 1080, height: 1920 },
+      { name: "LinkedIn / OG Banner", width: 1200, height: 628 },
+      { name: "YouTube Thumbnail", width: 1280, height: 720 },
+    ],
+  },
+];
 
 interface DesignToolbarProps {
   tool: DesignTool;
   onToolChange: (tool: DesignTool) => void;
-  onQuickAddFrame: () => void;
+  onQuickAddFrame: (preset?: FramePreset) => void;
   scene: DesignScene;
   selection: DesignSelection;
   canUndo: boolean;
@@ -62,6 +90,26 @@ export function DesignToolbar({
   onDuplicateSelection,
   onDeleteSelection,
 }: DesignToolbarProps) {
+  const { tr } = useLang();
+  const [frameMenuOpen, setFrameMenuOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!frameMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!toolbarRef.current?.contains(e.target as Node)) setFrameMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFrameMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [frameMenuOpen]);
+
   const single = selection.length === 1 ? selection[0] : null;
   const selectedFrame = single
     ? scene.frames.find((f) => f.id === single.frameId) ?? null
@@ -92,19 +140,51 @@ export function DesignToolbar({
 
   return (
     <>
-      <div className="design-toolbar" role="toolbar" aria-label="Alat desain">
+      <div ref={toolbarRef} className="design-toolbar" role="toolbar" aria-label={tr("Design tools", "Alat desain")}>
         {TOOLS.map((item) => (
           <button
             key={item.id}
             type="button"
             className={tool === item.id ? "design-tool-btn icon active" : "design-tool-btn icon"}
             aria-label={`${item.label} (${item.keyHint})`}
-            title={`${item.label} (${item.keyHint})`}
-            onClick={() => onToolChange(item.id)}
+            data-tooltip={`${item.label} (${item.keyHint})`}
+            aria-expanded={item.id === "frame" ? frameMenuOpen : undefined}
+            onClick={() => {
+              onToolChange(item.id);
+              if (item.id === "frame") {
+                setFrameMenuOpen((open) => !open);
+              } else {
+                setFrameMenuOpen(false);
+              }
+            }}
           >
             <ToolIcon id={item.id} />
           </button>
         ))}
+        {frameMenuOpen && (
+          <div className="design-frame-popover" role="menu" aria-label={tr("Frame templates", "Template frame")}>
+            {FRAME_PRESET_GROUPS.map((group) => (
+              <div key={group.category} className="design-frame-group">
+                <div className="design-frame-cat">{group.category}</div>
+                {group.items.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    role="menuitem"
+                    className="design-frame-item"
+                    onClick={() => {
+                      onQuickAddFrame(preset);
+                      setFrameMenuOpen(false);
+                    }}
+                  >
+                    <span>{preset.name}</span>
+                    <small>{`${preset.width}×${preset.height}`}</small>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
         <span className="design-toolbar-sep" />
         <button
           type="button"
@@ -112,7 +192,7 @@ export function DesignToolbar({
           disabled={!canUndo}
           onClick={onUndo}
           aria-label="Undo (⌘/Ctrl+Z)"
-          title="Undo (⌘/Ctrl+Z)"
+          data-tooltip="Undo (⌘Z)"
         >
           <ToolIcon id="undo" />
         </button>
@@ -122,7 +202,7 @@ export function DesignToolbar({
           disabled={!canRedo}
           onClick={onRedo}
           aria-label="Redo (⌘/Ctrl+Shift+Z)"
-          title="Redo (⌘/Ctrl+Shift+Z)"
+          data-tooltip="Redo (⌘⇧Z)"
         >
           <ToolIcon id="redo" />
         </button>
@@ -130,9 +210,12 @@ export function DesignToolbar({
         <button
           type="button"
           className="design-tool-btn icon primary"
-          onClick={onQuickAddFrame}
-          aria-label="Tambah Design Frame"
-          title="Tambah Design Frame baru"
+          onClick={() => {
+            setFrameMenuOpen(false);
+            onQuickAddFrame();
+          }}
+          aria-label={tr("Add Design Frame", "Tambah Design Frame")}
+          data-tooltip={tr("Add Design Frame", "Tambah Design Frame")}
         >
           <ToolIcon id="addFrame" />
         </button>

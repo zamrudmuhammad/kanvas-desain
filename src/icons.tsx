@@ -9,6 +9,7 @@ const PATHS = {
   chevronUp: "M6 15l6-6 6 6",
   copy: "M9 9h11v11H9zM5 15V5h10",
   monitor: "M3 5h18v12H3zM8 21h8M12 17v4",
+  tablet: "M5 3h14v18H5zM11 18h2",
   smartphone: "M7 3h10v18H7zM11 18h2",
   refresh: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
@@ -23,6 +24,8 @@ const PATHS = {
   mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3",
   x: "M6 6l12 12M18 6L6 18",
   panel: "M4 5h16v14H4zM9 5v14",
+  panelLeft: "M4 5h16v14H4zM9 5v14",
+  panelRight: "M4 5h16v14H4zM15 5v14",
   file: "M7 3h7l5 5v13H7zM14 3v5h5",
   settings: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4",
   history: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
@@ -30,6 +33,9 @@ const PATHS = {
   annotate:
     "M9 9l5.5 12 2.1-4.8L21.5 14 9 9zM5.5 3.5v3M2.5 6.5h3M9 2.5l-1 2M4 10.5l-2 1",
   sliders: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4",
+  edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
+  cornerUpRight: "M15 14l5-5-5-5M4 20v-7a4 4 0 0 1 4-4h12",
+  grip: "M9 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM9 12a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM9 17.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 12a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 17.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

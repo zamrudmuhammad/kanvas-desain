@@ -215,6 +215,7 @@ pub struct RunRequest {
 pub fn agent_run(
     app: AppHandle,
     state: State<'_, AgentState>,
+    mcp: State<'_, crate::mcp::McpState>,
     request: RunRequest,
 ) -> Result<(), String> {
     let RunRequest {
@@ -260,6 +261,25 @@ pub fn agent_run(
         return Err("Agen masih berjalan".into());
     }
 
+    let mcp_port = mcp.ensure_started(&app)?;
+    let mcp_config = json!({
+        "mcpServers": {
+            "kanvas": {
+                "type": "http",
+                "url": format!("http://127.0.0.1:{mcp_port}/mcp"),
+                "headers": {
+                    "x-kanvas-dir": dir.to_string_lossy()
+                }
+            }
+        }
+    })
+    .to_string();
+    let allowed_mcp = if permission == "plan" {
+        "mcp__kanvas__canvas_list_frames,mcp__kanvas__canvas_get_frame"
+    } else {
+        "mcp__kanvas__*"
+    };
+
     // Project-only settings and strict MCP keep the user's global hooks and servers out of the app's agent.
     let mut command = Command::new(bin);
     command
@@ -275,7 +295,9 @@ pub fn agent_run(
         .args(["--model", model])
         .args(["--append-system-prompt", SYSTEM_PROMPT])
         .args(["--tools", TOOLS, "--permission-mode", permission])
+        .args(["--allowedTools", allowed_mcp])
         .args(["--setting-sources", "project", "--strict-mcp-config"])
+        .args(["--mcp-config", &mcp_config])
         .args(["--max-turns", MAX_TURNS])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -1,26 +1,21 @@
 mod claude;
+mod mcp;
 mod proxy;
 mod watch;
 mod workspace;
 
 use claude::AgentState;
+use mcp::McpState;
 use proxy::ProxyState;
 use watch::WatchState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let cef = tauri_runtime_cef::Cef::default()
-        .command_line_arg("enable-gpu-rasterization", None::<String>)
-        .command_line_arg("enable-zero-copy", None::<String>)
-        .command_line_arg("ignore-gpu-blocklist", None::<String>);
-
-    #[cfg(target_os = "macos")]
-    let cef = cef.command_line_arg("use-angle", Some("metal"));
-
     tauri::Builder::default()
-        .runtime(cef)
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_macos_fps::init())
         .manage(AgentState::default())
+        .manage(McpState::default())
         .manage(WatchState::default())
         .manage(ProxyState::default())
         .invoke_handler(tauri::generate_handler![
@@ -54,7 +49,6 @@ pub fn run() {
         });
 }
 
-#[tauri_runtime_cef::cef_entry_point]
 fn main() {
     run();
 }

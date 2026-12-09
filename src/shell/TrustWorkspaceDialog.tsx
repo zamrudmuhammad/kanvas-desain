@@ -1,3 +1,5 @@
+import { useLang } from "../i18n";
+
 interface TrustWorkspaceDialogProps {
   dir: string;
   onCancel: () => void;
@@ -5,6 +7,7 @@ interface TrustWorkspaceDialogProps {
 }
 
 export function TrustWorkspaceDialog({ dir, onCancel, onTrust }: TrustWorkspaceDialogProps) {
+  const { tr } = useLang();
   return (
     <div className="dialog-backdrop" role="presentation" onClick={onCancel}>
       <div
@@ -15,23 +18,27 @@ export function TrustWorkspaceDialog({ dir, onCancel, onTrust }: TrustWorkspaceD
         onClick={(e) => e.stopPropagation()}
       >
         <h3 id="trust-title" className="trust-title">
-          Percayai workspace ini?
+          {tr("Trust this workspace?", "Percayai workspace ini?")}
         </h3>
         <p className="trust-desc">
-          Claude Code dapat membaca, menulis, atau menjalankan berkas di folder ini. Lanjutkan
-          hanya jika Anda percaya pada workspace ini.
+          {tr(
+            "The AI agent can read and edit files in this folder. Continue only if you trust it.",
+            "Agen AI dapat membaca dan mengubah berkas di folder ini. Lanjutkan hanya jika tepercaya.",
+          )}
         </p>
         <div className="trust-path">{dir}</div>
         <p className="trust-note">
-          Sistem operasi mungkin meminta izin untuk mengakses folder ini. Klik Izinkan pada prompt
-          agar agen dapat dimulai di sini.
+          {tr(
+            "Click Allow if your system prompts for folder access.",
+            "Klik Izinkan jika sistem meminta akses ke folder ini.",
+          )}
         </p>
         <div className="trust-actions">
           <button type="button" className="btn" onClick={onCancel}>
-            Batalkan
+            {tr("Cancel", "Batal")}
           </button>
           <button type="button" className="btn primary" autoFocus onClick={onTrust}>
-            Percayai workspace
+            {tr("Trust workspace", "Percayai")}
           </button>
         </div>
       </div>

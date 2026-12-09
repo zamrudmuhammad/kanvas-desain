@@ -114,7 +114,7 @@ export function DesignCanvasLayer({
 
   const [editingText, setEditingText] = useState<{
     frameId: string;
-    childId: string;
+    childId?: string;
     value: string;
     screenX: number;
     screenY: number;
@@ -185,14 +185,20 @@ export function DesignCanvasLayer({
     const currentScene = sceneRef.current;
     for (const frame of currentScene.frames) {
       const labelFont = Math.max(10, 12 / view.scale);
+      const screenW = frame.width * view.scale;
+      const labelText =
+        screenW >= 140
+          ? `${frame.name} · ${Math.round(frame.width)}×${Math.round(frame.height)}`
+          : frame.name;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(frame.x, frame.y - 28 / view.scale, frame.width, 28 / view.scale);
+      ctx.clip();
       ctx.font = `500 ${labelFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = "#71717a";
       ctx.textBaseline = "bottom";
-      ctx.fillText(
-        `${frame.name} · ${Math.round(frame.width)}×${Math.round(frame.height)}`,
-        frame.x,
-        frame.y - 6 / view.scale,
-      );
+      ctx.fillText(labelText, frame.x, frame.y - 6 / view.scale);
+      ctx.restore();
 
       drawRoundedRect(ctx, frame.x, frame.y, frame.width, frame.height, frame.radius);
       ctx.fillStyle = frame.fill;
@@ -386,6 +392,41 @@ export function DesignCanvasLayer({
           return;
         }
       }
+    }
+
+    const hitLabel = (() => {
+      const view = cameraRef.current;
+      const ctx = canvasRef.current?.getContext("2d");
+      const labelFont = Math.max(10, 12 / view.scale);
+      if (ctx) {
+        ctx.font = `500 ${labelFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      }
+      for (let i = scene.frames.length - 1; i >= 0; i--) {
+        const frame = scene.frames[i];
+        const text = `${frame.name} · ${Math.round(frame.width)}×${Math.round(frame.height)}`;
+        const textW = ctx ? ctx.measureText(text).width : (text.length * 7) / view.scale;
+        const top = frame.y - 24 / view.scale;
+        const bottom = frame.y - 2 / view.scale;
+        if (wx >= frame.x && wx <= frame.x + textW + 8 / view.scale && wy >= top && wy <= bottom) {
+          return frame;
+        }
+      }
+      return null;
+    })();
+
+    if (hitLabel) {
+      e.stopPropagation();
+      const view = cameraRef.current;
+      onSelect([{ kind: "frame", frameId: hitLabel.id }]);
+      setEditingText({
+        frameId: hitLabel.id,
+        value: hitLabel.name,
+        screenX: hitLabel.x * view.scale + view.x,
+        screenY: hitLabel.y * view.scale + view.y - 24,
+        screenW: Math.max(160, Math.min(320, hitLabel.width * view.scale)),
+        fontSize: 12,
+      });
+      return;
     }
 
     const hit = hitTestScene(scene, wx, wy);
@@ -695,7 +736,19 @@ export function DesignCanvasLayer({
           r.y < rect.y + rect.height &&
           r.y + r.height > rect.y;
 
+        const deepSelect = e.metaKey || e.ctrlKey;
+        const containsFrame = (f: { x: number; y: number; width: number; height: number }) =>
+          f.x >= rect.x &&
+          f.y >= rect.y &&
+          f.x + f.width <= rect.x + rect.width &&
+          f.y + f.height <= rect.y + rect.height;
+
         for (const f of scene.frames) {
+          if (!deepSelect && containsFrame(f)) {
+            const item: SelectionItem = { kind: "frame", frameId: f.id };
+            if (!hits.some((h) => sameSelItem(h, item))) hits.push(item);
+            continue;
+          }
           for (const c of f.children) {
             if (intersects({ x: f.x + c.x, y: f.y + c.y, width: c.width, height: c.height })) {
               const item: SelectionItem = { kind: "child", frameId: f.id, childId: c.id };
@@ -772,6 +825,41 @@ export function DesignCanvasLayer({
 
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const { wx, wy } = toWorld(e.clientX, e.clientY);
+    const hitLabel = (() => {
+      const view = cameraRef.current;
+      const ctx = canvasRef.current?.getContext("2d");
+      const labelFont = Math.max(10, 12 / view.scale);
+      if (ctx) {
+        ctx.font = `500 ${labelFont}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      }
+      for (let i = scene.frames.length - 1; i >= 0; i--) {
+        const frame = scene.frames[i];
+        const text = `${frame.name} · ${Math.round(frame.width)}×${Math.round(frame.height)}`;
+        const textW = ctx ? ctx.measureText(text).width : (text.length * 7) / view.scale;
+        const top = frame.y - 24 / view.scale;
+        const bottom = frame.y - 2 / view.scale;
+        if (wx >= frame.x && wx <= frame.x + textW + 8 / view.scale && wy >= top && wy <= bottom) {
+          return frame;
+        }
+      }
+      return null;
+    })();
+
+    if (hitLabel) {
+      e.stopPropagation();
+      const view = cameraRef.current;
+      onSelect([{ kind: "frame", frameId: hitLabel.id }]);
+      setEditingText({
+        frameId: hitLabel.id,
+        value: hitLabel.name,
+        screenX: hitLabel.x * view.scale + view.x,
+        screenY: hitLabel.y * view.scale + view.y - 24,
+        screenW: Math.max(160, Math.min(320, hitLabel.width * view.scale)),
+        fontSize: 12,
+      });
+      return;
+    }
+
     const hit = hitTestScene(scene, wx, wy);
     if (!hit || hit.kind !== "child") return;
     const frame = scene.frames.find((f) => f.id === hit.frameId);
@@ -792,18 +880,21 @@ export function DesignCanvasLayer({
   const commitTextEdit = () => {
     if (!editingText) return;
     const { frameId, childId, value } = editingText;
+    const trimmed = value.trim();
     onBeforeMutate?.();
     onChangeScene((prev) => ({
-      frames: prev.frames.map((f) =>
-        f.id === frameId
-          ? {
-              ...f,
-              children: f.children.map((c) =>
-                c.id === childId && c.type === "text" ? { ...c, text: value } : c,
-              ),
-            }
-          : f,
-      ),
+      frames: prev.frames.map((f) => {
+        if (f.id !== frameId) return f;
+        if (!childId) {
+          return trimmed !== "" ? { ...f, name: trimmed } : f;
+        }
+        return {
+          ...f,
+          children: f.children.map((c) =>
+            c.id === childId && c.type === "text" ? { ...c, text: value } : c,
+          ),
+        };
+      }),
     }));
     setEditingText(null);
   };
