@@ -69,7 +69,7 @@ interface ComposerProps {
   onRefreshStatus: () => void;
   attachments: string[];
   annotateTags?: AnnotateTag[];
-  selectedFrame?: SelectedFrameInfo | null;
+  selectedFrames?: SelectedFrameInfo[];
   externalThumbs?: Record<string, string>;
   focusNonce?: number;
   onAttach: (files: File[]) => Promise<string[]>;
@@ -98,7 +98,7 @@ export function Composer({
   onRefreshStatus,
   attachments,
   annotateTags = [],
-  selectedFrame,
+  selectedFrames = [],
   externalThumbs,
   focusNonce,
   onAttach,
@@ -193,22 +193,26 @@ export function Composer({
 
   return (
     <div className="composer">
-      {selectedFrame && (
-        <div className="composer-context" title={selectedFrame.promptInfo}>
-          <Icon name={selectedFrame.kind === "design" ? "file" : "monitor"} size={12} />
-          <span className="composer-context-label">{selectedFrame.label}</span>
-          <span className="composer-context-meta">{selectedFrame.meta}</span>
-          {onClearSelectedFrame && (
-            <button
-              type="button"
-              className="composer-context-clear"
-              aria-label={tr("Clear selection", "Lepas pilihan")}
-              title={tr("Clear selection", "Lepas pilihan")}
-              onClick={onClearSelectedFrame}
-            >
-              <Icon name="x" size={11} />
-            </button>
-          )}
+      {selectedFrames.length > 0 && (
+        <div className="composer-context-list">
+          {selectedFrames.map((frame, index) => (
+            <div key={frame.key} className="composer-context" title={frame.promptInfo}>
+              <Icon name={frame.kind === "design" ? "file" : "monitor"} size={12} />
+              <span className="composer-context-label">{frame.label}</span>
+              <span className="composer-context-meta">{frame.meta}</span>
+              {onClearSelectedFrame && index === selectedFrames.length - 1 && (
+                <button
+                  type="button"
+                  className="composer-context-clear"
+                  aria-label={tr("Clear selection", "Lepas pilihan")}
+                  title={tr("Clear selection", "Lepas pilihan")}
+                  onClick={onClearSelectedFrame}
+                >
+                  <Icon name="x" size={11} />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
       {attachments.length > 0 && (

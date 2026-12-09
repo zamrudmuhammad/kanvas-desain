@@ -58,7 +58,7 @@ export function ChatResizer({
       aria-valuenow={width}
       tabIndex={0}
       className="chat-resizer"
-      style={side === "left" ? { left: width - 2 } : { right: width - 2 }}
+      style={side === "left" ? { left: width } : { right: width }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}

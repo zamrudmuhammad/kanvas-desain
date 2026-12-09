@@ -308,6 +308,12 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const el = root.current;
+    if (el) {
+      const rect = el.getBoundingClientRect();
+      el.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+      el.style.setProperty("--my", `${event.clientY - rect.top}px`);
+    }
     const origin = drag.current;
     if (!origin) return;
     const current = latest.current;
@@ -509,9 +515,17 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       className="canvas"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
+      onPointerLeave={() => {
+        const el = root.current;
+        if (el) {
+          el.style.setProperty("--mx", "-999px");
+          el.style.setProperty("--my", "-999px");
+        }
+      }}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
+      <div className="canvas-dot-spotlight" aria-hidden="true" />
       {renderBackdrop?.({ latest, subscribe: subscribeCamera })}
       <div ref={world} className="canvas-world">
         {children}

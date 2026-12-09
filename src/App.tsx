@@ -1,9 +1,11 @@
+import { useLang } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { claudeStatus, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, readDesignSceneFile, setClaudePath, writeDesignSceneFile, type ClaudeStatus } from "./agent";
 import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
 import { AnnotateOverlay, type AnnotateResult } from "./annotate/AnnotateOverlay";
 import { ChatPane, openQuestionsOf, type SessionItem } from "./chat/ChatPane";
+import { displayChatTitle } from "./chat/model";
 import { Composer, type AnnotateTag, type SelectedFrameInfo } from "./chat/Composer";
 import { Message } from "./chat/Message";
 import { QuestionDock } from "./chat/QuestionDock";
@@ -15,7 +17,8 @@ import { usePreview } from "./preview/usePreview";
 import { AddProjectDialog } from "./shell/AddProjectDialog";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
 import { Sidebar, type SidebarItem } from "./shell/Sidebar";
-import { TabStrip, type TabInfo } from "./shell/TabStrip";
+import { TabStrip } from "./shell/TabStrip";
+import type { CanvasMode } from "./shell/CanvasModeSwitch";
 import { projectIsRunning, sessionsOf, type Workspace } from "./workspace/store";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { ChatResizer } from "./chat/ChatResizer";
@@ -42,8 +45,6 @@ import {
   type DesignSelection,
   type DesignTool,
 } from "./design/scene";
-
-type CanvasMode = "frame" | "live";
 
 const THEME_KEY = "kanvas.theme";
 const CANVAS_MODE_KEY = "kanvas.mode";
@@ -97,15 +98,6 @@ function sidebarItems(
   });
 }
 
-/** Tabs: the projects that are open. */
-function projectTabs(workspace: Workspace): TabInfo[] {
-  return workspace.open.flatMap((id) => {
-    const project = workspace.projects[id];
-    if (!project) return [];
-    return [{ id, title: project.title, running: projectIsRunning(workspace, id) }];
-  });
-}
-
 /** Chat history: sessions of the active project. */
 function sessionItems(workspace: Workspace, projectId: string): SessionItem[] {
   return sessionsOf(workspace, projectId).map((session) => ({
@@ -126,6 +118,7 @@ export default function App() {
     label: string;
     description: string;
     attachment?: string;
+    photo?: string;
   } | null>(null);
   const [attachThumbs, setAttachThumbs] = useState<Record<string, string>>({});
   const [addOpen, setAddOpen] = useState(false);
@@ -136,6 +129,7 @@ export default function App() {
   const [chatWidth, setChatWidth] = useState<number>(storedChatWidth);
   const [providers, setProviders] = useState<Provider[]>(loadProviders);
   const { workspace, activeProject, activeSession } = w;
+  const { tr } = useLang();
   const preview = usePreview(activeProject?.dir ?? null);
   const frames = useFrames(activeProject?.dir ?? null);
   const [designScene, setDesignScene] = useState<DesignScene>(() =>
@@ -534,6 +528,11 @@ export default function App() {
     setContextDismissed(false);
   }, [activeKey, canvasMode, placed.length, firstDesignSel?.frameId, firstDesignSel?.kind]);
 
+  // Pilihan halaman Live Web tidak ikut terbawa ke mode Design (termasuk saat agent pindah ke Design sendiri).
+  useEffect(() => {
+    setActiveKey(null);
+  }, [canvasMode]);
+
   const effectiveLiveItem =
     selectedItem ??
     (canvasMode === "live" && !contextDismissed && !selectedDesignFrame ? (placed[0] ?? null) : null);
@@ -585,6 +584,27 @@ export default function App() {
               promptInfo: `Mode kanvas aktif: Design Frame (${designScene.frames.length} frame di kanvas.design.json).`,
             }
           : null;
+
+  // Beberapa frame yang dipilih sekaligus (mis. select marquee) tampil sebagai chip masing-masing.
+  const selectedFrames: SelectedFrameInfo[] =
+    designSelection.length > 1
+      ? [...new Set(designSelection.map((sel) => sel.frameId))].flatMap((frameId) => {
+          const frame = designScene.frames.find((f) => f.id === frameId);
+          if (!frame) return [];
+          const size = `${Math.round(frame.width)}×${Math.round(frame.height)}`;
+          return [
+            {
+              key: `design-frame:${frame.id}`,
+              kind: "design" as const,
+              label: frame.name,
+              meta: canvasMode === "live" ? `Design Frame · ${size}` : size,
+              promptInfo: `Design Frame yang sedang ditunjuk user: "${frame.name}" (id="${frame.id}", ${size}, fill ${frame.fill}, ${frame.children.length} elemen di dalamnya)`,
+            },
+          ];
+        })
+      : selectedFrame
+        ? [selectedFrame]
+        : [];
 
   const focusKey = (key: string) => {
     const target = placed.find((item) => item.key === key);
@@ -731,13 +751,27 @@ export default function App() {
     });
   }, [w.attachments, w.queued]);
 
-  const handleAnnotateAttach = async ({ file, label, description }: AnnotateResult) => {
+  const handleAnnotateAttach = async ({ file, label, description, photo }: AnnotateResult) => {
     const [stored] = await w.attach([file]);
     if (stored !== undefined) {
       const url = URL.createObjectURL(file);
       setAttachThumbs((prev) => ({ ...prev, [stored]: url }));
     }
-    setAnnotateDraft({ nonce: Date.now(), label, description, attachment: stored });
+    let storedPhoto: string | undefined;
+    if (photo) {
+      [storedPhoto] = await w.attach([photo]);
+      if (storedPhoto !== undefined) {
+        const url = URL.createObjectURL(photo);
+        setAttachThumbs((prev) => ({ ...prev, [storedPhoto as string]: url }));
+      }
+    }
+    setAnnotateDraft({
+      nonce: Date.now(),
+      label,
+      description,
+      attachment: stored,
+      photo: storedPhoto,
+    });
   };
 
   const canAnnotate = Boolean(activeProject && activeSession);
@@ -802,7 +836,7 @@ export default function App() {
       annotateTags.length > 0
         ? `Anotasi elemen: ${annotateTags.map((tag) => tag.label).join(", ")}`
         : undefined;
-    const contextParts = [selectedFrame?.promptInfo, annotateNote].filter(Boolean);
+    const contextParts = [...selectedFrames.map((frame) => frame.promptInfo), annotateNote].filter(Boolean);
     const message =
       composerDraft.trim() !== "" ? composerDraft : "Lihat anotasi elemen yang dilampirkan.";
     dispatchSendOrSteer(mode, message, contextParts.length > 0 ? contextParts.join("\n") : undefined);
@@ -829,18 +863,10 @@ export default function App() {
       />
       <div className="main">
         <TabStrip
-          tabs={projectTabs(workspace)}
-          activeId={workspace.active}
-          sidebarOpen={sidebarOpen}
-          initial={(status?.email ?? "?").charAt(0).toUpperCase()}
-          accountOpen={accountOpen}
           showCanvasMode={Boolean(activeProject && activeSession)}
           canvasMode={canvasMode}
           onCanvasMode={setCanvasMode}
-          onActivate={w.openFile}
-          onClose={w.closeFile}
-          onNew={() => void w.createDraft()}
-          onAccount={() => setAccountOpen((open) => !open)}
+          projectTitle={activeProject?.title ?? null}
         />
         {activeProject && activeSession ? (
           <div
@@ -990,7 +1016,7 @@ export default function App() {
                           onRefreshStatus={() => void refreshStatus()}
                           attachments={w.attachments}
                           annotateTags={annotateTags}
-                          selectedFrame={selectedFrame}
+                          selectedFrames={selectedFrames}
                           onClearSelectedFrame={() => {
                             setActiveKey(null);
                             setDesignSelection([]);
@@ -1024,7 +1050,7 @@ export default function App() {
                               type="button"
                               className="design-composer-meta-btn"
                               aria-expanded={designSessionOpen}
-                              title={activeSession.chat.title}
+                              title={displayChatTitle(activeSession.chat, tr("New chat", "Chat baru"))}
                               onClick={() => setDesignSessionOpen((o) => !o)}
                             >
                               {w.running && (
@@ -1032,7 +1058,7 @@ export default function App() {
                               )}
                               <Icon name="history" size={12} />
                               <span className="design-composer-session-label">
-                                {activeSession.chat.title}
+                                {displayChatTitle(activeSession.chat, tr("New chat", "Chat baru"))}
                               </span>
                               <Icon name="chevronDown" size={11} />
                             </button>
@@ -1163,7 +1189,7 @@ export default function App() {
                   usage={w.usage}
                   attachments={w.attachments}
                   queued={w.queued}
-                  selectedFrame={selectedFrame}
+                  selectedFrames={selectedFrames}
                   onClearSelectedFrame={() => {
                     setActiveKey(null);
                     setDesignSelection([]);

@@ -22,6 +22,7 @@ export interface AnnotateResult {
   file: File;
   label: string;
   description: string;
+  photo?: File;
 }
 
 interface Stroke {
@@ -61,7 +62,7 @@ function describeElement(el: Element): string {
 }
 
 const APP_UI_SELECTOR =
-  ".chat, .chat-resizer, .sidebar, .tabstrip, .page-dock, .canvas-hud, .frame-head, .dialog-backdrop, .account-menu, .ws-topbar, .ws-inspector";
+  ".chat, .chat-resizer, .sidebar, .page-dock, .canvas-hud, .frame-head, .dialog-backdrop, .account-menu, .ws-topbar, .ws-inspector";
 
 function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
   const stack = document.elementsFromPoint(clientX, clientY);
@@ -219,7 +220,7 @@ async function captureAnnotationPng(params: {
 
   if (ctx) {
     ctx.scale(scale, scale);
-    ctx.fillStyle = "#f8fafc";
+    ctx.fillStyle = "#fafafa";
     ctx.fillRect(0, 0, rawW, rawH);
 
     if (element) {
@@ -269,7 +270,7 @@ async function captureAnnotationPng(params: {
 
     if (description.trim() !== "") {
       ctx.font = "500 11px -apple-system, BlinkMacSystemFont, sans-serif";
-      ctx.fillStyle = "#334155";
+      ctx.fillStyle = "#333333";
       ctx.fillText(description.trim(), pad, rawH - 6, rawW - pad * 2);
     }
   }
@@ -284,7 +285,7 @@ async function captureAnnotationPng(params: {
     fallback.height = 180;
     const fctx = fallback.getContext("2d");
     if (fctx) {
-      fctx.fillStyle = "#f8fafc";
+      fctx.fillStyle = "#fafafa";
       fctx.fillRect(0, 0, 480, 180);
       fctx.strokeStyle = "#2563eb";
       fctx.lineWidth = 2;
@@ -292,11 +293,11 @@ async function captureAnnotationPng(params: {
       fctx.fillStyle = "#2563eb";
       fctx.font = "600 13px -apple-system, sans-serif";
       fctx.fillText(label, 28, 44);
-      fctx.fillStyle = "#475569";
+      fctx.fillStyle = "#525252";
       fctx.font = "400 12px -apple-system, sans-serif";
       fctx.fillText(`${Math.round(rect.width)} × ${Math.round(rect.height)} px`, 28, 68);
       if (description.trim() !== "") {
-        fctx.fillStyle = "#0f172a";
+        fctx.fillStyle = "#171717";
         fctx.fillText(description.trim(), 28, 102, 424);
       }
     }
@@ -319,6 +320,8 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
   const [description, setDescription] = useState("");
   const [attaching, setAttaching] = useState(false);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const drawCanvas = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -606,7 +609,7 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
       label: "viewport",
       element: null,
     };
-    if (!hasSelection && description.trim() === "") return;
+    if (!hasSelection && description.trim() === "" && !photo) return;
     setAttaching(true);
     try {
       const file = await captureAnnotationPng({
@@ -620,6 +623,7 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
         file,
         label: target.label,
         description: description.trim(),
+        photo: photo ?? undefined,
       });
       onClose();
     } finally {
@@ -770,10 +774,44 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
           onKeyDown={onInputKeyDown}
         />
 
+        {photo && (
+          <span className="annotate-photo-chip" title={photo.name}>
+            <span className="annotate-photo-name">{photo.name}</span>
+            <button
+              type="button"
+              className="annotate-photo-clear"
+              aria-label="Hapus foto"
+              onClick={() => setPhoto(null)}
+            >
+              <Icon name="x" size={10} />
+            </button>
+          </span>
+        )}
+        <button
+          type="button"
+          className="icon-btn small annotate-photo-btn"
+          aria-label="Pasang foto"
+          title="Pasang foto"
+          onClick={() => photoInputRef.current?.click()}
+        >
+          <Icon name="image" size={14} />
+        </button>
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) setPhoto(file);
+            event.target.value = "";
+          }}
+        />
+
         <button
           type="button"
           className="annotate-attach"
-          disabled={attaching || (!hasSelection && description.trim() === "")}
+          disabled={attaching || (!hasSelection && description.trim() === "" && !photo)}
           onClick={() => void submitAttach()}
         >
           {attaching ? "Attaching..." : "Attach"}

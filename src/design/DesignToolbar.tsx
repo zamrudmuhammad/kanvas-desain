@@ -206,19 +206,6 @@ export function DesignToolbar({
         >
           <ToolIcon id="redo" />
         </button>
-        <span className="design-toolbar-sep" />
-        <button
-          type="button"
-          className="design-tool-btn icon primary"
-          onClick={() => {
-            setFrameMenuOpen(false);
-            onQuickAddFrame();
-          }}
-          aria-label={tr("Add Design Frame", "Tambah Design Frame")}
-          data-tooltip={tr("Add Design Frame", "Tambah Design Frame")}
-        >
-          <ToolIcon id="addFrame" />
-        </button>
       </div>
 
       {activeNode ? (

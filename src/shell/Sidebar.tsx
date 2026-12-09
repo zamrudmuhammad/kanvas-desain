@@ -229,7 +229,7 @@ export function Sidebar({
 
       <div className="sidebar-full-wrap" aria-hidden={collapsed}>
         <div className="sidebar-body">
-          <div className="sidebar-brand">
+          <div className="sidebar-brand" data-tauri-drag-region>
             <button
               type="button"
               className="sidebar-rail-brand"

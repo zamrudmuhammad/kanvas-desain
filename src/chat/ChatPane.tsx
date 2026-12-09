@@ -9,7 +9,7 @@ import { Composer, type AnnotateTag, type SelectedFrameInfo } from "./Composer";
 import { Message, Notice } from "./Message";
 import { QuestionDock } from "./QuestionDock";
 import { ThinkingStrip } from "./ThinkingStrip";
-import type { ChatState, QuestionsItem } from "./model";
+import { displayChatTitle, type ChatState, type QuestionsItem } from "./model";
 import type { QueuedMessage } from "../workspace/useWorkspace";
 import type { UsageStats } from "./usage";
 
@@ -42,7 +42,7 @@ export interface SessionItem {
 }
 
 interface ChatPaneProps {
-  width: number;
+  width?: number;
   side: "left" | "right";
   onToggleSide: () => void;
   projectDir: string;
@@ -60,7 +60,7 @@ interface ChatPaneProps {
   usage: UsageStats;
   attachments: string[];
   queued?: QueuedMessage[];
-  selectedFrame?: SelectedFrameInfo | null;
+  selectedFrames?: SelectedFrameInfo[];
   onClearSelectedFrame?: () => void;
   externalThumbs?: Record<string, string>;
   hideComposer?: boolean;
@@ -73,6 +73,7 @@ interface ChatPaneProps {
     label: string;
     description: string;
     attachment?: string;
+    photo?: string;
   } | null;
   onSelect: (selection: Selection) => void;
   onAddProvider: (provider: Provider) => void;
@@ -96,6 +97,32 @@ interface ChatPaneProps {
   onSkip: (itemId: string) => void;
 }
 
+const DOT_GRID_CELLS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/** Clockwise lap around the 3×3 grid (center cell 4 is skipped). */
+const RING_ORDER = [0, 1, 2, 5, 8, 7, 6, 3];
+
+/** Running state: a real 3×3 dot grid where one dot at a time lights up and chases around the ring. */
+function RunningSpinner() {
+  return (
+    <span className="dot-grid dot-grid-running" role="img" aria-label="Sedang berjalan">
+      {DOT_GRID_CELLS.map((cell) => {
+        const step = RING_ORDER.indexOf(cell);
+        return (
+          <span
+            key={cell}
+            aria-hidden="true"
+            style={
+              step === -1
+                ? undefined
+                : { animationDelay: `-${((RING_ORDER.length - step) % RING_ORDER.length) * 100}ms` }
+            }
+          />
+        );
+      })}
+    </span>
+  );
+}
+
 export function ChatPane(props: ChatPaneProps) {
   const {
     width,
@@ -116,7 +143,7 @@ export function ChatPane(props: ChatPaneProps) {
     usage,
     attachments,
     queued = [],
-    selectedFrame,
+    selectedFrames,
     onClearSelectedFrame,
     externalThumbs,
     hideComposer = false,
@@ -186,19 +213,33 @@ export function ChatPane(props: ChatPaneProps) {
   useEffect(() => {
     if (!annotateDraft) return;
     setHistory(false);
-    updateAnnotateTags((prev) =>
-      prev.some((item) => item.id === annotateDraft.nonce)
-        ? prev
-        : [
-            ...prev,
-            {
-              id: annotateDraft.nonce,
-              label: annotateDraft.label,
-              attachment: annotateDraft.attachment,
-            },
-          ],
-    );
-    const noteText = annotateDraft.description.trim();
+    updateAnnotateTags((prev) => {
+      if (prev.some((item) => item.id === annotateDraft.nonce)) return prev;
+      const added = [
+        {
+          id: annotateDraft.nonce,
+          label: annotateDraft.label,
+          attachment: annotateDraft.attachment,
+        },
+      ];
+      if (annotateDraft.photo) {
+        added.push({
+          id: annotateDraft.nonce + 1,
+          label: tr("Photo", "Foto"),
+          attachment: annotateDraft.photo,
+        });
+      }
+      return [...prev, ...added];
+    });
+    const photoLine = annotateDraft.photo
+      ? tr(
+          `Place the attached photo in the annotated area (${annotateDraft.label}).`,
+          `Pasang foto terlampir di area anotasi (${annotateDraft.label}).`,
+        )
+      : "";
+    const noteText = [annotateDraft.description.trim(), photoLine]
+      .filter((part) => part !== "")
+      .join("\n");
     if (noteText !== "") {
       setDraft(draft.trim() === "" ? noteText : `${draft.trimEnd()}\n${noteText}`);
     }
@@ -214,7 +255,7 @@ export function ChatPane(props: ChatPaneProps) {
       annotateTags.length > 0
         ? `Anotasi elemen: ${annotateTags.map((tag) => tag.label).join(", ")}`
         : undefined;
-    const contextParts = [selectedFrame?.promptInfo, annotateNote].filter(Boolean);
+    const contextParts = [...(selectedFrames ?? []).map((frame) => frame.promptInfo), annotateNote].filter(Boolean);
     const message = draft.trim() !== "" ? draft : "Lihat anotasi elemen yang dilampirkan.";
     return {
       message,
@@ -257,8 +298,12 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   return (
-    <section className="chat" aria-label={tr("Conversation", "Percakapan")} style={{ width }}>
-      <header className="chat-header">
+    <section
+      className="chat"
+      aria-label={tr("Conversation", "Percakapan")}
+      style={width !== undefined ? { width } : undefined}
+    >
+      <header className="chat-header" data-tauri-drag-region>
         {history && (
           <button
             type="button"
@@ -303,7 +348,18 @@ export function ChatPane(props: ChatPaneProps) {
                 setEditingTitle(true);
               }}
             >
-              <span className="chat-title">{chat.title}</span>
+              {running ? (
+                <RunningSpinner />
+              ) : (
+                <span className="dot-grid dot-grid-idle" aria-hidden="true">
+                  {DOT_GRID_CELLS.map((cell) => (
+                    <span key={cell} />
+                  ))}
+                </span>
+              )}
+              <span className="chat-title">
+                {displayChatTitle(chat, tr("New chat", "Chat baru"))}
+              </span>
             </button>
             {onGenerateTitle && chat.items.length > 0 && (
               <button
@@ -336,7 +392,7 @@ export function ChatPane(props: ChatPaneProps) {
               data-tooltip={side === "left" ? tr("Move agent right", "Pindah agen ke kanan") : tr("Move agent left", "Pindah agen ke kiri")}
               onClick={onToggleSide}
             >
-              <Icon name="grip" size={16} />
+              <Icon name={side === "left" ? "panelRight" : "panelLeft"} size={16} />
             </button>
           )}
           {!history && (
@@ -605,7 +661,7 @@ export function ChatPane(props: ChatPaneProps) {
             onRefreshStatus={onRefreshStatus}
             attachments={attachments}
             annotateTags={annotateTags}
-            selectedFrame={selectedFrame}
+            selectedFrames={selectedFrames}
             onClearSelectedFrame={onClearSelectedFrame}
             externalThumbs={externalThumbs}
             focusNonce={annotateDraft?.nonce}

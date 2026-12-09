@@ -9,6 +9,10 @@ const PATHS = {
   chevronUp: "M6 15l6-6 6 6",
   copy: "M9 9h11v11H9zM5 15V5h10",
   monitor: "M3 5h18v12H3zM8 21h8M12 17v4",
+  image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 5 5M15 9h.01",
+  globe:
+    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z",
+  frame: "M22 6H2M22 18H2M6 2v20M18 2v20",
   tablet: "M5 3h14v18H5zM11 18h2",
   smartphone: "M7 3h10v18H7zM11 18h2",
   refresh: "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5",

@@ -85,15 +85,32 @@ export function WebStudio({
   const urlInputRef = useRef<HTMLInputElement>(null);
   const viewTabsRef = useRef<HTMLDivElement>(null);
   const skipBlurCommitRef = useRef(false);
-  const [tabIndicator, setTabIndicator] = useState<{ left: number; width: number }>({
-    left: 4,
-    width: 0,
-  });
+  const [tabIndicator, setTabIndicator] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  }>({ left: 4, top: 4, width: 0, height: 0 });
 
   useLayoutEffect(() => {
-    const activeBtn = viewTabsRef.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-    if (!activeBtn) return;
-    setTabIndicator({ left: activeBtn.offsetLeft, width: activeBtn.offsetWidth });
+    const container = viewTabsRef.current;
+    if (!container) return;
+    const sync = () => {
+      const activeBtn = container.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+      if (!activeBtn) return;
+      setTabIndicator({
+        left: activeBtn.offsetLeft,
+        top: activeBtn.offsetTop,
+        width: activeBtn.offsetWidth,
+        height: activeBtn.offsetHeight,
+      });
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(container);
+    const activeBtn = container.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    if (activeBtn) ro.observe(activeBtn);
+    return () => ro.disconnect();
   }, [view]);
 
   const pickDropdownItem = (key: string) => {
@@ -541,7 +558,8 @@ export function WebStudio({
                   aria-hidden="true"
                   style={{
                     width: tabIndicator.width,
-                    transform: `translateX(${tabIndicator.left - 4}px)`,
+                    height: tabIndicator.height,
+                    transform: `translate(${tabIndicator.left}px, ${tabIndicator.top}px)`,
                   }}
                 />
               )}
@@ -785,46 +803,47 @@ export function WebStudio({
           </div>
 
           <div className="ws-right-actions">
-            {view === "preview" && (
-              <>
-                <div className="ws-viewports" role="group" aria-label="Ukuran layar">
-                  {VIEWPORT_OPTIONS.map(({ mode, label, icon }) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={viewport === mode ? "ws-vp-btn ws-vp-icon active" : "ws-vp-btn ws-vp-icon"}
-                      onClick={() => setViewport(mode)}
-                      data-tooltip={`${label} view`}
-                      aria-label={label}
-                    >
-                      <Icon name={icon} size={15} />
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className={annotateOpen ? "ws-vp-btn active" : "ws-vp-btn"}
-                  onClick={onToggleAnnotate}
-                  data-tooltip={tr("Annotate element", "Annotate elemen")}
-                  data-tooltip-align={annotateOpen ? undefined : "right"}
-                >
-                  <Icon name="annotate" size={14} />
-                  <span>Annotate</span>
-                </button>
-                {annotateOpen && (
+            {view === "preview" && (() => {
+              const activeVp =
+                VIEWPORT_OPTIONS.find((opt) => opt.mode === viewport) ?? VIEWPORT_OPTIONS[0];
+              return (
+                <>
                   <button
                     type="button"
-                    className="ws-vp-btn ws-vp-icon ws-annotate-cancel"
-                    onClick={onToggleAnnotate}
-                    data-tooltip={tr("Cancel annotation (Esc)", "Batalkan anotasi (Esc)")}
-                    data-tooltip-align="right"
-                    aria-label={tr("Cancel annotation", "Batalkan anotasi")}
+                    className="ws-vp-btn ws-vp-icon"
+                    aria-label={tr("Switch viewport", "Ganti ukuran layar")}
+                    data-tooltip={`${activeVp.label} · ${tr("click to switch", "klik untuk ganti")}`}
+                    onClick={() => {
+                      const i = VIEWPORT_OPTIONS.findIndex((o) => o.mode === viewport);
+                      setViewport(VIEWPORT_OPTIONS[(i + 1) % VIEWPORT_OPTIONS.length].mode);
+                    }}
                   >
-                    <Icon name="x" size={14} />
+                    <Icon name={activeVp.icon} size={15} />
                   </button>
-                )}
-              </>
-            )}
+                  <button
+                    type="button"
+                    className={
+                      annotateOpen ? "ws-vp-btn ws-annotate-btn active" : "ws-vp-btn ws-annotate-btn"
+                    }
+                    onClick={onToggleAnnotate}
+                    data-tooltip={
+                      annotateOpen
+                        ? tr("Cancel annotation (Esc)", "Batalkan anotasi (Esc)")
+                        : tr("Annotate element", "Annotate elemen")
+                    }
+                    data-tooltip-align={annotateOpen ? undefined : "right"}
+                    aria-label={
+                      annotateOpen
+                        ? tr("Cancel annotation", "Batalkan anotasi")
+                        : tr("Annotate element", "Annotate elemen")
+                    }
+                  >
+                    <Icon name="annotate" size={14} />
+                    <span className="ws-annotate-label">{annotateOpen ? "Selecting" : "Annotate"}</span>
+                  </button>
+                </>
+              );
+            })()}
           </div>
         </header>
 

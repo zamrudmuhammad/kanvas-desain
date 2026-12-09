@@ -42,8 +42,15 @@ export interface ChatState {
   seq: number;
 }
 
+export const DEFAULT_CHAT_TITLE = "Proyek baru";
+
+/** Title shown for a session: an empty, never-named session shows `untitled` instead of the default. */
+export function displayChatTitle(chat: ChatState, untitled: string): string {
+  return chat.items.length === 0 && chat.title === DEFAULT_CHAT_TITLE ? untitled : chat.title;
+}
+
 export const initialChat: ChatState = {
-  title: "Proyek baru",
+  title: DEFAULT_CHAT_TITLE,
   items: [],
   steps: [],
   runId: null,
