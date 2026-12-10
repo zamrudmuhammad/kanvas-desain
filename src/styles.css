@@ -24,6 +24,13 @@
   --accent: #3550e0;
   --accent-fg: #ffffff;
   --accent-soft: #e9edff;
+  --brand: #ff630b;
+  /* Deeper orange for text and icons on tinted backgrounds. */
+  --brand-ink: #c2490a;
+  /* Bright blue used by the active view tab. */
+  --tab-blue: #3f7bf5;
+  --tab-blue-ink: #2358d6;
+  --brand-soft: #fff0e6;
   --annotate: #c2410c;
   --annotate-soft: #fff1e8;
   --danger: #c2412d;
@@ -47,6 +54,11 @@
   --accent: #6d84ff;
   --accent-fg: #0b0b0b;
   --accent-soft: #1e2448;
+  --brand: #ff7a2e;
+  --brand-ink: #ff8f4d;
+  --tab-blue: #6d9bff;
+  --tab-blue-ink: #9bbcff;
+  --brand-soft: #3a2112;
   --annotate: #ff9f5a;
   --annotate-soft: #3a2214;
   --danger: #ff8a7a;
@@ -185,39 +197,129 @@ button:disabled {
   overflow: clip;
 }
 
+/* Project switch: content fades out fast, swaps, then fades in slower. */
+.main .tabstrip-left,
+.main .tabstrip-tools,
+.main .workspace {
+  opacity: 1;
+  transition: opacity 260ms ease;
+}
+
+.main.switching .tabstrip-left,
+.main.switching .tabstrip-tools,
+.main.switching .workspace {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+/* Columns mirror .workspace (8px gap, chat column first) so the tools slot lines up with the preview. */
 .tabstrip {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
   align-items: center;
+  gap: 8px;
   flex-shrink: 0;
-  height: 52px;
-  padding: 8px 0;
+  height: 64px;
+  padding: 0;
   box-sizing: border-box;
 }
 
-.tabstrip-left,
-.tabstrip-right {
-  min-width: 0;
-  display: flex;
-  align-items: center;
+/* Chat on the right: the preview moves to the left, so the columns swap. */
+.tabstrip.chat-right {
+  flex-direction: row-reverse;
 }
 
-.tabstrip-center {
+.tabstrip-left {
+  min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.tabstrip-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 0 12px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tabstrip-project:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.tabstrip-project svg {
+  flex-shrink: 0;
 }
 
 .tabstrip-title {
-  max-width: 280px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
+}
+
+.tabstrip-sep {
+  flex-shrink: 0;
+  margin-inline: -2px;
+  font-size: 14px;
+  color: var(--text-muted);
+  opacity: 0.6;
+  user-select: none;
+}
+
+/* No overflow clipping here: it would cut off the tooltip. The text span truncates instead. */
+.tabstrip-folder-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabstrip-folder {
+  min-width: 0;
+  flex-shrink: 1;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tabstrip-folder:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.side-mode {
+  margin-bottom: 8px;
+}
+
+/* Live Web toolbar is portaled here and fills the preview column. */
+.tabstrip-tools {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+}
+
+.tabstrip-tools > .ws-topbar {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  background: transparent;
 }
 
 .chat-title-btn .dot-grid {
@@ -1966,7 +2068,8 @@ button:disabled {
 
 .sidebar-top {
   flex-shrink: 0;
-  height: 44px;
+  /* Same height as the header, so the sidebar content starts level with the panels. */
+  height: 64px;
 }
 
 .sidebar-rail-wrap {
@@ -2012,7 +2115,11 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 6px 4px 20px;
+  box-sizing: border-box;
+  /* Same height as .chat-header (6px + 44px control + 6px) so both rows share a center line. */
+  height: 56px;
+  /* Left edge matches .sidebar-body padding so the logo lines up with the rows below. */
+  padding: 0 6px 0 10px;
 }
 
 .sidebar-brand .sidebar-rail-brand {
@@ -2041,7 +2148,7 @@ button:disabled {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  padding: 10px 8px 4px;
   overflow: visible;
 }
 
@@ -2667,25 +2774,112 @@ button:disabled {
   margin-top: 16px;
 }
 
+/* Add-project dialog: frosted card over a softly blurred backdrop. */
+.dialog-backdrop:has(.add-dialog) {
+  background: rgba(23, 23, 23, 0.16);
+  backdrop-filter: blur(6px);
+}
+
 .add-dialog {
-  width: 440px;
+  width: 460px;
+  padding: 22px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+  box-shadow: 0 24px 64px rgba(23, 23, 23, 0.22);
 }
 
 .add-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
 .add-head h3 {
   margin: 0;
+  font-size: 17px;
 }
 
 .add-tabs {
   display: flex;
   width: 100%;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
+}
+
+.add-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.add-lead strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.add-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-size: 13px;
+  color: var(--text);
+}
+
+.add-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.add-tree-row.child {
+  margin-left: 7px;
+  padding-left: 18px;
+  border-left: 1px solid var(--border);
+}
+
+.add-tree-row.work {
+  margin-left: 25px;
+  padding: 6px 10px;
+  border-left: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.add-tree-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.add-tag {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.add-tag.accent {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.add-pane .dialog-actions {
+  margin-top: 4px;
+}
+
+.add-pane .dialog-actions .btn {
+  flex: 1;
+  height: 40px;
+}
+
+.dialog .add-note {
+  font-size: 12px;
 }
 
 .add-tabs button {
@@ -3129,6 +3323,10 @@ button:disabled {
 }
 
 .ws-topbar {
+  /* Toolbar controls share the size of the back/forward buttons. */
+  --control-h: 36px;
+  --control-px: 14px;
+  --control-radius: 8px;
   position: relative;
   z-index: 20;
   display: flex;
@@ -3439,8 +3637,11 @@ button:disabled {
   position: absolute;
   top: 0;
   left: 0;
+  box-sizing: border-box;
   border-radius: var(--control-radius);
-  background: var(--surface-muted);
+  border: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tab-blue) 6%, transparent), color-mix(in srgb, var(--tab-blue) 15%, transparent));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--tab-blue) 32%, transparent);
   transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), width 200ms cubic-bezier(0.16, 1, 0.3, 1), height 200ms cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
 }
@@ -3470,8 +3671,24 @@ button:disabled {
 
 .ws-view-btn.active {
   background: transparent;
-  color: var(--text);
+  color: var(--tab-blue-ink);
   font-weight: 600;
+}
+
+.ws-view-btn.active svg {
+  color: var(--tab-blue);
+}
+
+/* Thin divider between the icon tabs. */
+.ws-view-icon + .ws-view-icon::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -4px;
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  transform: translateY(-50%);
 }
 
 .ws-view-icon {
@@ -3556,7 +3773,7 @@ button:disabled {
   }
 
   .ws-annotate-btn {
-    width: 40px;
+    width: var(--control-h);
     padding: 0;
     justify-content: center;
   }
@@ -3733,138 +3950,6 @@ html[data-theme="dark"] .ws-stage-blur {
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-muted);
-}
-
-.ws-card {
-  padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ws-typo-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.ws-typo-row small,
-.ws-ov-box small {
-  display: block;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.ws-typo-row strong,
-.ws-ov-box strong {
-  font-size: 13px;
-  color: var(--text);
-}
-
-.ws-specimen {
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  font-size: 15px;
-  color: var(--text);
-}
-
-.ws-colors-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.ws-color-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  cursor: pointer;
-}
-
-.ws-swatch {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  flex-shrink: 0;
-}
-
-.ws-overview-grid,
-.ws-pair-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.ws-ov-box,
-.ws-pair-btn {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  text-align: left;
-}
-
-.ws-pair-btn {
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--text);
-}
-
-.ws-pair-btn strong {
-  font-size: 12px;
-}
-
-.ws-pair-btn small {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.ws-pair-btn.active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.ws-edit-colors {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ws-edit-color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  font-size: 12px;
-}
-
-.ws-hex-label {
-  flex: 1;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.ws-edit-color-row input[type="color"] {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
 }
 
 .ws-mini-btn {

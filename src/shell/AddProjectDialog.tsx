@@ -1,29 +1,31 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri, pickFolder } from "../agent";
+import { useLang } from "../i18n";
 import { Icon } from "../icons";
 
-type Mode = "existing" | "clone" | "new";
+type Mode = "existing" | "new";
+
+/** Work subfolder the app creates inside an added folder; keep in sync with `DESIGN_WORK_SUBDIR` in Rust. */
+const WORK_SUBDIR = "_design-concept";
 
 interface AddProjectDialogProps {
   onClose: () => void;
   onExisting: (dir: string) => Promise<void>;
-  onClone: (url: string, name: string) => Promise<void>;
   onNew: (name: string) => Promise<void>;
 }
 
-const TABS: { value: Mode; label: string }[] = [
-  { value: "existing", label: "Existing" },
-  { value: "clone", label: "Clone" },
-  { value: "new", label: "New folder" },
-];
-
-export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddProjectDialogProps) {
+export function AddProjectDialog({ onClose, onExisting, onNew }: AddProjectDialogProps) {
+  const { tr } = useLang();
   const [mode, setMode] = useState<Mode>("existing");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [url, setUrl] = useState("");
   const [name, setName] = useState("");
+
+  const tabs: { value: Mode; label: string }[] = [
+    { value: "existing", label: tr("Existing project", "Proyek yang ada") },
+    { value: "new", label: tr("New project", "Proyek baru") },
+  ];
 
   /** Runs one action; closes the dialog on success, shows the message on failure. */
   const run = async (task: () => Promise<void>) => {
@@ -50,7 +52,12 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
       return;
     }
     if (picked === undefined) {
-      setError("Pemilih folder native hanya tersedia saat server lokal atau Tauri berjalan. Gunakan tab New folder untuk preview offline.");
+      setError(
+        tr(
+          "The folder picker needs the desktop app. Use the New project tab to try things out.",
+          "Pemilih folder hanya ada di aplikasi desktop. Pakai tab Proyek baru untuk mencoba.",
+        ),
+      );
       return;
     }
     if (typeof picked !== "string") return;
@@ -66,14 +73,19 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
         if (event.target === event.currentTarget && !busy) onClose();
       }}
     >
-      <div className="dialog add-dialog" role="dialog" aria-modal="true" aria-label="Tambah proyek">
+      <div
+        className="dialog add-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr("Add project", "Tambah proyek")}
+      >
         <header className="add-head">
-          <h3>Tambah proyek</h3>
+          <h3>{tr("Add project", "Tambah proyek")}</h3>
           <button
             type="button"
             className="icon-btn small"
-            aria-label="Tutup"
-            title="Tutup"
+            aria-label={tr("Close", "Tutup")}
+            title={tr("Close", "Tutup")}
             disabled={busy}
             onClick={onClose}
           >
@@ -81,8 +93,12 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
           </button>
         </header>
 
-        <div className="segmented add-tabs" role="tablist" aria-label="Jenis proyek">
-          {TABS.map((tab) => (
+        <div
+          className="segmented add-tabs"
+          role="tablist"
+          aria-label={tr("Project type", "Jenis proyek")}
+        >
+          {tabs.map((tab) => (
             <button
               key={tab.value}
               type="button"
@@ -101,56 +117,53 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
 
         {mode === "existing" && (
           <div className="add-pane">
-            <p>Pilih folder yang sudah ada di Mac Anda. Filenya tetap di lokasinya.</p>
+            <div className="add-lead">
+              <strong>{tr("Pick your project folder", "Pilih folder proyek Anda")}</strong>
+              <p>
+                {tr(
+                  "Your project files stay where they are. Nothing is moved or changed.",
+                  "File proyek Anda tetap di lokasinya. Tidak ada yang dipindah atau diubah.",
+                )}
+              </p>
+            </div>
+
+            <div
+              className="add-tree"
+              role="img"
+              aria-label={tr(
+                `Your project folder contains your project files and a ${WORK_SUBDIR} folder for design work`,
+                `Folder proyek Anda berisi file proyek dan folder ${WORK_SUBDIR} untuk hasil desain`,
+              )}
+            >
+              <div className="add-tree-row">
+                <Icon name="folder" size={15} />
+                <span>{tr("Your project folder", "Folder proyek Anda")}</span>
+              </div>
+              <div className="add-tree-row child">
+                <Icon name="file" size={15} />
+                <span>{tr("Project files", "File proyek")}</span>
+                <span className="add-tag">{tr("untouched", "tidak disentuh")}</span>
+              </div>
+              <div className="add-tree-row child work">
+                <Icon name="folder" size={15} />
+                <code>{WORK_SUBDIR}</code>
+                <span className="add-tag accent">{tr("design work", "hasil desain")}</span>
+              </div>
+            </div>
+
+            <p className="add-note">
+              {tr(
+                `Already have ${WORK_SUBDIR}? We use it as is and never delete its contents.`,
+                `Sudah ada ${WORK_SUBDIR}? Dipakai apa adanya, isinya tidak dihapus.`,
+              )}
+            </p>
+
             <div className="dialog-actions">
               <button type="button" className="btn primary" disabled={busy} onClick={() => void browse()}>
-                {busy ? "Membuka..." : "Browse"}
+                {busy ? tr("Opening...", "Membuka...") : tr("Choose project folder", "Pilih folder proyek")}
               </button>
             </div>
           </div>
-        )}
-
-        {mode === "clone" && (
-          <form
-            className="add-pane"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (url.trim() === "") return;
-              void run(() => onClone(url.trim(), name));
-            }}
-          >
-            <p>
-              Clone repo Git ke folder Kanvas Desain. Repo privat memakai login Git yang sudah
-              tersimpan di Mac.
-            </p>
-            <label className="add-field">
-              <span>URL repo</span>
-              <input
-                type="text"
-                value={url}
-                placeholder="https://github.com/owner/repo.git"
-                spellCheck={false}
-                disabled={busy}
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            </label>
-            <label className="add-field">
-              <span>Nama folder (opsional)</span>
-              <input
-                type="text"
-                value={name}
-                placeholder="Mengikuti nama repo"
-                spellCheck={false}
-                disabled={busy}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <div className="dialog-actions">
-              <button type="submit" className="btn primary" disabled={busy || url.trim() === ""}>
-                {busy ? "Mengkloning..." : "Clone"}
-              </button>
-            </div>
-          </form>
         )}
 
         {mode === "new" && (
@@ -162,13 +175,16 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
               void run(() => onNew(name.trim()));
             }}
           >
-            <p>Buat folder baru di Kanvas Desain.</p>
+            <div className="add-lead">
+              <strong>{tr("Start a new project", "Mulai proyek baru")}</strong>
+              <p>{tr("We create an empty folder for it.", "Kami buatkan folder kosong untuknya.")}</p>
+            </div>
             <label className="add-field">
-              <span>Nama folder</span>
+              <span>{tr("Project folder name", "Nama folder proyek")}</span>
               <input
                 type="text"
                 value={name}
-                placeholder="mis. banner-promo"
+                placeholder={tr("e.g. promo-banner", "mis. banner-promo")}
                 spellCheck={false}
                 autoFocus
                 disabled={busy}
@@ -177,7 +193,7 @@ export function AddProjectDialog({ onClose, onExisting, onClone, onNew }: AddPro
             </label>
             <div className="dialog-actions">
               <button type="submit" className="btn primary" disabled={busy || name.trim() === ""}>
-                Buat
+                {tr("Create project", "Buat proyek")}
               </button>
             </div>
           </form>

@@ -1,14 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { proxyUrl, writeProjectHtml } from "../agent";
 import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import type { PlacedFrame } from "./frames";
-import {
-  applyFontPairingToHtml,
-  extractStylesFromHtml,
-  FONT_PAIRINGS,
-  replaceHexColorInHtml,
-} from "./styleExtractor";
+import { StylesPanel } from "../design-system";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 type StudioView = "preview" | "pages" | "styles" | "code";
@@ -32,6 +28,8 @@ const STUDIO_TABS: { id: PanelTab; label: string; icon: IconName }[] = [
 
 interface WebStudioProps {
   placed: PlacedFrame[];
+  /** Header slot where the Live Web toolbar is rendered. */
+  toolbarTarget: HTMLElement | null;
   htmls: Record<string, string>;
   projectDir: string;
   selectedKey: string | null;
@@ -58,6 +56,7 @@ const VIEWPORT_OPTIONS: { mode: ViewportMode; label: string; icon: IconName }[] 
 
 export function WebStudio({
   placed,
+  toolbarTarget,
   htmls,
   projectDir,
   selectedKey,
@@ -111,7 +110,7 @@ export function WebStudio({
     const activeBtn = container.querySelector<HTMLButtonElement>('[aria-selected="true"]');
     if (activeBtn) ro.observe(activeBtn);
     return () => ro.disconnect();
-  }, [view]);
+  }, [view, toolbarTarget]);
 
   const pickDropdownItem = (key: string) => {
     skipBlurCommitRef.current = true;
@@ -218,8 +217,6 @@ export function WebStudio({
       alive = false;
     };
   }, [active?.kind, active?.page, rawUrl, reloadNonce]);
-
-  const styles = useMemo(() => extractStylesFromHtml(activeHtml), [activeHtml]);
 
   const copyText = (label: string, value: string) => {
     void navigator.clipboard?.writeText(value);
@@ -403,125 +400,12 @@ export function WebStudio({
     }
 
     if (tab === "styles") {
-      const canEditDesign = active?.kind === "design" && activeHtml !== undefined;
       return (
-        <div className="ws-panel">
-          <div className="ws-sec-head">
-            <span>TYPOGRAPHY</span>
-          </div>
-          <div className="ws-card">
-            <div className="ws-typo-row">
-              <div>
-                <small>Heading</small>
-                <strong>{styles.fonts[0] ?? "Inter"}</strong>
-              </div>
-              <div>
-                <small>Body</small>
-                <strong>{styles.fonts[1] ?? styles.fonts[0] ?? "Inter"}</strong>
-              </div>
-            </div>
-            <div className="ws-specimen" style={{ fontFamily: styles.fonts[0] }}>
-              Aa Bb Cc Dd Ee Ff Gg · 01 02 03
-            </div>
-          </div>
-
-          {canEditDesign && (
-            <>
-              <div className="ws-sec-head">
-                <span>FONT PAIRINGS</span>
-              </div>
-              <div className="ws-pair-grid">
-                {FONT_PAIRINGS.map((pair) => (
-                  <button
-                    key={pair.id}
-                    type="button"
-                    className={
-                      styles.fonts[0]?.toLowerCase() === pair.heading.toLowerCase()
-                        ? "ws-pair-btn active"
-                        : "ws-pair-btn"
-                    }
-                    onClick={() =>
-                      void commitHtmlUpdate(applyFontPairingToHtml(activeHtml, pair))
-                    }
-                  >
-                    <strong>{pair.heading}</strong>
-                    <small>{pair.body}</small>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          <div className="ws-sec-head">
-            <span>COLORS</span>
-            {styles.colors.length > 0 && (
-              <button
-                type="button"
-                className="ws-mini-btn"
-                onClick={() => copyText("colors", styles.colors.join(", "))}
-              >
-                {copied === "colors" ? tr("Copied!", "Disalin!") : tr("Copy", "Copy")}
-              </button>
-            )}
-          </div>
-          <div className="ws-colors-grid">
-            {styles.colors.length === 0 ? (
-              <span className="ws-muted">{tr("No hex colors detected yet.", "Belum ada warna hex terdeteksi.")}</span>
-            ) : (
-              styles.colors.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  className="ws-color-chip"
-                  onClick={() => copyText(hex, hex)}
-                  title={tr(`Click to copy ${hex}`, `Klik untuk salin ${hex}`)}
-                >
-                  <span className="ws-swatch" style={{ background: hex }} />
-                  <span>{copied === hex ? tr("Copied", "Copied") : hex}</span>
-                </button>
-              ))
-            )}
-          </div>
-
-          {canEditDesign && styles.colors.length > 0 && (
-            <>
-              <div className="ws-sec-head">
-                <span>EDIT COLORS</span>
-              </div>
-              <div className="ws-edit-colors">
-                {styles.colors.slice(0, 8).map((hex) => (
-                  <label key={hex} className="ws-edit-color-row">
-                    <span className="ws-swatch" style={{ background: hex }} />
-                    <span className="ws-hex-label">{hex}</span>
-                    <input
-                      type="color"
-                      value={hex}
-                      onChange={(e) =>
-                        void commitHtmlUpdate(
-                          replaceHexColorInHtml(activeHtml, hex, e.target.value.toUpperCase()),
-                        )
-                      }
-                    />
-                  </label>
-                ))}
-              </div>
-            </>
-          )}
-
-          <div className="ws-sec-head">
-            <span>OVERVIEW</span>
-          </div>
-          <div className="ws-overview-grid">
-            <div className="ws-ov-box">
-              <small>CSS</small>
-              <strong>{styles.hasTailwind ? "Tailwind CDN" : "Custom CSS"}</strong>
-            </div>
-            <div className="ws-ov-box">
-              <small>ICONS</small>
-              <strong>{styles.hasIconify ? "Iconify" : "Inline SVG"}</strong>
-            </div>
-          </div>
-        </div>
+        <StylesPanel
+          html={activeHtml}
+          canEdit={active?.kind === "design" && activeHtml !== undefined}
+          onChangeHtml={(next) => void commitHtmlUpdate(next)}
+        />
       );
     }
 
@@ -549,9 +433,17 @@ export function WebStudio({
   return (
     <div className="webstudio">
       <div className="ws-main">
-        <header className={annotateOpen ? "ws-topbar annotating" : "ws-topbar"}>
-          <div className="ws-left-actions">
-            <div ref={viewTabsRef} className="ws-view-tabs" role="tablist" aria-label={tr("Studio view", "Tampilan studio")}>
+        {toolbarTarget &&
+          createPortal(
+        <header className={annotateOpen ? "ws-topbar annotating" : "ws-topbar"} data-tauri-drag-region>
+          <div className="ws-left-actions" data-tauri-drag-region>
+            <div
+              ref={viewTabsRef}
+              className="ws-view-tabs"
+              role="tablist"
+              aria-label={tr("Studio view", "Tampilan studio")}
+              data-tauri-drag-region
+            >
               {tabIndicator.width > 0 && (
                 <span
                   className="ws-view-indicator"
@@ -594,11 +486,12 @@ export function WebStudio({
             </div>
           </div>
 
-          <div className="ws-center-actions">
+          <div className="ws-center-actions" data-tauri-drag-region>
             {view === "preview" ? (
               <form
                 ref={urlFormRef}
                 className="ws-top-url"
+                data-tauri-drag-region
                 onSubmit={(e) => {
                   e.preventDefault();
                   commitUrl();
@@ -790,7 +683,7 @@ export function WebStudio({
                 const tab = STUDIO_TABS.find((t) => t.id === view);
                 if (!tab) return null;
                 return (
-                  <div className="ws-center-title">
+                  <div className="ws-center-title" data-tauri-drag-region>
                     <Icon name={tab.icon} size={14} />
                     <span>{tab.label}</span>
                     {view !== "pages" && active && (
@@ -802,7 +695,7 @@ export function WebStudio({
             )}
           </div>
 
-          <div className="ws-right-actions">
+          <div className="ws-right-actions" data-tauri-drag-region>
             {view === "preview" && (() => {
               const activeVp =
                 VIEWPORT_OPTIONS.find((opt) => opt.mode === viewport) ?? VIEWPORT_OPTIONS[0];
@@ -845,7 +738,9 @@ export function WebStudio({
               );
             })()}
           </div>
-        </header>
+        </header>,
+            toolbarTarget,
+          )}
 
         {view === "preview" ? (
           <div className="ws-stage">

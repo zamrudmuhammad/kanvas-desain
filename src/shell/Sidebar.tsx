@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLang } from "../i18n";
-import { BrandLogo, Icon } from "../icons";
+import { BrandLogo, Icon, type IconName } from "../icons";
+import { CanvasModeSwitch, type CanvasMode } from "./CanvasModeSwitch";
 
 export interface SidebarItem {
   id: string;
@@ -15,6 +16,9 @@ interface SidebarProps {
   drafts: SidebarItem[];
   folders: SidebarItem[];
   rootName: string;
+  /** Current canvas mode; null hides the mode switch (no project open). */
+  canvasMode?: CanvasMode | null;
+  onCanvasMode?: (mode: CanvasMode) => void;
   userEmail?: string | null;
   userOnline?: boolean;
   onOpen: (projectId: string) => void;
@@ -33,6 +37,8 @@ export function Sidebar({
   drafts,
   folders,
   rootName,
+  canvasMode = null,
+  onCanvasMode,
   userEmail,
   userOnline = false,
   onOpen,
@@ -81,7 +87,7 @@ export function Sidebar({
   const visibleDrafts = matches(drafts);
   const visibleFolders = matches(folders);
 
-  const row = (item: SidebarItem) => {
+  const row = (item: SidebarItem, icon: IconName) => {
     const confirming = confirmingId === item.id;
     const busy = deletingId === item.id;
     return (
@@ -95,7 +101,7 @@ export function Sidebar({
             onOpen(item.id);
           }}
         >
-          <Icon name="file" size={15} />
+          <Icon name={icon} size={15} />
           <span className="side-title">{item.title}</span>
           {item.running && <span className="tab-dot live" aria-label="Sedang berjalan" />}
         </button>
@@ -152,7 +158,7 @@ export function Sidebar({
             tabIndex={collapsed ? 0 : -1}
             onClick={onExpand}
           >
-            <BrandLogo className="sidebar-logo" size={22} />
+            <BrandLogo className="sidebar-logo" size={26} />
           </button>
           <button
             type="button"
@@ -184,6 +190,14 @@ export function Sidebar({
           >
             <Icon name="search" size={16} />
           </button>
+          {canvasMode && onCanvasMode && (
+            <CanvasModeSwitch
+              mode={canvasMode}
+              onChange={onCanvasMode}
+              variant="rail"
+              tabIndex={collapsed ? 0 : -1}
+            />
+          )}
           {allItems.length > 0 && <span className="rail-sep" aria-hidden="true" />}
           <div className="rail-list" role="list" aria-label={tr("Project list", "Daftar proyek")}>
             {allItems.map((item) => (
@@ -239,7 +253,7 @@ export function Sidebar({
               tabIndex={collapsed ? -1 : 0}
               onClick={onCollapse}
             >
-              <BrandLogo className="sidebar-logo" size={24} />
+              <BrandLogo className="sidebar-logo" size={28} />
             </button>
             <button
               type="button"
@@ -253,6 +267,15 @@ export function Sidebar({
               <Icon name="panel" size={16} />
             </button>
           </div>
+          {canvasMode && onCanvasMode && (
+            <div className="side-mode">
+              <CanvasModeSwitch
+                mode={canvasMode}
+                onChange={onCanvasMode}
+                tabIndex={collapsed ? -1 : 0}
+              />
+            </div>
+          )}
           <button type="button" className="side-btn" tabIndex={collapsed ? -1 : 0} onClick={onNewDraft}>
             <Icon name="plus" size={15} />
             {tr("New draft", "Draft baru")}
@@ -274,7 +297,7 @@ export function Sidebar({
 
           <div className="side-label">{tr("Drafts", "Draft")}</div>
           <ul className="side-list">
-            {visibleDrafts.map(row)}
+            {visibleDrafts.map((item) => row(item, "file"))}
             {visibleDrafts.length === 0 && (
               <li className="side-empty">{tr("No drafts yet.", "Belum ada draft.")}</li>
             )}
@@ -295,7 +318,7 @@ export function Sidebar({
             </button>
           </div>
           <ul className="side-list">
-            {visibleFolders.map(row)}
+            {visibleFolders.map((item) => row(item, "folder"))}
             {visibleFolders.length === 0 && (
               <li className="side-empty">{tr("No folders yet.", "Belum ada folder.")}</li>
             )}

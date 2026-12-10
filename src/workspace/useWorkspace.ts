@@ -4,7 +4,6 @@ import {
   cancelAgent,
   draftCreate,
   folderAdd,
-  folderClone,
   folderCreate,
   folderForget,
   folderProjects,
@@ -402,15 +401,6 @@ export function useWorkspace() {
     [showFolder],
   );
 
-  /** Clone: a Git repo into the root. Throws with the Git message on failure. */
-  const cloneFolder = useCallback(
-    async (url: string, name: string) => {
-      const cloned = await folderClone(url, name.trim() === "" ? null : name.trim());
-      await showFolder(cloned.dir);
-    },
-    [showFolder],
-  );
-
   const openFile = useCallback((projectId: string) => {
     dispatch({ type: "openProject", id: projectId });
   }, []);
@@ -634,7 +624,6 @@ export function useWorkspace() {
     createDraft,
     createFolder,
     addFolder,
-    cloneFolder,
     newSession,
     openFile,
     closeFile,

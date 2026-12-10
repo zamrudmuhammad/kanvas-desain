@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 const ROOT_NAME: &str = "Kanvas Desain";
-const DESIGN_WORK_SUBDIR: &str = "design-concept";
+/// Work subfolder inside an added folder. An existing one is reused and never deleted.
+const DESIGN_WORK_SUBDIR: &str = "_design-concept";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -176,29 +176,6 @@ fn folder_entry(path: &Path, origin: Origin) -> Folder {
     }
 }
 
-/// Name for a cloned repo: the last URL segment without ".git".
-fn repo_name(url: &str) -> Option<String> {
-    let last = url
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()?
-        .trim_end_matches(".git");
-    if last.is_empty() {
-        None
-    } else {
-        Some(last.to_owned())
-    }
-}
-
-fn valid_repo_url(url: &str) -> bool {
-    let url = url.trim();
-    let scheme = url.starts_with("https://")
-        || url.starts_with("http://")
-        || url.starts_with("ssh://")
-        || url.starts_with("git@");
-    scheme && !url.contains(char::is_whitespace) && !url.starts_with('-')
-}
-
 #[tauri::command]
 pub fn draft_create(app: AppHandle) -> Result<String, String> {
     let base = drafts_dir(&app)?;
@@ -271,60 +248,12 @@ pub fn folder_add(app: AppHandle, dir: String) -> Result<Folder, String> {
     Ok(folder_entry(&path, Origin::External))
 }
 
-/// Clone a Git repo into the root. Runs off the main thread; never prompts for credentials.
-#[tauri::command]
-pub async fn folder_clone(
-    app: AppHandle,
-    url: String,
-    name: Option<String>,
-) -> Result<Folder, String> {
-    if !valid_repo_url(&url) {
-        return Err("URL repo tidak valid. Pakai https://, ssh://, atau git@".into());
-    }
-    let name = match name
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        Some(value) => value.to_owned(),
-        None => repo_name(&url).ok_or("Tidak bisa membaca nama repo dari URL")?,
-    };
-    let name = validate_name(&name)?.to_owned();
-    let root = root_dir(&app)?;
-    let dest = root.join(&name);
-    tauri::async_runtime::spawn_blocking(move || -> Result<Folder, String> {
-        fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-        if dest.exists() {
-            return Err("Nama folder sudah dipakai".into());
-        }
-        let output = Command::new("git")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .arg("clone")
-            .arg("--")
-            .arg(&url)
-            .arg(&dest)
-            .output()
-            .map_err(|_| "Git belum terpasang di mesin ini".to_string())?;
-        if !output.status.success() {
-            let _ = fs::remove_dir_all(&dest);
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-            return Err(if stderr.is_empty() {
-                "Clone gagal".to_string()
-            } else {
-                stderr
-            });
-        }
-        Ok(folder_entry(&dest, Origin::Root))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
 /// Remove an added folder from the sidebar list only. The folder stays on disk.
 #[tauri::command]
 pub fn folder_forget(app: AppHandle, dir: String) -> Result<(), String> {
     let path = fs::canonicalize(&dir).map_err(|_| "Folder tidak ditemukan".to_string())?;
-    let target = if path.file_name().and_then(|n| n.to_str()) == Some(DESIGN_WORK_SUBDIR) {
+    let name = path.file_name().and_then(|n| n.to_str());
+    let target = if name == Some(DESIGN_WORK_SUBDIR) {
         path.parent().unwrap_or(&path).to_path_buf()
     } else {
         path

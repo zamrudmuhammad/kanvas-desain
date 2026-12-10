@@ -11,7 +11,12 @@ use watch::WatchState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Relaunching during development must not pull focus away from the editor/terminal.
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(false);
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_macos_fps::init())
         .manage(AgentState::default())
@@ -35,7 +40,6 @@ pub fn run() {
             workspace::folder_projects,
             workspace::folder_create,
             workspace::folder_add,
-            workspace::folder_clone,
             workspace::folder_forget,
             workspace::project_remove,
             workspace::project_reveal,

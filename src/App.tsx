@@ -1,7 +1,7 @@
 import { useLang } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { claudeStatus, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, readDesignSceneFile, setClaudePath, writeDesignSceneFile, type ClaudeStatus } from "./agent";
+import { claudeStatus, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, type ClaudeStatus } from "./agent";
 import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
 import { AnnotateOverlay, type AnnotateResult } from "./annotate/AnnotateOverlay";
 import { ChatPane, openQuestionsOf, type SessionItem } from "./chat/ChatPane";
@@ -122,6 +122,8 @@ export default function App() {
   } | null>(null);
   const [attachThumbs, setAttachThumbs] = useState<Record<string, string>>({});
   const [addOpen, setAddOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const switchTimer = useRef<number | null>(null);
   const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(
     () => localStorage.getItem(SIDEBAR_KEY) !== "0",
@@ -144,6 +146,7 @@ export default function App() {
   const [canvasMode, setCanvasMode] = useState<CanvasMode>(() =>
     localStorage.getItem(CANVAS_MODE_KEY) === "frame" ? "frame" : "live",
   );
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [chatSide, setChatSide] = useState<"left" | "right">(() =>
     localStorage.getItem(CHAT_SIDE_KEY) === "right" ? "right" : "left",
   );
@@ -844,6 +847,26 @@ export default function App() {
     setAnnotateTags([]);
   };
 
+  // Folder the app works in, shown beside the project name; hidden when it only repeats the name.
+  /** Fades the workspace out, swaps the project while hidden, then fades it back in. */
+  const openWithFade = (projectId: string) => {
+    if (projectId === workspace.active) return;
+    if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+    setSwitching(true);
+    switchTimer.current = window.setTimeout(() => {
+      w.openFile(projectId);
+      // Let the new project mount while still transparent, then fade in.
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => setSwitching(false)));
+      switchTimer.current = null;
+    }, 160);
+  };
+
+  const workDirName = activeProject?.dir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
+  const headerFolder =
+    activeProject?.source === "folder" && workDirName && workDirName !== activeProject.title
+      ? workDirName
+      : null;
+
   return (
     <div className="app">
       <Sidebar
@@ -851,9 +874,11 @@ export default function App() {
         drafts={sidebarItems(workspace, "draft", workspace.active)}
         folders={sidebarItems(workspace, "folder", workspace.active)}
         rootName={ROOT_NAME}
+        canvasMode={activeProject && activeSession ? canvasMode : null}
+        onCanvasMode={setCanvasMode}
         userEmail={status?.email}
         userOnline={Boolean(status?.loggedIn)}
-        onOpen={w.openFile}
+        onOpen={openWithFade}
         onNewDraft={() => void w.createDraft()}
         onAddProject={() => setAddOpen(true)}
         onDelete={w.removeProject}
@@ -861,12 +886,24 @@ export default function App() {
         onExpand={() => setSidebarOpen(true)}
         onCollapse={() => setSidebarOpen(false)}
       />
-      <div className="main">
+      <div className={switching ? "main switching" : "main"}>
         <TabStrip
-          showCanvasMode={Boolean(activeProject && activeSession)}
-          canvasMode={canvasMode}
-          onCanvasMode={setCanvasMode}
-          projectTitle={activeProject?.title ?? null}
+          title={activeProject?.title ?? null}
+          folder={headerFolder}
+          onOpenProject={() => {
+            if (!activeProject) return;
+            // Added folders work in a subfolder; the project itself is its parent.
+            const dir = activeProject.external
+              ? activeProject.dir.replace(/[\\/][^\\/]+[\\/]?$/, "")
+              : activeProject.dir;
+            projectReveal(dir, "").catch((error) => window.alert(String(error)));
+          }}
+          onOpenFolder={() => {
+            if (activeProject) projectReveal(activeProject.dir, "").catch((error) => window.alert(String(error)));
+          }}
+          toolsRef={setToolbarSlot}
+          chatWidth={activeProject && activeSession && canvasMode !== "frame" ? chatWidth : null}
+          chatSide={chatSide}
         />
         {activeProject && activeSession ? (
           <div
@@ -1144,6 +1181,7 @@ export default function App() {
             ) : (
               <WebStudio
                 placed={placed}
+                toolbarTarget={toolbarSlot}
                 htmls={preview.htmls}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
@@ -1240,7 +1278,6 @@ export default function App() {
         <AddProjectDialog
           onClose={() => setAddOpen(false)}
           onExisting={w.addFolder}
-          onClone={w.cloneFolder}
           onNew={w.createFolder}
         />
       )}

@@ -305,14 +305,6 @@ export const folderAdd = async (dir: string): Promise<FolderEntry> => {
   return entry;
 };
 
-export const folderClone = async (url: string, name: string | null): Promise<FolderEntry> => {
-  if (isTauri()) return invoke<FolderEntry>("folder_clone", { url, name });
-  if (await hasServer()) return apiPost<FolderEntry>("/api/folder_clone", { url, name });
-  const folderName =
-    name?.trim() || url.split("/").pop()?.replace(/\.git$/, "") || "cloned-preview";
-  return folderCreate(folderName);
-};
-
 export const folderForget = async (dir: string): Promise<void> => {
   if (isTauri()) return invoke<void>("folder_forget", { dir });
   if (await hasServer()) return apiPost<void>("/api/folder_forget", { dir });
