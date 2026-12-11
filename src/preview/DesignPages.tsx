@@ -14,7 +14,7 @@ const MOVE_EVENT = "design-page-move";
 
 /** The browser-style frame around a page, in world pixels: the margin around the page and the height of the bar above it. */
 export const FRAME_PAD = 6;
-export const FRAME_BAR = 44;
+export const FRAME_BAR = 56;
 
 interface DesignPageFramesProps {
   items: PlacedFrame[];
@@ -118,13 +118,13 @@ export function DesignPageFrames({ items, selectedKey, camera }: DesignPageFrame
           <div className="dp-frame-body" />
           <div className="dp-frame-bar">
             <span className="dp-frame-btn">
-              <Icon name="chevronLeft" size={16} />
+              <Icon name="chevronLeft" size={22} />
             </span>
             <span className="dp-frame-btn dp-frame-flip">
-              <Icon name="chevronLeft" size={16} />
+              <Icon name="chevronLeft" size={22} />
             </span>
             <span className="dp-frame-btn">
-              <Icon name="refresh" size={15} />
+              <Icon name="refresh" size={20} />
             </span>
             <span className="dp-frame-path">/{item.page}</span>
           </div>
@@ -288,7 +288,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
       >
         <span>{deviceOfWidth(item.width).label}</span>
         <span className="dp-device-px">{Math.round(item.width)}</span>
-        <Icon name="chevronDown" size={12} />
+        <Icon name="chevronDown" size={16} />
       </button>
       {menuKey === item.key && (
         <div className="dp-device-menu" role="menu" onPointerDown={(event) => event.stopPropagation()}>

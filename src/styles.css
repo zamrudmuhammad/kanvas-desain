@@ -4355,8 +4355,8 @@ html[data-theme="dark"] .ws-stage-blur {
 .dp-label {
   position: absolute;
   left: 0;
-  /* Above the frame's bar, which is 44 world pixels tall, plus the margin of 6 around the page. */
-  bottom: calc(100% + 6px + var(--zs, 1) * 50px);
+  /* Above the frame's bar, which is 56 world pixels tall, plus the margin of 6 around the page. */
+  bottom: calc(100% + 6px + var(--zs, 1) * 62px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -6185,15 +6185,15 @@ body:has(.canvas.moving) .design-composer-tray {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: rgba(15, 15, 15, 0.05);
   color: #404040;
   font: inherit;
-  font-size: 13px;
+  font-size: 17px;
   cursor: pointer;
 }
 
@@ -6211,11 +6211,11 @@ body:has(.canvas.moving) .design-composer-tray {
   font-size: 12px;
 }
 
-/* In the bar: its right end, vertically centred in the 44 world pixels of the bar, scaled with the frame. */
+/* In the bar: its right end, vertically centred in the 56 world pixels of the bar, scaled with the frame. */
 .dp-bar-slot {
   position: absolute;
-  right: calc(8px * var(--zs, 1));
-  top: calc(-42px * var(--zs, 1));
+  right: calc(12px * var(--zs, 1));
+  top: calc(-52px * var(--zs, 1));
   transform: scale(var(--zs, 1));
   transform-origin: right top;
   white-space: nowrap;
@@ -6317,13 +6317,13 @@ body:has(.canvas.moving) .design-composer-tray {
   left: 6px;
   right: 6px;
   top: 0;
-  height: 44px;
+  height: 56px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: 6px;
+  padding: 0 12px;
   color: #737373;
-  font-size: 13px;
+  font-size: 18px;
   white-space: nowrap;
 }
 
@@ -6331,9 +6331,9 @@ body:has(.canvas.moving) .design-composer-tray {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   color: #a3a3a3;
 }
 
@@ -6347,7 +6347,7 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .dp-frame-path {
   min-width: 0;
-  margin-left: 8px;
+  margin-left: 10px;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #525252;
@@ -6362,6 +6362,6 @@ body:has(.canvas.moving) .design-composer-tray {
   position: absolute;
   left: -6px;
   right: -6px;
-  top: -50px;
+  top: -62px;
   bottom: -6px;
 }
