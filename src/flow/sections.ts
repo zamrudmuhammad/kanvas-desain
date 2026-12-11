@@ -168,7 +168,12 @@ function union(rects: Rect[]): Rect {
 export type Links = Map<string, { to: string; nav: boolean }[]>;
 
 /** Space between the columns of a flow (room for the arrows) and between the pages in a column. */
-export const TREE_COLUMN_GAP = 220;
+export /** A tree narrower than this many times its height is laid out in rows instead. */
+const WIDE_ENOUGH = 1.25;
+/** The screen a section is judged against when it is arranged in rows: a wide monitor. */
+const SCREEN = { width: 1600, height: 900 };
+const GRID_COLUMN_GAP = 170;
+const TREE_COLUMN_GAP = 220;
 export const TREE_ROW_GAP = 110;
 
 /**
@@ -298,6 +303,67 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
     place(root, top);
     top += (span.get(root) ?? 0) + ROW_GAP;
   }
+
+  // A tree that came out as a tower (a screen reaching the next, which reaches the next) is no use on a wide monitor: lay the same
+  // pages, in the order the flow reaches them, in rows instead.
+  const box = frames.length > 0 ? union(frames) : undefined;
+  if (box && members.size >= 4 && box.width < box.height * WIDE_ENOUGH) {
+    return slotGridOrdered([...depth.keys()], boxes, origin);
+  }
+  return { positions, frames };
+}
+
+/** Pages in `order`, in rows that make the whole fit a wide monitor biggest, each row as tall as its tallest page. */
+function slotGridOrdered(order: string[], boxes: Map<string, LaidOutPage>, origin: { x: number; y: number }) {
+  const keys = order.filter((key) => boxes.has(key));
+  const frameH = (key: string) => (boxes.get(key)?.height ?? 0) + FRAME_BAR + FRAME_PAD * 2;
+  const frameW = (key: string) => (boxes.get(key)?.width ?? 0) + FRAME_PAD * 2;
+  const measure = (perRow: number) => {
+    const columns: number[] = [];
+    const rows: number[] = [];
+    keys.forEach((key, i) => {
+      columns[i % perRow] = Math.max(columns[i % perRow] ?? 0, frameW(key));
+      rows[Math.floor(i / perRow)] = Math.max(rows[Math.floor(i / perRow)] ?? 0, frameH(key));
+    });
+    const width = columns.reduce((sum, value) => sum + value, 0) + GRID_COLUMN_GAP * (columns.length - 1);
+    const height = rows.reduce((sum, value) => sum + value, 0) + ROW_GAP * (rows.length - 1);
+    return { columns, rows, width, height };
+  };
+  // Rows of nearly equal length (never one page left alone on the last row), as many as make the whole fit a monitor biggest.
+  let best = keys.length;
+  let bestScore = Infinity;
+  for (let rowCount = 1; rowCount <= keys.length; rowCount++) {
+    const perRow = Math.ceil(keys.length / rowCount);
+    const { width, height } = measure(perRow);
+    // How large the whole shows when it is fitted to a screen: the arrangement that shows biggest is the one that suits the monitor.
+    const score = -Math.min(SCREEN.width / width, SCREEN.height / height);
+    if (score < bestScore - 1e-9) {
+      best = perRow;
+      bestScore = score;
+    }
+  }
+  const { columns, rows } = measure(best);
+  const columnX: number[] = [];
+  let x = origin.x;
+  for (const width of columns) {
+    columnX.push(x);
+    x += width + GRID_COLUMN_GAP;
+  }
+  const rowY: number[] = [];
+  let y = origin.y;
+  for (const height of rows) {
+    rowY.push(y);
+    y += height + ROW_GAP;
+  }
+  const positions: Record<string, { x: number; y: number }> = {};
+  const frames: Rect[] = [];
+  keys.forEach((key, i) => {
+    const page = boxes.get(key) as LaidOutPage;
+    const slotted = { x: columnX[i % best] + FRAME_PAD, y: rowY[Math.floor(i / best)] + FRAME_BAR + FRAME_PAD };
+    const at = page.pinned ?? slotted;
+    positions[key] = at;
+    frames.push(frameRect(at.x, at.y, page.width, page.height));
+  });
   return { positions, frames };
 }
 
