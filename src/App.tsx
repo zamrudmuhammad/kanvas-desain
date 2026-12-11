@@ -642,12 +642,12 @@ export default function App() {
     // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designItems, designWidths, pageHeights, pageHtmls, exact]);
-  /** The gap adjuster of each design as one share of the usual gap (an earlier version kept one for each axis: its first is taken). */
+  /** The gap adjuster of each design: how far apart its pages are across and down, as shares of the usual gap (an earlier version kept one number). */
   const gapShares = useMemo(() => {
-    const out: Record<string, number> = {};
+    const out: Record<string, { x: number; y: number }> = {};
+    const clean = (value: number | undefined) => (value !== undefined && Number.isFinite(value) && value > 0 ? Math.min(3, Math.max(0.4, value)) : 1);
     for (const [id, value] of Object.entries(frames.store.gaps ?? {})) {
-      const share = typeof value === "number" ? value : ((value as { x?: number } | undefined)?.x ?? 1);
-      if (Number.isFinite(share) && share > 0) out[id] = Math.min(3, Math.max(0.4, share));
+      out[id] = typeof value === "number" ? { x: clean(value), y: clean(value) } : { x: clean(value?.x), y: clean(value?.y) };
     }
     return out;
   }, [frames.store.gaps]);
@@ -915,13 +915,8 @@ export default function App() {
     return { section: item.section, slides };
   }, [presenting, sectionLayout, designPlaced, preview.htmls]);
 
-  /** The designs whose gap adjuster is shown: the one selected, and the one that has a page selected. */
-  const gapShownFor = useMemo(() => {
-    const ids = new Set<string>();
-    if (designSectionId) ids.add(designSectionId);
-    if (designPageKey) for (const section of sections) if (section.pages.includes(designPageKey)) ids.add(section.id);
-    return [...ids];
-  }, [designSectionId, designPageKey, sections]);
+  /** The gap adjuster is under every design. */
+  const gapShownFor = useMemo(() => sections.map((section) => section.id), [sections]);
 
   const sectionHandlers = {
     onSelect: (id: string) => {
@@ -952,7 +947,7 @@ export default function App() {
       const action = QUICK_ACTIONS.find((entry) => entry.id === actionId);
       if (item && action) dispatchSendOrSteer("send", action.prompt(item.section.name));
     },
-    onGap: (id: string, value: number) => frames.setSectionGap(id, value),
+    onGap: (id: string, axis: "x" | "y", value: number) => frames.setSectionGap(id, axis, value),
     onRebuild: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);
       if (!item) return;
@@ -1385,13 +1380,13 @@ export default function App() {
                       onMove={(key, position) => {
                         // A page put by hand is kept as it would be at the usual gap: the gap adjuster then moves it with the rest.
                         const owner = sectionLayout.laid.find((entry) => entry.section.pages.includes(key));
-                        const share = owner ? (gapShares[owner.section.id] ?? 1) : 1;
-                        if (!owner || share === 1 || position.x === undefined || position.y === undefined) return frames.setDesignBox(key, position);
+                        const share = owner ? gapShares[owner.section.id] : undefined;
+                        if (!owner || !share || (share.x === 1 && share.y === 1) || position.x === undefined || position.y === undefined) return frames.setDesignBox(key, position);
                         const drawn = owner.section.pages.flatMap((pageKey) => {
                           const page = designPlaced.find((entry) => entry.key === pageKey);
                           return page ? [{ key: pageKey, x: page.x, y: page.y, width: page.width, height: page.height }] : [];
                         });
-                        const base = pointBeforeGap(drawn, { key, x: position.x, y: position.y }, share);
+                        const base = pointBeforeGap(drawn, { key, x: position.x, y: position.y }, share, owner.centred);
                         frames.setDesignBox(key, { ...position, x: Math.round(base.x), y: Math.round(base.y) });
                       }}
                       onSelect={(key) => {

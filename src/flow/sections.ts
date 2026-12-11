@@ -147,6 +147,8 @@ export interface LaidSection {
   positions: Record<string, { x: number; y: number }>;
   /** The area drawn around the section: its pages' frames with padding, and room above for the label. */
   rect: Rect;
+  /** Laid out as a tree or around its home page, where each column is centred on its own line (see `withGap`). */
+  centred: boolean;
 }
 
 const frameRect = (x: number, y: number, width: number, height: number): Rect => ({
@@ -317,7 +319,7 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
   if (box && members.size >= 4 && box.width < box.height * WIDE_ENOUGH) {
     return slotGridOrdered([...depth.keys()], boxes, origin);
   }
-  return { positions, frames };
+  return { positions, frames, centred: true as boolean };
 }
 
 /** The page a flow leads from: the one that said so, else the first page when it opens a few pages of its own or is named like a home. */
@@ -405,7 +407,7 @@ function slotHub(hub: string, order: string[], boxes: Map<string, LaidOutPage>, 
   };
   spread(rightColumns, 1);
   spread(leftColumns, -1);
-  return { positions, frames };
+  return { positions, frames, centred: true as boolean };
 }
 
 /** Pages in `order`, in rows that make the whole fit a wide monitor biggest, each row as tall as its tallest page. */
@@ -516,11 +518,17 @@ export function remapAxis(intervals: [number, number][], factor: number, anchor:
   };
 }
 
-/** An arrangement with the space between its pages made `share` times as long, across and down, from its top left corner. */
+/**
+ * An arrangement with the space between its pages made `share.x` times as long across and `share.y` down, from its top left corner.
+ * Across, it is the empty space of the whole arrangement that is stretched, so columns stay lined up. Down, a design laid out as a tree
+ * or around its home page (`centred`: each column centred on its own line, so a page in the next column can sit beside the gap) is
+ * stretched column by column, each around its own middle; any other arrangement (rows) is stretched as a whole.
+ */
 function withGap(
   arranged: { positions: Record<string, { x: number; y: number }>; frames: Rect[] },
   boxes: Map<string, LaidOutPage>,
-  share: number,
+  share: { x: number; y: number },
+  centred: boolean,
 ): { positions: Record<string, { x: number; y: number }>; frames: Rect[] } {
   const rects = Object.entries(arranged.positions).flatMap(([key, at]) => {
     const box = boxes.get(key);
@@ -529,36 +537,65 @@ function withGap(
   if (rects.length === 0) return arranged;
   const left = Math.min(...rects.map((rect) => rect.x));
   const top = Math.min(...rects.map((rect) => rect.y));
-  const x = remapAxis(rects.map((rect) => [rect.x, rect.x + rect.width]), share, left);
-  const y = remapAxis(rects.map((rect) => [rect.y, rect.y + rect.height]), share, top);
+  const x = remapAxis(rects.map((rect) => [rect.x, rect.x + rect.width]), share.x, left);
+  const moved = rects.map((rect) => ({ ...rect, x: x(rect.x) }));
+
+  if (!centred) {
+    const y = remapAxis(moved.map((rect) => [rect.y, rect.y + rect.height]), share.y, top);
+    for (const rect of moved) rect.y = y(rect.y);
+  } else {
+    // The columns: pages whose stretches across overlap.
+    const order = [...moved].sort((a, b) => a.x - b.x);
+    const columns: (typeof moved)[] = [];
+    let reach = -Infinity;
+    for (const rect of order) {
+      if (columns.length === 0 || rect.x >= reach) columns.push([rect]);
+      else columns[columns.length - 1].push(rect);
+      reach = Math.max(reach, rect.x + rect.width);
+    }
+    for (const column of columns) {
+      const first = Math.min(...column.map((rect) => rect.y));
+      const last = Math.max(...column.map((rect) => rect.y + rect.height));
+      const y = remapAxis(column.map((rect) => [rect.y, rect.y + rect.height]), share.y, first);
+      const next = column.map((rect) => y(rect.y));
+      const nextLast = Math.max(...column.map((rect, i) => next[i] + rect.height));
+      // Around the middle it had.
+      const shift = (first + last) / 2 - (first + nextLast) / 2;
+      column.forEach((rect, i) => {
+        rect.y = next[i] + shift;
+      });
+    }
+  }
+
   const positions: Record<string, { x: number; y: number }> = {};
   const frames: Rect[] = [];
-  for (const rect of rects) {
-    const nx = x(rect.x);
-    const ny = y(rect.y);
-    positions[rect.key] = { x: nx + FRAME_PAD, y: ny + FRAME_BAR + FRAME_PAD };
-    frames.push({ x: nx, y: ny, width: rect.width, height: rect.height });
+  for (const rect of moved) {
+    positions[rect.key] = { x: rect.x + FRAME_PAD, y: rect.y + FRAME_BAR + FRAME_PAD };
+    frames.push({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
   }
   return { positions, frames };
 }
 
 /**
- * Where a page dropped at `point` (its top left, as drawn) belongs in the arrangement before the gap adjuster: the other pages, as
- * drawn, give the space that was added or taken, and it is given back. So a page put by hand stays where it was put when the gap
- * changes afterwards.
+ * Where a page dropped at `dropped` (its top left, as drawn) belongs in the arrangement before the gap adjuster: the drawn
+ * arrangement is given the inverse of the gap, so a page put by hand stays where it was put when the gap changes afterwards.
  */
 export function pointBeforeGap(
   drawn: { key: string; x: number; y: number; width: number; height: number }[],
   dropped: { key: string; x: number; y: number },
-  share: number,
+  share: { x: number; y: number },
+  centred: boolean,
 ): { x: number; y: number } {
-  const others = drawn.filter((page) => page.key !== dropped.key).map((page) => frameRect(page.x, page.y, page.width, page.height));
-  if (others.length === 0 || share === 1) return { x: dropped.x, y: dropped.y };
-  const left = Math.min(...others.map((rect) => rect.x));
-  const top = Math.min(...others.map((rect) => rect.y));
-  const x = remapAxis(others.map((rect) => [rect.x, rect.x + rect.width]), 1 / share, left);
-  const y = remapAxis(others.map((rect) => [rect.y, rect.y + rect.height]), 1 / share, top);
-  return { x: x(dropped.x - FRAME_PAD) + FRAME_PAD, y: y(dropped.y - FRAME_BAR - FRAME_PAD) + FRAME_BAR + FRAME_PAD };
+  if (share.x === 1 && share.y === 1) return { x: dropped.x, y: dropped.y };
+  const boxes = new Map<string, LaidOutPage>();
+  const positions: Record<string, { x: number; y: number }> = {};
+  for (const page of drawn) {
+    boxes.set(page.key, { key: page.key, width: page.width, height: page.height });
+    positions[page.key] = page.key === dropped.key ? { x: dropped.x, y: dropped.y } : { x: page.x, y: page.y };
+  }
+  if (!boxes.has(dropped.key)) return { x: dropped.x, y: dropped.y };
+  const back = withGap({ positions, frames: [] }, boxes, { x: 1 / share.x, y: 1 / share.y }, centred);
+  return back.positions[dropped.key] ?? { x: dropped.x, y: dropped.y };
 }
 
 /**
@@ -573,8 +610,8 @@ export function layoutSections(
   others: Rect[],
   /** Where each page leads: apps and sites are laid out as a tree along these, once any are known. */
   links?: Links,
-  /** The user's gap adjuster, per section: how far apart its pages are, as a share of the usual gap (1 = as laid out). */
-  gaps?: Record<string, number>,
+  /** The user's gap adjuster, per section: how far apart its pages are across and down, as shares of the usual gap (1 = as laid out). */
+  gaps?: Record<string, { x: number; y: number }>,
 ): { laid: LaidSection[]; origins: Record<string, { x: number; y: number }> } {
   const byKey = new Map(boxes.map((box) => [box.key, box]));
   const placed: Rect[] = [...others];
@@ -601,10 +638,12 @@ export function layoutSections(
     const treed = (section.kind === "app" || section.kind === "web") && !!links && members.some((key) => (links.get(key) ?? []).length > 0);
     // How far apart the pages are (the user's gap adjuster) is applied to the finished arrangement, whatever it is: the empty space between
     // the pages shrinks or grows, the pages themselves and the order they are in stay as they are.
-    const share = gaps?.[section.id] ?? 1;
+    const share = gaps?.[section.id] ?? { x: 1, y: 1 };
+    let centredLayout = false;
     const arrange = (at: { x: number; y: number }) => {
       const laidOut = treed ? slotTree({ ...section, pages: members }, byKey, at, links as Links) : slot({ ...section, pages: members }, byKey, at);
-      return share === 1 ? laidOut : withGap(laidOut, byKey, share);
+      centredLayout = "centred" in laidOut && laidOut.centred === true;
+      return share.x === 1 && share.y === 1 ? laidOut : withGap(laidOut, byKey, share, centredLayout);
     };
     let result = arrange(origin);
     let area = areaOf(result.frames);
@@ -618,7 +657,7 @@ export function layoutSections(
     }
     placed.push(area);
     origins[section.id] = origin;
-    laid.push({ section, origin, positions: result.positions, rect: area });
+    laid.push({ section, origin, positions: result.positions, rect: area, centred: centredLayout });
   }
   // Back in the order the sections came in.
   const index = new Map(sections.map((section, i) => [section.id, i]));

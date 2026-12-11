@@ -30,23 +30,23 @@ interface SectionLayerProps {
   /** Ask the agent for one of the quick actions (micro-interactions, motion, states) on a section. */
   onQuickAction: (id: string, action: string) => void;
   /** The gap adjuster of each design (a share of the usual gap, per axis), the designs that show it, and what it does. */
-  gaps: Record<string, number>;
+  gaps: Record<string, { x: number; y: number }>;
   gapShownFor: string[];
-  onGap: (id: string, value: number) => void;
+  onGap: (id: string, axis: "x" | "y", value: number) => void;
 }
 
 export const GAP_MIN = 0.4;
 export const GAP_MAX = 3;
 
 /**
- * The gap adjuster: one slider for how far apart all the pages of a design are, from close together to far apart. The value is the
- * share of the usual gap; double-click it to put the usual one back.
+ * One slider of the gap adjuster: how far apart the pages of a design are along one axis, from close together to far apart, as a share
+ * of the usual gap. Double-click the value to put the usual gap back.
  */
-function GapSlider({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+function GapSlider({ axis, value, onChange }: { axis: "x" | "y"; value: number; onChange: (value: number) => void }) {
+  const label = axis === "x" ? "Space between the pages, across" : "Space between the pages, down";
   return (
-    <div className="sec-gap-field" data-tooltip="Space between the pages">
-      <Icon name="gapX" size={14} />
-      <span className="sec-gap-end">Close</span>
+    <div className="sec-gap-field" data-tooltip={label}>
+      <Icon name={axis === "x" ? "gapX" : "gapY"} size={14} />
       <input
         type="range"
         className="sec-gap-range"
@@ -54,10 +54,9 @@ function GapSlider({ value, onChange }: { value: number; onChange: (value: numbe
         max={GAP_MAX}
         step={0.05}
         value={value}
-        aria-label="Space between the pages"
+        aria-label={label}
         onChange={(event) => onChange(Number(event.target.value))}
       />
-      <span className="sec-gap-end">Far</span>
       <span className="sec-gap-value" onDoubleClick={() => onChange(1)} title="Double-click for the usual gap">
         {Math.round(value * 100)}%
       </span>
@@ -105,7 +104,8 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
           <div key={section.id} data-sec={section.id} className={section.id === selectedId ? "sec selected" : "sec"}>
             {part === "front" && gapShownFor.includes(section.id) && (
               <div className="sec-gap">
-                <GapSlider value={gaps[section.id] ?? 1} onChange={(value) => onGap(section.id, value)} />
+                <GapSlider axis="x" value={gaps[section.id]?.x ?? 1} onChange={(value) => onGap(section.id, "x", value)} />
+                <GapSlider axis="y" value={gaps[section.id]?.y ?? 1} onChange={(value) => onGap(section.id, "y", value)} />
               </div>
             )}
             {part === "front" && (

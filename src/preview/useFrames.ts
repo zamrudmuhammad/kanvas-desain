@@ -71,13 +71,18 @@ export function useFrames(projectDir: string | null) {
     [update],
   );
 
-  /** The distance between the pages of a section: a share of the usual gap (1 puts it back). */
+  /** The distance between the pages of a section on one axis: a share of the usual gap (1 puts it back). */
   const setSectionGap = useCallback(
-    (id: string, value: number) => {
+    (id: string, axis: "x" | "y", value: number) => {
       update((prev) => {
+        const old = prev.gaps?.[id];
+        // An earlier version kept one number for both axes.
+        const now: { x?: number; y?: number } = typeof old === "number" ? { x: old, y: old } : { ...old };
+        if (Math.abs(value - 1) < 0.001) delete now[axis];
+        else now[axis] = Math.round(value * 100) / 100;
         const gaps = { ...prev.gaps };
-        if (Math.abs(value - 1) < 0.001) delete gaps[id];
-        else gaps[id] = Math.round(value * 100) / 100;
+        if (now.x === undefined && now.y === undefined) delete gaps[id];
+        else gaps[id] = now;
         return { ...prev, gaps };
       });
     },
