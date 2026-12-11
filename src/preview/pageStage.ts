@@ -81,6 +81,8 @@ export class PageStage {
     style.top = `${-this.my}px`;
     style.width = `${w + this.mx * 2}px`;
     style.height = `${h + this.my * 2}px`;
+    // A zoom scales the picture about the screen's corner.
+    style.transformOrigin = `${this.mx}px ${this.my}px`;
     this.render = null;
   }
 
@@ -88,11 +90,11 @@ export class PageStage {
   onCamera(view: View) {
     if (this.disposed) return;
     const r = this.render;
-    if (!canFollow(view, r, this.mx, this.my)) {
+    if (!canFollow(view, r, this.mx, this.my, true)) {
       this.draw();
       return;
     }
-    // A pan: the picture stays, the compositor moves it.
+    // A pan or a zoom: the picture stays, the compositor moves and scales it; it is drawn again once the camera is still.
     this.canvas.style.transform = followTransform(view, r);
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(this.draw, SETTLE_MS);

@@ -348,15 +348,16 @@ export function DesignCanvasLayer({
       canvas.style.top = `${-my}px`;
       canvas.style.width = `${w + mx * 2}px`;
       canvas.style.height = `${h + my * 2}px`;
+      canvas.style.transformOrigin = `${mx}px ${my}px`;
       render();
     };
     layout();
     const unsub = subscribeCamera((view) => {
-      if (!canFollow(view, drawnFor.current, margin.current.mx, margin.current.my)) {
+      if (!canFollow(view, drawnFor.current, margin.current.mx, margin.current.my, true)) {
         render();
         return;
       }
-      // A pan: the picture stays and the compositor moves it; it is drawn again once the camera is still.
+      // A pan or a zoom: the picture stays and the compositor moves and scales it; it is drawn again once the camera is still.
       canvas.style.transform = followTransform(view, drawnFor.current);
       window.clearTimeout(settleTimer.current);
       settleTimer.current = window.setTimeout(render, SETTLE_MS);
