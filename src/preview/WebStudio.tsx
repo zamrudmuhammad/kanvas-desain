@@ -4,6 +4,8 @@ import { proxyUrl, writeProjectHtml } from "../agent";
 import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
+import { PageMap } from "./PageMap";
+import type { Thumb } from "./pageThumbs";
 import { StylesPanel } from "../design-system";
 import { prepareFrameHtml } from "./motion";
 
@@ -32,6 +34,8 @@ interface WebStudioProps {
   /** Header slot where the Live Web toolbar is rendered. */
   toolbarTarget: HTMLElement | null;
   htmls: Record<string, string>;
+  /** Pictures of the pages: the one of the open page is the map beside the device. */
+  thumbs: Record<string, Thumb>;
   projectDir: string;
   selectedKey: string | null;
   annotateOpen: boolean;
@@ -61,6 +65,7 @@ export function WebStudio({
   placed,
   toolbarTarget,
   htmls,
+  thumbs,
   projectDir,
   selectedKey,
   annotateOpen,
@@ -77,6 +82,8 @@ export function WebStudio({
   const [urlDraft, setUrlDraft] = useState("");
   const [proxiedSrc, setProxiedSrc] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [frameLoads, setFrameLoads] = useState(0);
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [navHistory, setNavHistory] = useState<string[]>([]);
   const [navIndex, setNavIndex] = useState(-1);
@@ -755,7 +762,7 @@ export function WebStudio({
           )}
 
         {view === "preview" ? (
-          <div className="ws-stage">
+          <div className="ws-stage" ref={setStageEl}>
             <div
               className={urlMenuOpen ? "ws-stage-blur open" : "ws-stage-blur"}
               aria-hidden="true"
@@ -794,6 +801,7 @@ export function WebStudio({
                     onLoad={() => {
                       const frame = iframeRef.current;
                       if (!frame) return;
+                      setFrameLoads((n) => n + 1);
                       try {
                         const win = frame.contentWindow;
                         const doc = frame.contentDocument;
@@ -844,6 +852,11 @@ export function WebStudio({
                 </div>
               )}
             </div>
+            {active?.kind === "design" && viewport !== "desktop" && (
+              <div className={viewport === "mobile" ? "page-map-slot phone" : "page-map-slot tablet"}>
+                <PageMap frame={iframeRef.current} loaded={frameLoads} thumb={thumbs[active.key]} stage={stageEl} />
+              </div>
+            )}
           </div>
         ) : (
           <div className="ws-fullpage">
