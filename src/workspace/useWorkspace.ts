@@ -489,7 +489,7 @@ export function useWorkspace() {
     (itemId: string) => {
       chatActive({ type: "resolve", itemId, status: "skipped" });
       void send(
-        "Lewati pertanyaan. Lanjutkan dengan asumsi yang wajar dan tulis berkas HTML dengan nama file rekomendasi yang sesuai.",
+        "Skip the questions. Go ahead with your own recommendations (the page count, the pages and the style you suggested), say the plan in a line or two, and build the design.",
       );
     },
     [chatActive, send],

@@ -27,6 +27,7 @@ import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
 import { buildEdges, checkFlow, describeProject, spotResolver } from "./flow/graph";
+import { BRIEFING_RULES } from "./flow/briefing";
 import { DESIGN_RULES, QUICK_ACTIONS, rebuildPrompt } from "./flow/instructions";
 import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
@@ -1178,6 +1179,7 @@ export default function App() {
         ? "Active canvas mode: Design (the project's HTML pages, grouped into sections, shown as pictures)."
         : "Active canvas mode: Live Web (the user is on the Live Web tab, previewing HTML pages and live URLs).",
       DESIGN_RULES,
+      BRIEFING_RULES,
       projectMap,
       canvasMode === "frame" ? "Vector Design Frames (MCP tools mcp__kanvas__*) are only for editing a vector frame that already exists, when the user asks. Do not read or write kanvas.design.json." : "",
       canvasMode === "frame" ? frameSummary : "",
