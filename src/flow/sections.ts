@@ -6,7 +6,7 @@
  */
 
 import { FRAME_BAR, FRAME_PAD, GAP } from "../preview/frames";
-import { fixedSizeOf, inferKind, parsePageMeta, type PageMeta, type SectionKind } from "./meta";
+import { FIXED_KINDS, fixedSizeOf, inferKind, parsePageMeta, type PageMeta, type SectionKind } from "./meta";
 
 export interface SectionPage {
   key: string;
@@ -107,14 +107,14 @@ export function exactSizes(pages: { key: string; file: string; html: string | un
   for (const page of pages) {
     const meta = parsePageMeta(page.html);
     const kind = meta.kind;
-    const size = meta.size ?? (kind === "slides" || kind === "banner" ? fixedSizeOf(meta, kind) : undefined);
+    const size = meta.size ?? (kind && FIXED_KINDS.includes(kind) ? fixedSizeOf(meta, kind) : undefined);
     if (size) sizes[page.key] = size;
   }
   return sizes;
 }
 
 /** How many pages a row holds before it wraps. */
-export const ROW_LENGTH: Record<SectionKind, number> = { app: 6, web: 3, slides: 4, banner: 4 };
+export const ROW_LENGTH: Record<SectionKind, number> = { app: 6, web: 3, slides: 4, document: 4, social: 5, banner: 4 };
 
 /** Space around a section's pages, with room above for its label, and the space between sections and between its rows. */
 export const SECTION_PAD = 56;

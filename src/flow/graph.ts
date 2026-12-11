@@ -5,6 +5,7 @@
  */
 
 import type { Hotspot } from "../preview/pageHeights";
+import { FIXED_KINDS } from "./meta";
 import type { Section } from "./sections";
 
 export interface FlowPage {
@@ -92,8 +93,8 @@ export function checkFlow(pages: FlowPage[], sections: Section[]): FlowIssue[] {
     }
   }
   for (const section of sections) {
-    // Slides and banners are not walked by links: their order is the flow.
-    if (section.kind === "slides" || section.kind === "banner" || section.pages.length < 2) continue;
+    // Slides, documents, posts and banners are not walked by links: their order is the flow.
+    if (FIXED_KINDS.includes(section.kind) || section.pages.length < 2) continue;
     section.pages.forEach((key, index) => {
       const page = byKey.get(key);
       if (!page) return;

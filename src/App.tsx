@@ -31,6 +31,7 @@ import { DESIGN_RULES } from "./flow/instructions";
 import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
+import { PRESENTABLE } from "./flow/meta";
 import { buildSections, exactSizes, layoutSections } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
@@ -517,7 +518,15 @@ export default function App() {
   );
   /** The designs in this project: pages grouped by what they say about themselves (kanvas:section, kind, order). */
   const sections = useMemo(() => buildSections(pageFiles), [pageFiles]);
-  const exact = useMemo(() => exactSizes(pageFiles), [pageFiles]);
+  const exact = useMemo(() => {
+    const sizes = exactSizes(pageFiles);
+    // A size the user picked in the frame's menu wins over the one the page says.
+    for (const key of Object.keys(sizes)) {
+      const picked = frames.store.design?.[key]?.size;
+      if (picked) sizes[key] = picked;
+    }
+    return sizes;
+  }, [pageFiles, frames.store.design]);
   /** Pages with their size: a device width (the one they ask for, or the one the user picked), or the exact size of a slide or an ad. */
   const designWidths = useMemo(() => {
     const kindOf = new Map<string, string>();
@@ -801,7 +810,7 @@ export default function App() {
     onPlay: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);
       if (!item) return;
-      if (item.section.kind === "slides") {
+      if (PRESENTABLE.includes(item.section.kind)) {
         setPresenting(id);
         return;
       }
@@ -1169,6 +1178,7 @@ export default function App() {
                       selectedKey={designPageKey}
                       camera={camera}
                       onWidth={(key, width) => frames.setDesignBox(key, { width })}
+                      onSize={(key, size) => frames.setDesignBox(key, { size })}
                       hoverKey={designHoverKey}
                       onHover={hoverDesignPage}
                       onMove={(key, position) => frames.setDesignBox(key, position)}

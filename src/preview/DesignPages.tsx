@@ -4,6 +4,7 @@ import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
 import { PageStage } from "./pageStage";
 import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
 import { DESIGN_DEVICES, deviceOfWidth, FRAME_BAR, FRAME_PAD } from "./frames";
+import { presetOfSize, SIZE_GROUPS, SIZE_PRESETS } from "../flow/presets";
 import { SceneEngine, pageSignature } from "../scene/sceneEngine";
 import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
 import type { PlacedFrame } from "./frames";
@@ -140,6 +141,8 @@ interface DesignPageChromeProps {
   camera: PageCamera;
   /** Picks the device (its width) of a page. */
   onWidth: (key: string, width: number) => void;
+  /** Picks the exact size of a slide, a page, a post or an ad. */
+  onSize: (key: string, size: { width: number; height: number }) => void;
   /** The page's new position, once a move ends. */
   onMove: (key: string, position: { x: number; y: number }) => void;
   onSelect: (key: string) => void;
@@ -152,7 +155,7 @@ interface DesignPageChromeProps {
  * Labels and the selection ring of the pages. They live above the canvas, in screen pixels, instead of inside the scaled
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
-export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, onSelect, hoverKey, onHover }: DesignPageChromeProps) {
+export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, onMove, onSelect, hoverKey, onHover }: DesignPageChromeProps) {
   const [menuKey, setMenuKey] = useState<string | null>(null);
   /** The page being moved by its handle: its outline and handle stay while the pointer leaves it. */
   const [movingKey, setMovingKey] = useState<string | null>(null);
@@ -317,14 +320,55 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
   /** The device button and its menu: it lives in the frame's bar and nowhere else. */
   const deviceChip = (item: PlacedFrame) =>
     item.fixed ? (
-      // A slide or an ad has the size it says: nothing to pick.
-      <span className="dp-device dp-device-static" title="Exact size, set by the page (kanvas:size)">
-        <span className="dp-device-px">
-          {Math.round(item.width)}×{Math.round(item.height)}
-        </span>
-      </span>
+      // A slide, a page, a post or an ad has an exact size: the menu lists the named ones, grouped, each with its size.
+      <>
+        <button
+          type="button"
+          className="dp-device"
+          aria-haspopup="menu"
+          aria-expanded={menuKey === item.key}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
+          title="Choose the size. It is also set by the page itself (kanvas:size)."
+        >
+          <span>{presetOfSize(item.width, item.height)?.label ?? "Custom"}</span>
+          <span className="dp-device-px">
+            {Math.round(item.width)}×{Math.round(item.height)}
+          </span>
+          <Icon name="chevronDown" size={16} />
+        </button>
+        {menuKey === item.key && (
+          <div className="dp-device-menu dp-size-menu" role="menu" onPointerDown={(event) => event.stopPropagation()}>
+            {SIZE_GROUPS.map((group) => (
+              <div key={group.id} className="dp-size-group">
+                <span className="dp-size-head">{group.label}</span>
+                {SIZE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => {
+                  const on = preset.width === item.width && preset.height === item.height;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={on}
+                      className={on ? "on" : undefined}
+                      onClick={() => {
+                        setMenuKey(null);
+                        onSize(item.key, { width: preset.width, height: preset.height });
+                      }}
+                    >
+                      <span>{preset.label}</span>
+                      <span className="dp-device-px">
+                        {preset.width}×{preset.height}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+      </>
     ) : (
-
     <>
       <button
         type="button"

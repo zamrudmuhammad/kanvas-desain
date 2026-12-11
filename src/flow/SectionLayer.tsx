@@ -2,11 +2,11 @@ import { useRef } from "react";
 import { Icon, type IconName } from "../icons";
 import type { PageCamera } from "../preview/pageEngine";
 import type { LaidSection } from "./sections";
-import type { SectionKind } from "./meta";
+import { PRESENTABLE, type SectionKind } from "./meta";
 import { useCameraLayer, type View } from "./useCameraLayer";
 
-const KIND_ICON: Record<SectionKind, IconName> = { app: "smartphone", web: "globe", slides: "slides", banner: "image" };
-const KIND_LABEL: Record<SectionKind, string> = { app: "App", web: "Web", slides: "Slides", banner: "Banners" };
+const KIND_ICON: Record<SectionKind, IconName> = { app: "smartphone", web: "globe", slides: "slides", document: "file", social: "post", banner: "image" };
+const KIND_LABEL: Record<SectionKind, string> = { app: "App", web: "Web", slides: "Slides", document: "Document", social: "Social", banner: "Banners" };
 
 interface SectionLayerProps {
   /** `back` is the soft area behind the pages; `front` is the label with its buttons, above them. */
@@ -99,7 +99,7 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
                   </button>
                 )}
                 {section.kind !== "banner" && (
-                  <button type="button" className="sec-btn" data-tooltip={section.kind === "slides" ? "Present" : "Play prototype"} aria-label="Play" onClick={() => onPlay(section.id)}>
+                  <button type="button" className="sec-btn" data-tooltip={PRESENTABLE.includes(section.kind) ? "Present" : "Play prototype"} aria-label="Play" onClick={() => onPlay(section.id)}>
                     <Icon name="play" size={13} />
                   </button>
                 )}

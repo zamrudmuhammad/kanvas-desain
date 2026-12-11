@@ -6862,3 +6862,29 @@ body:has(.canvas.moving) .design-composer-tray {
     0 0 0 1px rgba(0, 0, 0, 0.08),
     0 4px 16px rgba(0, 0, 0, 0.08);
 }
+
+/* The size menu of a slide, a page, a post or an ad: groups with a small heading, each size with its numbers. */
+.dp-size-menu {
+  min-width: 250px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.dp-size-group + .dp-size-group {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.dp-size-group {
+  display: grid;
+}
+
+.dp-size-head {
+  padding: 6px 9px 3px;
+  color: #8a8a93;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

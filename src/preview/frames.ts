@@ -64,6 +64,8 @@ export interface FrameStore {
 }
 
 export interface DesignBox {
+  /** The exact size the user picked for a slide, a page, a post or an ad: it wins over the one the page says. */
+  size?: { width: number; height: number };
   x?: number;
   y?: number;
   width?: number;
