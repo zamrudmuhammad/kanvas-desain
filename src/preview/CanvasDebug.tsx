@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { paintTiming } from "./paintTiming";
+import { paintTiming, pageStats } from "./paintTiming";
 
 interface View {
   x: number;
@@ -33,15 +33,8 @@ const stamp = () => {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}.${pad(now.getMilliseconds(), 3)}`;
 };
 
-/** Total pixels the page iframes are drawn with: a rough measure of the GPU layers a pan has to move. */
-function iframePixels(): number {
-  const ratio = window.devicePixelRatio || 1;
-  let total = 0;
-  document.querySelectorAll<HTMLIFrameElement>(".canvas-world iframe").forEach((frame) => {
-    total += frame.offsetWidth * frame.offsetHeight * ratio * ratio;
-  });
-  return total;
-}
+/** What the page layer holds as textures, for the log. */
+const textures = () => `tex=${(pageStats.bytes / 1048576).toFixed(0)}MB(${pageStats.pictures}p+${pageStats.tiles}t)`;
 
 interface Burst {
   kind: "pan" | "zoom";
@@ -134,9 +127,8 @@ export function CanvasDebug({ latest }: CanvasDebugProps) {
       const frames = stats(b.frames);
       const view = latest.current;
       const gap = b.gaps.length ? Math.round(Math.max(...b.gaps)) : 0;
-      const mpx = (iframePixels() / 1_000_000).toFixed(0);
       push(
-        `END  ${b.kind} ${((now - b.start) / 1000).toFixed(2)}s frames=${b.frames.length} fps=${frames.fps} worst=${frames.worst}ms slow>16=${frames.slow} slow>33=${frames.slower} inputs=${b.inputs} maxgap=${gap}ms ${takePaintTiming()} scale ${b.scaleFrom.toFixed(3)}→${view.scale.toFixed(3)} d=(${Math.round(view.x - b.xyFrom[0])},${Math.round(view.y - b.xyFrom[1])}) iframes=${mpx}Mpx ${mode3d()}`,
+        `END  ${b.kind} ${((now - b.start) / 1000).toFixed(2)}s frames=${b.frames.length} fps=${frames.fps} worst=${frames.worst}ms slow>16=${frames.slow} slow>33=${frames.slower} inputs=${b.inputs} maxgap=${gap}ms ${takePaintTiming()} scale ${b.scaleFrom.toFixed(3)}→${view.scale.toFixed(3)} d=(${Math.round(view.x - b.xyFrom[0])},${Math.round(view.y - b.xyFrom[1])}) ${textures()} ${mode3d()}`,
       );
       if (b.kind === "zoom") settledScale = view.scale;
     };
@@ -214,7 +206,7 @@ export function CanvasDebug({ latest }: CanvasDebugProps) {
 
   const copy = () => {
     const pages = document.querySelectorAll(".canvas-world .design-page").length;
-    const header = `Kanvas debug log · pages=${pages} · iframes=${(iframePixels() / 1_000_000).toFixed(0)}Mpx`;
+    const header = `Kanvas debug log · pages=${pages} · ${textures()}`;
     void navigator.clipboard?.writeText([header, ...log.current].join("\n")).then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1200);

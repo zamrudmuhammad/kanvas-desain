@@ -1,3 +1,4 @@
+mod capture;
 mod claude;
 mod mcp;
 mod proxy;
@@ -78,6 +79,7 @@ pub fn run() {
             workspace::project_reveal,
             workspace::project_page_create,
             proxy::proxy_url,
+            capture::page_capture,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|error| {

@@ -13,8 +13,6 @@
  * the same pause handler) can be reached. Frames on the Design canvas are always paused.
  */
 
-import densityShim from "./densityShim.js?raw";
-
 const MESSAGE_KEY = "__agenera_motion";
 
 /** Frames marked with this attribute stay paused whatever the window focus does (Design canvas). */
@@ -141,23 +139,16 @@ function relaxMediaQueries(html: string): string {
 const cache = new Map<string, string>();
 
 /**
- * Returns the html to hand to a preview iframe's `srcDoc`. With `density` above 1 the page zooms its own root, so a frame
- * that is `density` times larger in pixels draws the same layout at that many times the resolution.
+ * Returns the html to hand to a preview iframe's `srcDoc`, or to the page snapshots of the Design canvas.
  */
-export function prepareFrameHtml(html: string, density = 1): string {
-  const key = `${density}:${html}`;
-  const hit = cache.get(key);
+export function prepareFrameHtml(html: string): string {
+  const hit = cache.get(html);
   if (hit !== undefined) return hit;
   const relaxed = relaxMediaQueries(html);
-  const tag =
-    density > 1
-      ? `<style>html{zoom:${density}}</style>${FRAME_TAG}<script>${densityShim}</script>`
-      : FRAME_TAG;
   const head = relaxed.match(/<head[^>]*>/i);
-  const start = density > 1 ? `<script>document.addEventListener("DOMContentLoaded",function(){window.__kanvasDensity(${density})})</script>` : "";
-  const out = head ? relaxed.replace(head[0], head[0] + tag + start) : tag + start + relaxed;
+  const out = head ? relaxed.replace(head[0], head[0] + FRAME_TAG) : FRAME_TAG + relaxed;
   if (cache.size >= 20) cache.delete(cache.keys().next().value as string);
-  cache.set(key, out);
+  cache.set(html, out);
   return out;
 }
 

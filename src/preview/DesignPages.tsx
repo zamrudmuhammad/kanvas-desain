@@ -1,38 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
 import { Icon } from "../icons";
-import { MOTION_ATTR, prepareFrameHtml, setFrameMotionPaused } from "./motion";
+import { PageEngine, type PageCamera } from "./pageEngine";
 import type { DesignBox, PlacedFrame } from "./frames";
 
 const MIN_SIZE = 160;
 
-/**
- * WebKit paints an iframe once at screen resolution and the canvas stretches that bitmap, so pages go soft when zoomed in.
- * The usual fix is to draw bigger and scale down: the iframe is `density` times larger, the page zooms its root by the same
- * factor so its layout does not change, and a counter-scale brings it back to the frame size. It is always on: the canvas
- * measured the same smoothness at 1x and 2x, and switching between them reloaded every page.
- */
-const DENSITY = 2;
-const densityStyle = (): CSSProperties => ({
-  flex: "none",
-  width: `calc(var(--fw) * ${DENSITY})`,
-  height: `calc(var(--fh) * ${DENSITY})`,
-  transform: `scale(${1 / DENSITY})`,
-  transformOrigin: "0 0",
-  pointerEvents: "none",
-});
-
 /** Fired while a frame is dragged or resized, so the screen-space labels follow it. */
 const MOVE_EVENT = "design-page-move";
 
-interface Camera {
-  latest: { current: { x: number; y: number; scale: number } };
-  subscribe: (listener: (view: { x: number; y: number; scale: number }) => void) => () => void;
-}
 
 interface DesignPageChromeProps {
   items: PlacedFrame[];
   selectedKey: string | null;
-  camera: Camera;
+  camera: PageCamera;
 }
 
 /**
@@ -241,9 +221,6 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
     "--fh": `${item.height}px`,
   } as CSSProperties;
 
-  const label = item.page ?? "";
-  const pause = (event: { currentTarget: HTMLIFrameElement }) => setFrameMotionPaused(event.currentTarget, true);
-
   return (
     <div
       ref={root}
@@ -253,22 +230,10 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       onPointerDown={(event) => begin(event, "move")}
     >
       <div className="artboard-frame frame-body">
-        {html === undefined ? (
+        {html === undefined && (
           <div className="empty">
             <h3>Halaman tidak bisa dibaca</h3>
           </div>
-        ) : (
-          <iframe
-            {...{ [MOTION_ATTR]: "paused" }}
-            title={`Pratinjau ${label}`}
-            srcDoc={prepareFrameHtml(html, DENSITY)}
-            sandbox="allow-scripts allow-same-origin"
-            className="artboard-iframe"
-            style={densityStyle()}
-            tabIndex={-1}
-            scrolling="no"
-            onLoad={pause}
-          />
         )}
       </div>
       {/* WebKit sends wheel events to an iframe even with pointer-events: none, so scrolling over a page would not pan the canvas. */}
@@ -277,4 +242,55 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       <div className="frame-resize corner" onPointerDown={(event) => begin(event, "corner")} />
     </div>
   );
+}
+
+interface PageLayerProps {
+  items: PlacedFrame[];
+  htmls: Record<string, string>;
+  camera: PageCamera;
+}
+
+/**
+ * Draws the pages. They are pictures (see pageEngine.ts), painted on one canvas in screen space under the labels, so a pan
+ * or zoom never has to move a live document.
+ */
+export function PageLayer({ items, htmls, camera }: PageLayerProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const engine = useRef<PageEngine | null>(null);
+  const latestCamera = useRef(camera);
+  latestCamera.current = camera;
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    // The canvas hands over a fresh camera object on every render; the engine reads whichever is current.
+    const live: PageCamera = {
+      latest: { get current() { return latestCamera.current.latest.current; } },
+      subscribe: (listener) => latestCamera.current.subscribe(listener),
+    };
+    try {
+      engine.current = new PageEngine(element, live);
+    } catch (error) {
+      console.warn("Page layer unavailable:", error);
+    }
+    return () => {
+      engine.current?.dispose();
+      engine.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    engine.current?.setPages(
+      items.map((item) => ({
+        key: item.key,
+        html: item.page === undefined ? undefined : htmls[item.page],
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+      })),
+    );
+  }, [items, htmls]);
+
+  return <canvas ref={canvas} className="page-layer" aria-hidden="true" />;
 }

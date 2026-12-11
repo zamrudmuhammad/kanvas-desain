@@ -13,7 +13,7 @@ import { ThinkingStrip } from "./chat/ThinkingStrip";
 import { useDismiss } from "./chat/useDismiss";
 import { Icon } from "./icons";
 import { Canvas, type CanvasHandle } from "./preview/Canvas";
-import { DesignPageChrome, DesignPages } from "./preview/DesignPages";
+import { DesignPageChrome, DesignPages, PageLayer } from "./preview/DesignPages";
 import { usePreview } from "./preview/usePreview";
 import { AddProjectDialog } from "./shell/AddProjectDialog";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
@@ -953,7 +953,10 @@ export default function App() {
                   setDesignSelection([]);
                 }}
                 renderOverlay={(camera) => (
-                  <DesignPageChrome items={designPlaced} selectedKey={designPageKey} camera={camera} />
+                  <>
+                    <PageLayer items={designPlaced} htmls={preview.htmls} camera={camera} />
+                    <DesignPageChrome items={designPlaced} selectedKey={designPageKey} camera={camera} />
+                  </>
                 )}
                 renderBackdrop={(camera) => (
                   <DesignCanvasLayer

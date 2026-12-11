@@ -16,4 +16,12 @@ tauri-plugin-dialog = "2"
 tauri-plugin-macos-fps = "0.1"
 notify = "6"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "gzip", "brotli", "deflate"] }
-tokio = { version = "1", features = ["net", "io-util", "rt"] }
+tokio = { version = "1", features = ["net", "io-util", "rt", "sync", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSData", "NSError", "NSGeometry", "NSDictionary", "NSValue", "NSURL", "NSObject"] }
+objc2-core-foundation = "0.3"
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSScreen", "NSGraphics", "NSColor"] }
+objc2-web-kit = { version = "0.3", features = ["WKWebView", "WKWebViewConfiguration", "WKSnapshotConfiguration", "block2", "objc2-app-kit", "objc2-core-foundation"] }
