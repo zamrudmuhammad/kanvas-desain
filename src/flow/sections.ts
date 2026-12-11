@@ -164,6 +164,97 @@ function union(rects: Rect[]): Rect {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** Where a page leads, for laying out a flow as a tree: the pages its links open, links of the page itself before its navigation bar's. */
+export type Links = Map<string, { to: string; nav: boolean }[]>;
+
+/** Space between the columns of a flow (room for the arrows) and between the pages in a column. */
+export const TREE_COLUMN_GAP = 220;
+export const TREE_ROW_GAP = 110;
+
+/**
+ * An app or a site as a tree that runs to the right: the page that opens the flow at the left, the pages it opens in the next
+ * column, theirs in the next, siblings one under another with their parent in the middle of them. A page reached in several
+ * ways sits where it is first reached; a page nothing leads to starts a tree of its own, below. It follows the pages' links, so
+ * the arrows between them run forward.
+ */
+function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x: number; y: number }, links: Links) {
+  const frameH = (key: string) => (boxes.get(key)?.height ?? 0) + FRAME_BAR + FRAME_PAD * 2;
+  const frameW = (key: string) => (boxes.get(key)?.width ?? 0) + FRAME_PAD * 2;
+  const members = new Set(section.pages.filter((key) => boxes.has(key)));
+  const depth = new Map<string, number>();
+  const children = new Map<string, string[]>();
+  const roots: string[] = [];
+
+  // Breadth first from each page that nothing before it reached, in flow order.
+  for (const start of section.pages) {
+    if (!members.has(start) || depth.has(start)) continue;
+    roots.push(start);
+    depth.set(start, 0);
+    const queue = [start];
+    for (let head = 0; head < queue.length; head++) {
+      const key = queue[head];
+      const out = links.get(key) ?? [];
+      // Its own links first, then its navigation bar's: the buttons say more about the flow than a tab bar every page repeats.
+      const ordered = [...out.filter((link) => !link.nav), ...out.filter((link) => link.nav)];
+      for (const link of ordered) {
+        if (!members.has(link.to) || depth.has(link.to)) continue;
+        depth.set(link.to, (depth.get(key) ?? 0) + 1);
+        children.set(key, [...(children.get(key) ?? []), link.to]);
+        queue.push(link.to);
+      }
+    }
+  }
+
+  // Each column is as wide as its widest page.
+  const columnWidth: number[] = [];
+  for (const [key, d] of depth) columnWidth[d] = Math.max(columnWidth[d] ?? 0, frameW(key));
+  const columnX: number[] = [];
+  let x = origin.x;
+  for (let d = 0; d < columnWidth.length; d++) {
+    columnX[d] = x;
+    x += (columnWidth[d] ?? 0) + TREE_COLUMN_GAP;
+  }
+
+  // A subtree is as tall as its children stacked, or as its own page if that is taller.
+  const span = new Map<string, number>();
+  const measure = (key: string): number => {
+    const kids = children.get(key) ?? [];
+    const stacked = kids.reduce((sum, kid, i) => sum + measure(kid) + (i ? TREE_ROW_GAP : 0), 0);
+    const height = Math.max(frameH(key), stacked);
+    span.set(key, height);
+    return height;
+  };
+
+  const positions: Record<string, { x: number; y: number }> = {};
+  const frames: Rect[] = [];
+  const place = (key: string, top: number) => {
+    const box = boxes.get(key) as LaidOutPage;
+    const own = frameH(key);
+    const height = span.get(key) ?? own;
+    const frameTop = top + (height - own) / 2;
+    const slotted = { x: columnX[depth.get(key) ?? 0] + FRAME_PAD, y: frameTop + FRAME_BAR + FRAME_PAD };
+    const at = box.pinned ?? slotted;
+    positions[key] = at;
+    frames.push(frameRect(at.x, at.y, box.width, box.height));
+    let childTop = top;
+    const kids = children.get(key) ?? [];
+    const stacked = kids.reduce((sum, kid, i) => sum + (span.get(kid) ?? 0) + (i ? TREE_ROW_GAP : 0), 0);
+    childTop = top + (height - stacked) / 2;
+    for (const kid of kids) {
+      place(kid, childTop);
+      childTop += (span.get(kid) ?? 0) + TREE_ROW_GAP;
+    }
+  };
+
+  let top = origin.y;
+  for (const root of roots) {
+    measure(root);
+    place(root, top);
+    top += (span.get(root) ?? 0) + ROW_GAP;
+  }
+  return { positions, frames };
+}
+
 /** The section's pages laid out along wrapping rows from `origin`; a pinned page keeps its own place. */
 function slot(section: Section, boxes: Map<string, LaidOutPage>, origin: { x: number; y: number }) {
   const positions: Record<string, { x: number; y: number }> = {};
@@ -208,6 +299,8 @@ export function layoutSections(
   boxes: LaidOutPage[],
   saved: Record<string, { x: number; y: number }> | undefined,
   others: Rect[],
+  /** Where each page leads: apps and sites are laid out as a tree along these, once any are known. */
+  links?: Links,
 ): { laid: LaidSection[]; origins: Record<string, { x: number; y: number }> } {
   const byKey = new Map(boxes.map((box) => [box.key, box]));
   const placed: Rect[] = [...others];
@@ -230,14 +323,18 @@ export function layoutSections(
         ? { x: Math.min(...all.map((r) => r.x)) + SECTION_PAD, y: Math.max(...all.map((r) => r.y + r.height)) + SECTION_GAP + SECTION_HEAD }
         : { x: FRAME_PAD, y: FRAME_BAR + FRAME_PAD };
     }
-    let result = slot({ ...section, pages: members }, byKey, origin);
+    // An app or a site is a tree along its links, once its pages have any; everything else is a row that wraps.
+    const treed = (section.kind === "app" || section.kind === "web") && !!links && members.some((key) => (links.get(key) ?? []).length > 0);
+    const arrange = (at: { x: number; y: number }) =>
+      treed ? slotTree({ ...section, pages: members }, byKey, at, links as Links) : slot({ ...section, pages: members }, byKey, at);
+    let result = arrange(origin);
     let area = areaOf(result.frames);
     // On top of another section: down past it (a section that was never moved by the user only).
     for (let guard = 0; guard < 40; guard++) {
       const hit = placed.find((rect) => overlaps(area, rect));
       if (!hit || pinnedFrames.length === members.length) break;
       origin = { x: origin.x, y: origin.y + (hit.y + hit.height - area.y) + SECTION_GAP / 2 };
-      result = slot({ ...section, pages: members }, byKey, origin);
+      result = arrange(origin);
       area = areaOf(result.frames);
     }
     placed.push(area);

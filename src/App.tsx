@@ -32,7 +32,7 @@ import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
 import { PRESENTABLE } from "./flow/meta";
-import { buildSections, exactSizes, layoutSections } from "./flow/sections";
+import { buildSections, exactSizes, layoutSections, type Links } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
 import { knownMeasure, usePageHeights } from "./preview/pageHeights";
@@ -548,6 +548,35 @@ export default function App() {
     designWidths.map((item) => ({ ...item, fixedHeight: exact[item.key]?.height })),
     preview.htmls,
   );
+  /** Where each page leads (what its links open), read from the pages: the flow of an app or a site is laid out along it. */
+  const pageLinks = useMemo(() => {
+    const byFile = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const item of designItems) {
+      byFile.set(item.page as string, item.key);
+      const name = (item.page as string).split("/").pop() as string;
+      if (!byName.has(name)) byName.set(name, item.key);
+    }
+    const links: Links = new Map();
+    for (const item of designWidths) {
+      const html = item.page ? preview.htmls[item.page] : undefined;
+      const spots = html === undefined ? undefined : knownMeasure(html, item.width, exact[item.key]?.height)?.spots;
+      if (!spots) continue;
+      const seen = new Set<string>();
+      const out: { to: string; nav: boolean }[] = [];
+      // In reading order: top to bottom, then left to right.
+      for (const spot of [...spots].sort((a, b) => a.y - b.y || a.x - b.x)) {
+        const to = byFile.get(spot.file) ?? byName.get(spot.file.split("/").pop() as string);
+        if (!to || to === item.key || seen.has(`${to}|${spot.nav}`)) continue;
+        seen.add(`${to}|${spot.nav}`);
+        out.push({ to, nav: spot.nav });
+      }
+      links.set(item.key, out);
+    }
+    return links;
+    // The measurements arrive with `pageHeights`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designItems, designWidths, pageHeights, preview.htmls, exact]);
   /** Where everything goes: each section from its own start, its pages in order along rows that wrap, never on top of another. */
   const sectionLayout = useMemo(
     () =>
@@ -564,8 +593,9 @@ export default function App() {
         }),
         frames.store.sections,
         designScene.frames,
+        pageLinks,
       ),
-    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, designScene.frames],
+    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, designScene.frames, pageLinks],
   );
   const designPlaced = useMemo(() => {
     const at = new Map<string, { x: number; y: number }>();
