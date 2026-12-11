@@ -134,7 +134,10 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     frame.current = null;
     const view = latest.current;
     const element = world.current;
-    if (element) {
+    // The world only holds the pages' transparent hit boxes, and while the camera pans or zooms nothing can hit them
+    // (pointer events are off), so its transform is written once the camera is still: one style write less per frame, and no
+    // layer for the compositor to move.
+    if (element && !root.current?.classList.contains("moving")) {
       // Only a zoom needs the world on its own GPU layer. A pan keeps the plain 2D transform: switching to a GPU layer and
       // back makes WebKit rebuild every page layer, which is a visible hitch at the start and end of each pan.
       const zooming = lastVarScale.current !== null && view.scale !== lastVarScale.current;
