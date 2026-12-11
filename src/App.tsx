@@ -1018,6 +1018,20 @@ export default function App() {
     canvas.current?.focus({ x: first.x, y: 0, width: last.x + last.width - first.x, height });
   };
 
+  // The first time the Design canvas is shown for a project, and its pages have their sizes, it opens on the whole of them (not on the default view).
+  const fitAllRef = useRef(fitAll);
+  fitAllRef.current = fitAll;
+  const designOpened = useRef<string | null>(null);
+  useEffect(() => {
+    const dir = activeProject?.dir ?? null;
+    if (canvasMode !== "frame" || !everyPageMeasured || designPlaced.length === 0 || designOpened.current === dir) return;
+    designOpened.current = dir;
+    const timer = window.setTimeout(() => fitAllRef.current(), 150);
+    return () => window.clearTimeout(timer);
+    // `designOpened` makes it once per project.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canvasMode, everyPageMeasured, designPlaced.length, activeProject?.dir]);
+
   const addBlank = async () => {
     const dir = activeProject?.dir;
     if (!dir) return;
