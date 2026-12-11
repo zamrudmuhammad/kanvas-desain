@@ -850,7 +850,7 @@ export function WebStudio({
             </div>
             {active?.kind === "design" && viewport !== "desktop" && (
               <div className={viewport === "mobile" ? "page-map-slot phone" : "page-map-slot tablet"}>
-                <PageMap frame={iframeRef.current} loaded={frameLoads} html={activeHtml} pageKey={active.key} stage={stageEl} />
+                <PageMap frame={iframeRef.current} loaded={frameLoads} html={activeHtml} pageKey={active.key} stage={stageEl} deviceHeight={viewport === "mobile" ? 980 : 1226} />
               </div>
             )}
           </div>

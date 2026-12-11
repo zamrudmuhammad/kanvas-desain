@@ -11,6 +11,8 @@ interface PageMapProps {
   pageKey: string;
   /** The element the map may use the height of. */
   stage: HTMLElement | null;
+  /** The device's own height: the map is never taller than it. */
+  deviceHeight: number;
 }
 
 const MAP_WIDTH = 104;
@@ -33,7 +35,7 @@ const read = (frame: HTMLIFrameElement | null): Metrics | null => {
  * A picture of the whole page beside the device, with a window on the part the screen shows now. Pressing or dragging on it
  * scrolls the page there: a quick way to reach a section of a long page.
  */
-export function PageMap({ frame, loaded, html, pageKey, stage }: PageMapProps) {
+export function PageMap({ frame, loaded, html, pageKey, stage, deviceHeight }: PageMapProps) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [room, setRoom] = useState(0);
   const map = useRef<HTMLDivElement>(null);
@@ -94,7 +96,9 @@ export function PageMap({ frame, loaded, html, pageKey, stage }: PageMapProps) {
   if (!metrics || metrics.total <= metrics.shown + 4 || metrics.width === 0) return null;
 
   const ratio = metrics.total / metrics.width;
-  const height = Math.max(80, Math.min(room - 48, MAP_WIDTH * ratio));
+  // Never taller than the device (which itself gives way on a short window), and a little shorter so it sits well inside it.
+  const limit = Math.max(80, Math.min(room - 24, deviceHeight) - 80);
+  const height = Math.min(limit, MAP_WIDTH * ratio);
   const mapWidth = Math.max(28, Math.min(MAP_WIDTH, height / ratio));
   const windowTop = (metrics.top / metrics.total) * height;
   const windowHeight = Math.max(8, (metrics.shown / metrics.total) * height);
