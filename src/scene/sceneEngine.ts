@@ -23,10 +23,14 @@ interface Page {
   sigBuilt: string;
   failed: string | null;
   element: HTMLElement | null;
-  /** Scale the sharper text and pictures were last made for, to avoid doing it again. */
-  refinedFor: number;
+  /** When it was last on screen (ms), and whether it was given up for memory (built again once it is in view). */
+  seen: number;
+  evicted: boolean;
 }
 
+
+/** What all pages together may hold on the GPU; pages out of view are given up past it, longest unseen first. */
+const BUDGET = 560 * 1048576;
 
 const hash = (text: string) => {
   let h = 2166136261;
@@ -82,7 +86,7 @@ export class SceneEngine {
       keep.add(spec.key);
       let page = this.pages.get(spec.key);
       if (!page) {
-        page = { spec, sig: "", program: null, sigBuilt: "", failed: null, element: null, refinedFor: 0 };
+        page = { spec, sig: "", program: null, sigBuilt: "", failed: null, element: null, seen: 0, evicted: false };
         this.pages.set(spec.key, page);
       }
       page.spec = spec;
@@ -175,14 +179,39 @@ export class SceneEngine {
     const view = this.camera.latest.current;
     if (Math.min(2, window.devicePixelRatio || 1) !== this.density) this.measure();
     this.painter.begin();
+    const now = performance.now();
     for (const page of this.pages.values()) {
-      if (!page.program) continue;
+      if (!page.program) {
+        if (page.evicted && this.visible(this.place(page, view))) this.pump();
+        continue;
+      }
       const box = this.place(page, view);
       if (!this.visible(box)) {
         this.painter.dropCache(page.program);
         continue;
       }
+      page.seen = now;
       this.painter.drawPage(page.program, box.x, box.y, box.w, box.h, view.scale, this.density, this.radius * view.scale, performance.now());
+    }
+  }
+
+  /** Past the budget, gives up pages out of view (longest unseen first); they are built again when they come back. */
+  private trim(keep: Page) {
+    let bytes = 0;
+    for (const page of this.pages.values()) bytes += page.program?.bytes ?? 0;
+    if (bytes <= BUDGET) return;
+    const view = this.camera.latest.current;
+    const out = [...this.pages.values()]
+      .filter((page) => page !== keep && page.program && !this.visible(this.place(page, view)))
+      .sort((a, b) => a.seen - b.seen);
+    for (const page of out) {
+      if (bytes <= BUDGET) break;
+      if (!page.program) continue;
+      bytes -= page.program.bytes;
+      this.painter.release(page.program);
+      page.program = null;
+      page.evicted = true;
+      page.sigBuilt = "";
     }
   }
 
@@ -200,7 +229,10 @@ export class SceneEngine {
 
   private pump() {
     if (this.busy || this.disposed) return;
-    const page = [...this.pages.values()].find((p) => p.sig !== "" && p.failed !== p.sig && p.sigBuilt !== p.sig);
+    const view = this.camera.latest.current;
+    const page = [...this.pages.values()].find(
+      (p) => p.sig !== "" && p.failed !== p.sig && p.sigBuilt !== p.sig && (!p.evicted || this.visible(this.place(p, view))),
+    );
     if (!page) return;
     this.busy = true;
     void this.build(page).finally(() => {
@@ -236,7 +268,10 @@ export class SceneEngine {
       const old = page.program;
       page.program = program;
       page.sigBuilt = sig;
+      page.evicted = false;
+      page.seen = performance.now();
       if (old) this.painter.release(old);
+      this.trim(page);
       this.publish();
       this.draw();
       setPageStatus(page.spec.key, "ready");

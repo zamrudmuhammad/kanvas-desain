@@ -94,6 +94,12 @@ float sdBox(vec2 q, vec2 b, vec4 r) {
   vec2 d = abs(q) - b + rad;
   return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - rad;
 }
+// Corners that are one ellipse: the box is squeezed so the corners are circles. The distance is kept near a real one.
+float sdBoxA(vec2 q, vec2 b, vec4 r, float asp) {
+  if (asp <= 0.0 || abs(asp - 1.0) < 0.002) return sdBox(q, b, r);
+  q.y /= asp; b.y /= asp;
+  return sdBox(q, b, r) * min(1.0, asp);
+}
 float cover(float d) { return clamp(0.5 - d * uScale, 0.0, 1.0); }
 
 void main() {
@@ -108,7 +114,7 @@ void main() {
   vec2 half_ = fShape.zw * 0.5;
   vec2 q = p - (fShape.xy + half_);
   if (kind < 0.5) {
-    float outer = cover(sdBox(q, half_, fRadii));
+    float outer = cover(sdBoxA(q, half_, fRadii, fM9.w));
     vec4 base = fFill;
     if (fM9.x > 0.5) {
       vec2 gp = p;
@@ -133,7 +139,7 @@ void main() {
       vec2 inner = vec2(fShape.z - fBw.w - fBw.y, fShape.w - fBw.x - fBw.z);
       vec2 center = vec2(fShape.x + fBw.w + inner.x * 0.5, fShape.y + fBw.x + inner.y * 0.5);
       float shrink = max(max(fBw.x, fBw.y), max(fBw.z, fBw.w));
-      float cin = cover(sdBox(p - center, max(inner * 0.5, vec2(0.0)), max(fRadii - shrink, 0.0)));
+      float cin = cover(sdBoxA(p - center, max(inner * 0.5, vec2(0.0)), max(fRadii - shrink, 0.0), fM9.w));
       color = (base * cin + fBc * (1.0 - cin)) * outer;
     } else {
       color = base * outer;
@@ -143,12 +149,19 @@ void main() {
     if (fM9.z > 0.5) a = texture(uSharp, vUv.zw).a; else a = texture(uAtlas, vUv.xy).a;
     color = fFill * a;
   } else if (kind < 2.5) {
-    float d = sdBox(q, half_, fRadii);
+    float d = sdBoxA(q, half_, fRadii, fM9.w);
     float sigma = max(fM9.y, 0.01);
     color = fFill / (1.0 + exp(d / (sigma * 0.6)));
-  } else {
-    float outer = cover(sdBox(q, half_, fRadii));
+  } else if (kind < 3.5) {
+    float outer = cover(sdBoxA(q, half_, fRadii, fM9.w));
     color = texture(uImage, vUv.xy) * outer;
+  } else {
+    // Inset shadow: the box shrunk by the spread and moved by the offset stays clear; the rest of the element is shadowed.
+    float sigma = max(fM9.y, 0.01);
+    float elem = cover(sdBoxA(q, half_, fRadii, fM9.w));
+    float d = sdBoxA(q - fBw.xy, max(half_ - fBw.z, vec2(0.0)), max(fRadii - fBw.z, vec4(0.0)), fM9.w);
+    float clear = 1.0 / (1.0 + exp(d / (sigma * 0.6)));
+    color = fFill * (1.0 - clear) * elem;
   }
   outColor = color * (keep * fM7.y);
 }`;
@@ -444,6 +457,7 @@ export class ScenePainter {
         put(4, [op.x, op.y, op.w, op.h]);
         put(8, op.radii);
         data[o + 30] = 0;
+        data[o + 39] = op.aspect ?? 0;
         if (op.fill) put(12, premult(op.fill));
         if (op.border) {
           put(16, op.border.widths);
@@ -460,13 +474,15 @@ export class ScenePainter {
           data[o + 31] = program.rows.get(op) ?? 0;
         }
       } else if (op.t === "shadow") {
-        const reach = op.sigma * 3;
+        const reach = op.inset ? 0 : op.sigma * 3;
         put(0, [op.x - reach, op.y - reach, op.w + reach * 2, op.h + reach * 2]);
         put(4, [op.x, op.y, op.w, op.h]);
         put(8, op.radii);
         put(12, premult(op.color));
-        data[o + 30] = 2;
+        data[o + 30] = op.inset ? 4 : 2;
         data[o + 37] = op.sigma;
+        data[o + 39] = op.aspect ?? 0;
+        if (op.inset) put(16, [op.inset.dx, op.inset.dy, op.inset.spread, 0]);
       } else if (op.t === "text") {
         const base = program.base?.uvs.get(index);
         const sharp = program.sharp?.uvs.get(index);

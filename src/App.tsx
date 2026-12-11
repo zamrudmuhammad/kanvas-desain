@@ -553,6 +553,10 @@ export default function App() {
     selectedItem ??
     (canvasMode === "live" && !contextDismissed && !selectedDesignFrame ? (placed[0] ?? null) : null);
 
+  // An HTML page picked on the Design canvas (not a drawn frame): it is the agent's context like a frame is.
+  const selectedDesignPage =
+    canvasMode === "frame" && designPageKey ? designPlaced.find((item) => item.key === designPageKey && item.page !== undefined) : undefined;
+
   const selectedFrame: SelectedFrameInfo | null = effectiveLiveItem
     ? effectiveLiveItem.kind === "design" && effectiveLiveItem.page !== undefined
       ? {
@@ -590,6 +594,14 @@ export default function App() {
                   ? `Design Frame · ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}`
                   : `${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}`,
               promptInfo: `Design Frame yang sedang ditunjuk user: "${selectedDesignFrame.name}" (id="${selectedDesignFrame.id}", ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}, fill ${selectedDesignFrame.fill}, ${selectedDesignFrame.children.length} elemen di dalamnya)`,
+            }
+        : selectedDesignPage
+          ? {
+              key: `design-page:${selectedDesignPage.key}`,
+              kind: "design",
+              label: selectedDesignPage.page ?? "",
+              meta: `${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}`,
+              promptInfo: `Halaman HTML di kanvas Design yang sedang dipilih user: ${selectedDesignPage.page} (${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}). File itu ada di folder proyek.`,
             }
         : canvasMode === "frame"
           ? {
@@ -1094,6 +1106,7 @@ export default function App() {
                           selectedFrames={selectedFrames}
                           onClearSelectedFrame={() => {
                             setActiveKey(null);
+                            setDesignPageKey(null);
                             setDesignSelection([]);
                             setContextDismissed(true);
                           }}
@@ -1278,6 +1291,7 @@ export default function App() {
                   selectedFrames={selectedFrames}
                   onClearSelectedFrame={() => {
                     setActiveKey(null);
+                    setDesignPageKey(null);
                     setDesignSelection([]);
                     setContextDismissed(true);
                   }}

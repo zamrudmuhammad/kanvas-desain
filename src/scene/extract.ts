@@ -56,6 +56,8 @@ export interface Tile {
 
 export interface BoxOp extends Common {
   t: "box";
+  /** Corner height over corner width when the corners are the same ellipse (border-radius: 50% on a box that is not square). */
+  aspect?: number;
   tile?: Tile;
   radii: Radii;
   fill: Rgba | null;
@@ -65,6 +67,9 @@ export interface BoxOp extends Common {
 
 export interface ShadowOp extends Common {
   t: "shadow";
+  aspect?: number;
+  /** An inset shadow: drawn inside the box, from its edges. `x`,`y`,`w`,`h` are then the box itself. */
+  inset?: { dx: number; dy: number; spread: number };
   radii: Radii;
   color: Rgba;
   /** Gaussian sigma in pixels. */
@@ -394,24 +399,43 @@ async function rasterOfSvg(svg: SVGSVGElement, width: number, height: number): P
 
 const px = (value: string) => parseFloat(value) || 0;
 
-function radiiOf(style: CSSStyleDeclaration, w: number, h: number): Radii {
-  const read = (name: string) => {
+/** The four corners as (horizontal, vertical) radii in pixels. */
+function cornerPairs(style: CSSStyleDeclaration, w: number, h: number): [number, number][] {
+  const across = (value: string, extent: number) => (value.endsWith("%") ? (parseFloat(value) / 100) * extent : px(value));
+  return ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"].map((name) => {
     const parts = style.getPropertyValue(name).trim().split(/\s+/);
     const horizontal = parts[0] ?? "0";
-    const vertical = parts[1] ?? horizontal;
-    const across = (value: string, extent: number) => (value.endsWith("%") ? (parseFloat(value) / 100) * extent : px(value));
-    // A circular corner: the smaller of the two radii an ellipse would have.
-    return Math.min(across(horizontal, w), across(vertical, h));
-  };
-  let r: Radii = [
-    read("border-top-left-radius"),
-    read("border-top-right-radius"),
-    read("border-bottom-right-radius"),
-    read("border-bottom-left-radius"),
-  ];
+    return [across(horizontal, w), across(parts[1] ?? horizontal, h)] as [number, number];
+  });
+}
+
+/** The corners are one ellipse that is not a circle (border-radius: 50% on a box that is not square): its width and height. */
+function uniformEllipse(pairs: [number, number][]): [number, number] | null {
+  const [rx, ry] = pairs[0];
+  if (Math.abs(rx - ry) < 0.5) return null;
+  return pairs.every(([x, y]) => Math.abs(x - rx) < 0.5 && Math.abs(y - ry) < 0.5) ? [rx, ry] : null;
+}
+
+function radiiOf(style: CSSStyleDeclaration, w: number, h: number): Radii {
+  const pairs = cornerPairs(style, w, h);
+  const ellipse = uniformEllipse(pairs);
+  if (ellipse) {
+    // The corners keep their horizontal radius; the shader squeezes the other direction (see `aspectOf`).
+    const f = Math.min(1, w / (2 * ellipse[0] || Infinity), h / (2 * ellipse[1] || Infinity));
+    const r = ellipse[0] * f;
+    return [r, r, r, r];
+  }
+  // Mixed corners: a circular corner with the smaller of the two radii.
+  let r = pairs.map(([x, y]) => Math.min(x, y)) as Radii;
   const f = Math.min(1, w / (r[0] + r[1] || Infinity), w / (r[3] + r[2] || Infinity), h / (r[0] + r[3] || Infinity), h / (r[1] + r[2] || Infinity));
   if (f < 1) r = r.map((v) => v * f) as Radii;
   return r;
+}
+
+/** Height over width of the corners when they are one ellipse (1 for circular corners). */
+function aspectOf(style: CSSStyleDeclaration, w: number, h: number): number {
+  const ellipse = uniformEllipse(cornerPairs(style, w, h));
+  return ellipse ? ellipse[1] / ellipse[0] : 1;
 }
 
 const intersectClip = (clip: Clip | null, x: number, y: number, w: number, h: number, r: number): Clip => {
@@ -526,7 +550,6 @@ function inspect(el: Element, style: CSSStyleDeclaration, state: WalkState) {
       flag("transform");
     }
   }
-  if (style.boxShadow.includes("inset")) flag("inset shadow");
   if (!isNone(style.textShadow) && hasText) flag("text-shadow");
   if (style.outlineStyle !== "none" && px(style.outlineWidth) > 0) flag("outline");
   if (!isNone(style.borderImageSource)) flag("border-image");
@@ -538,19 +561,13 @@ function inspect(el: Element, style: CSSStyleDeclaration, state: WalkState) {
   ].filter(([kind, width]) => kind !== "none" && kind !== "hidden" && px(width) > 0);
   if (sides.some(([kind]) => kind !== "solid")) flag("border style");
   if (new Set(sides.map(([, , color]) => color)).size > 1) flag("border colours");
-  for (const corner of ["top-left", "top-right", "bottom-right", "bottom-left"]) {
-    const parts = style.getPropertyValue(`border-${corner}-radius`).trim().split(/\s+/);
-    if (parts.length === 2 && parts[0] !== parts[1] && px(parts[0]) !== px(parts[1])) {
-      flag("elliptical radius");
-      break;
-    }
-    if (parts.length === 1 && parts[0].endsWith("%")) {
-      const r = el.getBoundingClientRect();
-      if (Math.abs(r.width - r.height) > 1) {
-        flag("elliptical radius");
-        break;
-      }
-    }
+  {
+    // Corners that are not all the same circle or the same ellipse are drawn as circles: flag them.
+    const r = el.getBoundingClientRect();
+    const pairs = cornerPairs(style, r.width, r.height);
+    const same = pairs.every(([x, y]) => Math.abs(x - pairs[0][0]) < 0.5 && Math.abs(y - pairs[0][1]) < 0.5);
+    const circles = pairs.every(([x, y]) => Math.abs(x - y) < 0.5);
+    if (!same && !circles) flag("elliptical radius");
   }
   if (hasText) {
     if (style.textDecorationLine !== "none") flag("text-decoration");
@@ -568,6 +585,8 @@ function inspect(el: Element, style: CSSStyleDeclaration, state: WalkState) {
     const after = view.getComputedStyle(el, pseudo);
     const content = after.content;
     if (!content || content === "none" || content === "normal" || after.display === "none") continue;
+    // An absolutely positioned pseudo-element has been turned into a real element before the walk (see materialisePseudos).
+    if (after.position === "absolute" || after.position === "fixed") continue;
     const paints =
       parseColor(after.backgroundColor)[3] > 0 ||
       !isNone(after.backgroundImage) ||
@@ -597,10 +616,21 @@ function walk(el: Element, state: WalkState, clip: Clip | null, inherited: numbe
 
   if (!hidden && w > 0 && h > 0 && visibleIn(clip, x, y, w, h)) {
     // Outer box-shadows, last in the list at the bottom.
+    const aspect = aspectOf(style, w, h);
+    const insets: ShadowOp[] = [];
     if (style.boxShadow && style.boxShadow !== "none") {
       const shadows = splitTop(style.boxShadow).reverse();
       for (const shadow of shadows) {
-        if (/\binset\b/.test(shadow)) continue;
+        if (/\binset\b/.test(shadow)) {
+          const colorIn = shadow.match(/rgba?\([^)]*\)|#[0-9a-f]+|color\([^)]*\)/i);
+          const nums = shadow.replace(colorIn?.[0] ?? "", "").replace(/\binset\b/, "").trim().split(/\s+/).map(parseFloat);
+          const [dx = 0, dy = 0, blurIn = 0, spreadIn = 0] = nums;
+          const colorI = colorIn ? parseColor(colorIn[0]) : parseColor(style.color);
+          if (colorI[3] > 0) {
+            insets.push({ t: "shadow", x, y, w, h, radii, aspect, color: colorI, sigma: Math.max(blurIn / 2, 0.01), inset: { dx, dy, spread: spreadIn }, clip, opacity });
+          }
+          continue;
+        }
         const colorMatch = shadow.match(/rgba?\([^)]*\)|#[0-9a-f]+|color\([^)]*\)/i);
         const lengths = shadow.replace(colorMatch?.[0] ?? "", "").trim().split(/\s+/).map(parseFloat);
         const [ox = 0, oy = 0, blur = 0, spread = 0] = lengths;
@@ -613,7 +643,7 @@ function walk(el: Element, state: WalkState, clip: Clip | null, inherited: numbe
         const sh = h + spread * 2;
         if (!visibleIn(clip, sx - blur * 1.5, sy - blur * 1.5, sw + blur * 3, sh + blur * 3)) continue;
         state.count++;
-        ops.push({ t: "shadow", x: sx, y: sy, w: sw, h: sh, radii: r, color, sigma: Math.max(blur / 2, 0.01), clip, opacity });
+        ops.push({ t: "shadow", x: sx, y: sy, w: sw, h: sh, radii: r, aspect, color, sigma: Math.max(blur / 2, 0.01), clip, opacity });
       }
     }
 
@@ -649,7 +679,7 @@ function walk(el: Element, state: WalkState, clip: Clip | null, inherited: numbe
       const hasBorder = borders.some((b) => b > 0) && borderColor[3] > 0;
       const paintBox = (box: Partial<BoxOp>) => {
         if (state.count++ > MAX_OPS) return;
-        ops.push({ t: "box", x, y, w, h, radii, fill: null, gradient: null, border: null, clip, opacity, ...box });
+        ops.push({ t: "box", x, y, w, h, radii, aspect, fill: null, gradient: null, border: null, clip, opacity, ...box });
       };
       // Colour first, then image layers from the last (bottom) to the first (top), then the border over everything.
       if (bg[3] > 0) paintBox({ fill: bg });
@@ -746,6 +776,11 @@ function walk(el: Element, state: WalkState, clip: Clip | null, inherited: numbe
         }
       }
       if (hasBorder) paintBox({ border: { widths: borders, color: borderColor } });
+      // Inset shadows sit above the background and below what is inside the box (the last one in the list is the lowest).
+      for (const inset of insets) {
+        state.count++;
+        ops.push(inset);
+      }
     }
 
     // Replaced content.
@@ -837,6 +872,42 @@ function walk(el: Element, state: WalkState, clip: Clip | null, inherited: numbe
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * A pseudo-element has no box of its own to measure. An absolutely positioned one (a glow, a ring, a decoration: the common
+ * case) takes no room in the flow, so it can be replaced by a real element with the same computed style, placed where it
+ * would have been (first or last child). In-flow ones are not handled: they are flagged by `inspect`.
+ */
+function materialisePseudos(doc: Document, win: Window & typeof globalThis) {
+  const skip = new Set(["IMG", "INPUT", "BR", "HR", "VIDEO", "CANVAS", "SVG", "TEXTAREA", "SELECT", "IFRAME", "SCRIPT", "STYLE", "HEAD", "META", "LINK"]);
+  const elements = Array.from(doc.body.querySelectorAll("*")).filter((el) => el instanceof win.HTMLElement && !skip.has(el.tagName));
+  for (const el of elements) {
+    for (const which of ["::before", "::after"] as const) {
+      const cs = win.getComputedStyle(el, which);
+      const content = cs.content;
+      if (!content || content === "none" || content === "normal" || cs.display === "none") continue;
+      if (cs.position !== "absolute" && cs.position !== "fixed") continue;
+      const plain = content.match(/^"([\s\S]*)"$|^'([\s\S]*)'$/);
+      const attr = content.match(/^attr\(([^)]+)\)$/);
+      if (!plain && !attr) continue;
+      const span = doc.createElement("span");
+      span.setAttribute("data-kanvas-pseudo", which);
+      span.textContent = plain ? (plain[1] ?? plain[2] ?? "") : (el.getAttribute(attr![1].trim()) ?? "");
+      let css = "";
+      for (let i = 0; i < cs.length; i++) {
+        const name = cs.item(i);
+        if (name === "content") continue;
+        css += `${name}:${cs.getPropertyValue(name)};`;
+      }
+      span.style.cssText = css;
+      // What the animation had reached is already in the values above; it must not start again on the copy.
+      span.style.animation = "none";
+      span.style.transition = "none";
+      if (which === "::before") el.insertBefore(span, el.firstChild);
+      else el.appendChild(span);
+    }
+  }
+}
+
 /** Loads the page in a hidden iframe `width` wide and reads it. Resolves when everything it needs has loaded. */
 export async function extractScene(html: string, width: number, height: number): Promise<Scene> {
   const frame = document.createElement("iframe");
@@ -873,6 +944,7 @@ export async function extractScene(html: string, width: number, height: number):
   }
   await sleep(60);
 
+  materialisePseudos(doc, win);
   const root = doc.documentElement;
   const body = doc.body;
   const state: WalkState = { view: win, doc, ops: [], notes: [], unsupported: new Set(), pending: [], count: 0, textFill: null, propagated: null };
