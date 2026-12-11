@@ -210,12 +210,14 @@ export function autoPlace(
 }
 
 /**
- * The device a page asks for with `<meta name="kanvas:device" content="mobile|tablet|laptop|desktop">` in its head, as a
- * width. It is only the starting size: once the user picks a device in the frame, theirs wins.
+ * The device a page asks for with `<meta name="kanvas:device" content="mobile|tablet|laptop|desktop">` in its head. It is only
+ * the starting size: once the user picks a device or a viewport themselves, theirs wins.
  */
-export function deviceWidthFromHtml(html: string | undefined): number | undefined {
+export function deviceFromHtml(html: string | undefined): DesignDevice | undefined {
   if (!html) return undefined;
   const tag = /<meta\s+[^>]*name=["']kanvas:device["'][^>]*>/i.exec(html)?.[0];
   const content = tag && /content=["']([^"']+)["']/i.exec(tag)?.[1]?.trim().toLowerCase();
-  return DESIGN_DEVICES.find((device) => device.id === content)?.width;
+  return DESIGN_DEVICES.find((device) => device.id === content);
 }
+
+export const deviceWidthFromHtml = (html: string | undefined) => deviceFromHtml(html)?.width;

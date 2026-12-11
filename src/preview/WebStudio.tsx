@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { proxyUrl, writeProjectHtml } from "../agent";
 import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
-import type { PlacedFrame } from "./frames";
+import { deviceFromHtml, type PlacedFrame } from "./frames";
 import { StylesPanel } from "../design-system";
 import { prepareFrameHtml } from "./motion";
 
@@ -181,6 +181,13 @@ export function WebStudio({
     active?.kind === "design" && active.page !== undefined
       ? htmls[active.page]
       : undefined;
+
+  // A page that says which device it is for (`kanvas:device`) opens at that viewport; the user can still change it.
+  const askedDevice = deviceFromHtml(activeHtml)?.id;
+  useEffect(() => {
+    if (askedDevice === undefined) return;
+    setViewport(askedDevice === "mobile" ? "mobile" : askedDevice === "tablet" ? "tablet" : "desktop");
+  }, [active?.key, askedDevice]);
 
   const rawUrl = active?.kind === "url" ? active.url?.url ?? "" : "";
 

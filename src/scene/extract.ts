@@ -500,7 +500,16 @@ function textOps(node: Text, parentStyle: CSSStyleDeclaration, state: WalkState,
   const collapse = (s: string) => (preserve ? s.replace(/\n/g, " ") : s.replace(/\s+/g, " "));
   if (rects.length === 1) {
     const r = rects[0];
-    emit(collapse(raw).replace(/^ /, "").replace(/ $/, ""), r.left, r.top, r.width, r.height);
+    // A leading space (after an inline element: "<b>Hi?</b> Pada") is inside the box but not in the drawn text, so the text starts at its first letter.
+    let left = r.left;
+    const lead = raw.length - raw.trimStart().length;
+    if (lead > 0) {
+      range.setStart(node, lead);
+      range.setEnd(node, lead + 1);
+      const first = range.getClientRects()[0];
+      if (first && first.left > r.left && first.left < r.right) left = first.left;
+    }
+    emit(collapse(raw).replace(/^ /, "").replace(/ $/, ""), left, r.top, r.right - left, r.height);
     return;
   }
   // Several lines: find where each begins, by measuring characters.
@@ -518,6 +527,8 @@ function textOps(node: Text, parentStyle: CSSStyleDeclaration, state: WalkState,
       lines.push(current);
     }
     if (ch === " " && box.width === 0) continue;
+    // The line begins at its first letter, not at a space that is stripped from the drawn text.
+    if (current.text.trim() === "" && ch !== " ") current.left = box.left;
     current.text += ch;
     current.left = Math.min(current.left, box.left);
     current.right = Math.max(current.right, box.right);
