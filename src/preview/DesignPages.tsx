@@ -3,7 +3,7 @@ import { Icon } from "../icons";
 import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
 import { PageStage } from "./pageStage";
 import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
-import { DESIGN_DEVICES, deviceOfWidth } from "./frames";
+import { DESIGN_DEVICES, deviceOfWidth, FRAME_BAR, FRAME_PAD } from "./frames";
 import { SceneEngine, pageSignature } from "../scene/sceneEngine";
 import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
 import type { PlacedFrame } from "./frames";
@@ -12,9 +12,7 @@ import type { PlacedFrame } from "./frames";
 const MOVE_EVENT = "design-page-move";
 
 
-/** The browser-style frame around a page, in world pixels: the margin around the page and the height of the bar above it. */
-export const FRAME_PAD = 6;
-export const FRAME_BAR = 56;
+export { FRAME_PAD, FRAME_BAR };
 
 interface DesignPageFramesProps {
   items: PlacedFrame[];

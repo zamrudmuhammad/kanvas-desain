@@ -59,6 +59,8 @@ export interface FrameStore {
   presets: Record<string, string>;
   /** Position and size a frame has in Design mode, keyed by frame key. Live Web ignores it. */
   design?: Record<string, DesignBox>;
+  /** Where each section starts (the top left of its first row), keyed by section id. Pages with no position of their own are slotted from here. */
+  sections?: Record<string, { x: number; y: number }>;
 }
 
 export interface DesignBox {
@@ -103,6 +105,8 @@ export interface PlacedFrame {
   page?: string;
   url?: UrlFrame;
   preset: Preset;
+  /** A slide or an ad: its size is its own, not a device's. */
+  fixed?: boolean;
   x: number;
   y: number;
   width: number;
@@ -110,6 +114,10 @@ export interface PlacedFrame {
 }
 
 export const GAP = 96;
+
+/** The browser-style frame around a page, in world pixels: the margin around the page and the height of the bar above it. */
+export const FRAME_PAD = 6;
+export const FRAME_BAR = 56;
 
 interface Entry {
   key: string;
@@ -162,51 +170,22 @@ export function applyDesignBoxes(
   items: PlacedFrame[],
   boxes: Record<string, DesignBox> | undefined,
   heights?: Record<string, number>,
+  /** Pages with an exact size of their own (a slide, an ad): that size, not a device and a measured height. */
+  fixed?: Record<string, { width: number; height: number }>,
 ): PlacedFrame[] {
   return items.map((item) => {
     const box = boxes?.[item.key];
-    const width = deviceOfWidth(box?.width ?? item.width).width;
+    const exact = fixed?.[item.key];
+    const width = exact ? exact.width : deviceOfWidth(box?.width ?? item.width).width;
     return {
       ...item,
       x: box?.x ?? item.x,
       y: box?.y ?? item.y,
       width,
-      height: heights?.[item.key] ?? item.height,
+      height: exact ? exact.height : (heights?.[item.key] ?? item.height),
+      fixed: exact !== undefined,
     };
   });
-}
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/**
- * Where the pages that have no position of their own go. A page nobody has moved yet (a new one: the agent wrote it, or
- * it was just converted) is put to the right of everything already on the canvas, pages and drawn frames alike, on the row of
- * the topmost one, so it never lands on top of something. Pages that already have a position stay where they are. The
- * `fresh` list is what was decided, so it can be kept: a page does not move again when another is added.
- */
-export function autoPlace(
-  items: PlacedFrame[],
-  boxes: Record<string, DesignBox> | undefined,
-  others: Rect[],
-): { items: PlacedFrame[]; fresh: { key: string; x: number; y: number }[] } {
-  const positioned = (item: PlacedFrame) => boxes?.[item.key]?.x !== undefined && boxes?.[item.key]?.y !== undefined;
-  const obstacles: Rect[] = [...others, ...items.filter(positioned)];
-  let x = obstacles.length ? Math.max(...obstacles.map((o) => o.x + o.width)) + GAP : 0;
-  const y = obstacles.length ? Math.min(...obstacles.map((o) => o.y)) : 0;
-  const fresh: { key: string; x: number; y: number }[] = [];
-  const placed = items.map((item) => {
-    if (positioned(item)) return item;
-    const at = { ...item, x, y };
-    fresh.push({ key: item.key, x, y });
-    x += item.width + GAP;
-    return at;
-  });
-  return { items: placed, fresh };
 }
 
 /**

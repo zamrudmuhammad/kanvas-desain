@@ -1,7 +1,8 @@
 /**
  * The real height of an HTML page at a given width: its content, not a fixed frame. The page is laid out in a hidden
  * iframe of that width (so media queries and wrapping are the ones a visitor at that width gets) and the document's own
- * height is read once everything has loaded. Results are kept per html and width.
+ * height is read once everything has loaded. The same pass finds the page's links (what they say, where they go, and where
+ * they are on the page), which is what the prototype arrows are drawn from. Results are kept per html and size.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -19,16 +20,78 @@ const MIN_HEIGHT = 200;
 /** The height of the viewport the page is laid out in: what `100vh` means to it. */
 const VIEWPORT = 900;
 
-const measured = new Map<string, number>();
-const keyOf = (html: string, width: number) => `${hash(html)}.${html.length}|${width}`;
+/** Something on a page that goes to another page when it is pressed. */
+export interface Hotspot {
+  /** The file it goes to, as written (a path relative to the project, with no query or hash). */
+  file: string;
+  /** What it says. */
+  label: string;
+  /** Where it is on the page, in the page's own pixels. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Part of the page's navigation (a tab bar, a header, a footer), which every page repeats. */
+  nav: boolean;
+}
+
+interface Measured {
+  height: number;
+  spots: Hotspot[];
+}
+
+const measured = new Map<string, Measured>();
+const keyOf = (html: string, width: number, fixedHeight?: number) => `${hash(html)}.${html.length}|${width}|${fixedHeight ?? ""}`;
+
+/** The file a link or a button goes to, or null when it goes anywhere else (the web, an anchor, a script). */
+export function targetFile(raw: string | null | undefined): string | null {
+  const value = raw?.trim();
+  if (!value || value.startsWith("#") || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) return null;
+  const file = value.replace(/[?#].*$/, "").replace(/^(?:\.\.?\/)+/, "").replace(/^\//, "");
+  return /\.html?$/i.test(file) ? file : null;
+}
+
+function inNavigation(element: Element, view: Window): boolean {
+  if (element.closest("nav, header, footer, [role=navigation], [role=tablist]")) return true;
+  for (let node: Element | null = element, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
+    const position = view.getComputedStyle(node).position;
+    if (position === "fixed" || position === "sticky") return true;
+  }
+  return false;
+}
+
+/** Every link and button on the page that leads to another page, with where it is. */
+function findSpots(doc: Document): Hotspot[] {
+  const view = doc.defaultView;
+  if (!view) return [];
+  const spots: Hotspot[] = [];
+  const seen = new Set<Element>();
+  const candidates = Array.from(doc.querySelectorAll("a[href], [data-go], [data-href], [onclick]"));
+  for (const element of candidates) {
+    const onclick = element.getAttribute("onclick") ?? "";
+    const raw =
+      element.getAttribute("data-go") ??
+      element.getAttribute("data-href") ??
+      (element.tagName === "A" ? element.getAttribute("href") : null) ??
+      /(?:location(?:\.href)?\s*=|location\.assign\(|window\.open\()\s*['"]([^'"]+)['"]/.exec(onclick)?.[1];
+    const file = targetFile(raw);
+    if (!file || seen.has(element)) continue;
+    seen.add(element);
+    const box = element.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2) continue;
+    const label = (element.getAttribute("aria-label") || element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    spots.push({ file, label, x: box.left, y: box.top, width: box.width, height: box.height, nav: inNavigation(element, view) });
+  }
+  return spots;
+}
 
 /** Measures one page. */
-async function measure(html: string, width: number): Promise<number> {
+async function measure(html: string, width: number, fixedHeight?: number): Promise<Measured> {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
   // On screen but invisible: WebKit does not lay out or load frames it thinks nobody can see.
-  frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${VIEWPORT}px;border:0;opacity:0;pointer-events:none;z-index:-1;`;
+  frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${fixedHeight ?? VIEWPORT}px;border:0;opacity:0;pointer-events:none;z-index:-1;`;
   frame.sandbox.add("allow-scripts", "allow-same-origin");
   frame.srcdoc = prepareFrameHtml(html);
   const loaded = new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }));
@@ -36,7 +99,7 @@ async function measure(html: string, width: number): Promise<number> {
   try {
     await Promise.race([loaded, sleep(8000)]);
     const doc = frame.contentDocument;
-    if (!doc) return VIEWPORT;
+    if (!doc) return { height: fixedHeight ?? VIEWPORT, spots: [] };
     try {
       await Promise.race([doc.fonts.ready, sleep(3000)]);
     } catch {
@@ -46,8 +109,12 @@ async function measure(html: string, width: number): Promise<number> {
     if (images.length) await Promise.race([Promise.all(images.map((image) => image.decode().catch(() => undefined))), sleep(3000)]);
     await sleep(350);
     const root = doc.documentElement;
-    const height = Math.max(root.scrollHeight, doc.body?.scrollHeight ?? 0, root.offsetHeight);
-    return Math.max(MIN_HEIGHT, Math.ceil(height));
+    const content = Math.max(root.scrollHeight, doc.body?.scrollHeight ?? 0, root.offsetHeight);
+    const height = fixedHeight ?? Math.max(MIN_HEIGHT, Math.ceil(content));
+    // Laid out at its full height, as it is photographed, so a bar fixed to the bottom is where it is in the picture.
+    frame.style.height = `${height}px`;
+    await sleep(120);
+    return { height, spots: findSpots(doc) };
   } finally {
     frame.remove();
   }
@@ -56,29 +123,34 @@ async function measure(html: string, width: number): Promise<number> {
 /** One at a time: a hidden page costs layout and decoding, and several together would stall the canvas. */
 let queue: Promise<unknown> = Promise.resolve();
 
-export function pageHeight(html: string, width: number): Promise<number> {
-  const key = keyOf(html, width);
+export function pageMeasure(html: string, width: number, fixedHeight?: number): Promise<Measured> {
+  const key = keyOf(html, width, fixedHeight);
   const known = measured.get(key);
   if (known !== undefined) return Promise.resolve(known);
   const run = queue.then(async () => {
     const again = measured.get(key);
     if (again !== undefined) return again;
-    const height = await measure(html, width);
-    measured.set(key, height);
-    return height;
+    const result = await measure(html, width, fixedHeight);
+    measured.set(key, result);
+    return result;
   });
   queue = run.catch(() => undefined);
   return run;
 }
 
+/** What is already known about a page at this size, without measuring it. */
+export const knownMeasure = (html: string, width: number, fixedHeight?: number) => measured.get(keyOf(html, width, fixedHeight));
+
 /** The measured height of each page (by key) at its width; a page that is not measured yet is simply absent. */
 export function usePageHeights(
-  pages: { key: string; page?: string; width: number }[],
+  pages: { key: string; page?: string; width: number; fixedHeight?: number }[],
   htmls: Record<string, string>,
 ): Record<string, number> {
   const [heights, setHeights] = useState<Record<string, number>>({});
   const wanted = useRef("");
-  const signature = pages.map((p) => `${p.key}:${p.width}:${p.page ? keyOf(htmls[p.page] ?? "", p.width) : ""}`).join("|");
+  const signature = pages
+    .map((p) => `${p.key}:${p.width}:${p.fixedHeight ?? ""}:${p.page ? keyOf(htmls[p.page] ?? "", p.width, p.fixedHeight) : ""}`)
+    .join("|");
 
   useEffect(() => {
     wanted.current = signature;
@@ -86,13 +158,13 @@ export function usePageHeights(
     for (const item of pages) {
       const html = item.page === undefined ? undefined : htmls[item.page];
       if (html === undefined) continue;
-      const known = measured.get(keyOf(html, item.width));
+      const known = measured.get(keyOf(html, item.width, item.fixedHeight));
       if (known !== undefined) {
-        setHeights((prev) => (prev[item.key] === known ? prev : { ...prev, [item.key]: known }));
+        setHeights((prev) => (prev[item.key] === known.height ? prev : { ...prev, [item.key]: known.height }));
         continue;
       }
-      void pageHeight(html, item.width)
-        .then((height) => {
+      void pageMeasure(html, item.width, item.fixedHeight)
+        .then(({ height }) => {
           if (cancelled) return;
           setHeights((prev) => (prev[item.key] === height ? prev : { ...prev, [item.key]: height }));
         })
