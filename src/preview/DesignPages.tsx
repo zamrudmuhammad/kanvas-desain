@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSPrope
 import { Icon } from "../icons";
 import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
 import { PageStage } from "./pageStage";
+import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
 import { SceneEngine, pageSignature } from "../scene/sceneEngine";
 import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
 import type { DesignBox, PlacedFrame } from "./frames";
@@ -30,10 +31,20 @@ export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChrom
   // Frame elements and the last values written to each label, so a pan only writes the transform.
   const cache = useRef(new Map<string, { frame: HTMLElement | null; w: number; h: number; zoom: number }>());
 
+  // The camera the labels were placed for. A pan only moves the whole layer with one transform; they are placed again on a
+  // zoom, when the pan goes past the margin, and a moment after it ends.
+  const placedFor = useRef<{ x: number; y: number; scale: number } | null>(null);
+  const settleTimer = useRef(0);
+
   const place = () => {
     const layer = box.current;
     if (!layer) return;
     const view = camera.latest.current;
+    placedFor.current = { x: view.x, y: view.y, scale: view.scale };
+    layer.style.transform = "";
+    // Labels a little outside the screen are placed too, so a pan does not run out of them before they are placed again.
+    const roomX = size.current.width * OVERSCAN;
+    const roomY = size.current.height * OVERSCAN;
     const world = document.querySelector(".canvas-world");
     layer.querySelectorAll<HTMLElement>("[data-chrome]").forEach((chrome) => {
       const key = chrome.dataset.chrome ?? "";
@@ -55,7 +66,7 @@ export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChrom
       const y = Math.round(view.y + num("--fy") * view.scale);
       const w = Math.round(num("--fw") * view.scale);
       const h = Math.round(num("--fh") * view.scale);
-      const visible = x < size.current.width && y < size.current.height && x + w > 0 && y + h > -40;
+      const visible = x < size.current.width + roomX && y < size.current.height + roomY && x + w > -roomX && y + h > -40 - roomY;
       chrome.style.display = visible ? "" : "none";
       if (!visible) return;
       chrome.style.transform = `translate(${x}px, ${y}px)`;
@@ -89,11 +100,22 @@ export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChrom
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(layer);
-    const off = camera.subscribe(place);
+    const onCamera = (view: { x: number; y: number; scale: number }) => {
+      const { width, height } = size.current;
+      if (!canFollow(view, placedFor.current, width * OVERSCAN, height * OVERSCAN)) {
+        place();
+        return;
+      }
+      layer.style.transform = followTransform(view, placedFor.current);
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(place, SETTLE_MS);
+    };
+    const off = camera.subscribe(onCamera);
     window.addEventListener(MOVE_EVENT, place);
     return () => {
       observer.disconnect();
       off();
+      window.clearTimeout(settleTimer.current);
       window.removeEventListener(MOVE_EVENT, place);
     };
     // `place` only reads refs and the camera, so it is safe to bind once.

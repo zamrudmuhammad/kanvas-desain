@@ -4338,6 +4338,8 @@ html[data-theme="dark"] .ws-stage-blur {
 .dp-chrome-layer {
   position: absolute;
   inset: 0;
+  /* Moved as a whole while the camera pans. */
+  will-change: transform;
 }
 
 .dp-chrome {
@@ -6173,4 +6175,10 @@ html[data-theme="dark"] .ws-stage-blur {
     transform: translateY(-10px);
     opacity: 1;
   }
+}
+
+/* The composer's blur re-samples what is behind it, and what is behind it moves every frame of a pan or zoom. */
+body:has(.canvas.moving) .design-composer-tray {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

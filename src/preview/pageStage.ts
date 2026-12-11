@@ -10,6 +10,7 @@
  */
 
 import type { PageCamera } from "./pageEngine";
+import { canFollow, followTransform, margins, SETTLE_MS } from "./overscan";
 
 export interface StageLayer {
   /** Whether any of the layer's pages is on screen. */
@@ -23,15 +24,6 @@ interface View {
   y: number;
   scale: number;
 }
-
-/** The margin around the screen, as a share of the view, on every side. */
-const OVERSCAN = 0.35;
-/** A pan may use this much of the margin before the pages are drawn again. */
-const USE_OF_MARGIN = 0.8;
-/** The canvas is drawn again once the camera has been still this long (shorter than the engines' own rest time). */
-const SETTLE_MS = 100;
-/** Most device pixels the canvas may be wide or tall. */
-const MAX_EDGE = 6144;
 
 export class PageStage {
   private layers = new Set<StageLayer>();
@@ -81,10 +73,9 @@ export class PageStage {
     const w = parent.clientWidth;
     const h = parent.clientHeight;
     if (w === 0 || h === 0) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const limit = MAX_EDGE / dpr;
-    this.mx = Math.max(0, Math.min(Math.round(w * OVERSCAN), Math.floor((limit - w) / 2)));
-    this.my = Math.max(0, Math.min(Math.round(h * OVERSCAN), Math.floor((limit - h) / 2)));
+    const { mx, my } = margins(w, h);
+    this.mx = mx;
+    this.my = my;
     const { style } = this.canvas;
     style.left = `${-this.mx}px`;
     style.top = `${-this.my}px`;
@@ -97,17 +88,12 @@ export class PageStage {
   onCamera(view: View) {
     if (this.disposed) return;
     const r = this.render;
-    const dxMax = this.mx * USE_OF_MARGIN;
-    const dyMax = this.my * USE_OF_MARGIN;
-    if (!r || view.scale !== r.scale || Math.abs(view.x - r.x) > dxMax || Math.abs(view.y - r.y) > dyMax) {
+    if (!canFollow(view, r, this.mx, this.my)) {
       this.draw();
       return;
     }
-    // A pan: the picture stays, the compositor moves it. Whole device pixels, so it is not resampled.
-    const dpr = window.devicePixelRatio || 1;
-    const dx = Math.round((view.x - r.x) * dpr) / dpr;
-    const dy = Math.round((view.y - r.y) * dpr) / dpr;
-    this.canvas.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    // A pan: the picture stays, the compositor moves it.
+    this.canvas.style.transform = followTransform(view, r);
     window.clearTimeout(this.timer);
     this.timer = window.setTimeout(this.draw, SETTLE_MS);
   }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { canFollow, followTransform, margins, SETTLE_MS } from "../preview/overscan";
 import {
   createSampleDesignFrame,
   getItemRect,
@@ -109,6 +110,10 @@ export function DesignCanvasLayer({
   onToolChange,
 }: DesignCanvasLayerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // The layer is bigger than the screen and only moves while the camera pans (see preview/overscan.ts).
+  const margin = useRef({ mx: 0, my: 0 });
+  const drawnFor = useRef<CameraView | null>(null);
+  const settleTimer = useRef(0);
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
   const selectionRef = useRef(selection);
@@ -184,7 +189,11 @@ export function DesignCanvasLayer({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const view = cameraRef.current;
+    const cam = cameraRef.current;
+    drawnFor.current = { x: cam.x, y: cam.y, scale: cam.scale };
+    canvas.style.transform = "";
+    // In the canvas's own coordinates: its corner is the outer edge of the margin.
+    const view = { x: cam.x + margin.current.mx, y: cam.y + margin.current.my, scale: cam.scale };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
@@ -325,13 +334,39 @@ export function DesignCanvasLayer({
   }, [cameraRef]);
 
   useEffect(() => {
-    render();
-    const unsub = subscribeCamera(() => render());
-    const ro = new ResizeObserver(() => render());
-    if (canvasRef.current) ro.observe(canvasRef.current);
+    const canvas = canvasRef.current;
+    const parent = canvas?.parentElement;
+    if (!canvas || !parent) return;
+    Object.assign(canvas.style, { right: "auto", bottom: "auto", willChange: "transform" });
+    const layout = () => {
+      const w = parent.clientWidth;
+      const h = parent.clientHeight;
+      if (w === 0 || h === 0) return;
+      margin.current = margins(w, h);
+      const { mx, my } = margin.current;
+      canvas.style.left = `${-mx}px`;
+      canvas.style.top = `${-my}px`;
+      canvas.style.width = `${w + mx * 2}px`;
+      canvas.style.height = `${h + my * 2}px`;
+      render();
+    };
+    layout();
+    const unsub = subscribeCamera((view) => {
+      if (!canFollow(view, drawnFor.current, margin.current.mx, margin.current.my)) {
+        render();
+        return;
+      }
+      // A pan: the picture stays and the compositor moves it; it is drawn again once the camera is still.
+      canvas.style.transform = followTransform(view, drawnFor.current);
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(render, SETTLE_MS);
+    });
+    const ro = new ResizeObserver(layout);
+    ro.observe(parent);
     return () => {
       unsub();
       ro.disconnect();
+      window.clearTimeout(settleTimer.current);
     };
   }, [render, subscribeCamera]);
 
@@ -340,8 +375,8 @@ export function DesignCanvasLayer({
   }, [scene, selection, draftRect, render]);
 
   const toWorld = (clientX: number, clientY: number) => {
-    const canvas = canvasRef.current;
-    const rect = canvas?.getBoundingClientRect();
+    // From the parent: the canvas itself is bigger than the screen and moves while the camera pans.
+    const rect = canvasRef.current?.parentElement?.getBoundingClientRect();
     const sx = clientX - (rect?.left ?? 0);
     const sy = clientY - (rect?.top ?? 0);
     const view = cameraRef.current;
