@@ -71,6 +71,21 @@ export function useFrames(projectDir: string | null) {
     [update],
   );
 
+  /** The distance between the pages of a section: a share of the usual gap, on one axis (1 puts it back). */
+  const setSectionGap = useCallback(
+    (id: string, axis: "x" | "y", value: number) => {
+      update((prev) => {
+        const next = { ...prev.gaps?.[id], [axis]: Math.round(value * 100) / 100 };
+        if (next[axis] === 1) delete next[axis];
+        const gaps = { ...prev.gaps };
+        if (next.x === undefined && next.y === undefined) delete gaps[id];
+        else gaps[id] = next;
+        return { ...prev, gaps };
+      });
+    },
+    [update],
+  );
+
   /** Moves a section as a whole: where it starts, and every page of it the user had placed by hand. */
   const moveSection = useCallback(
     (id: string, origin: { x: number; y: number }, dx: number, dy: number, keys: string[]) => {
@@ -113,5 +128,5 @@ export function useFrames(projectDir: string | null) {
     return id;
   }, [update]);
 
-  return { store, setPreset, setUrl, removeUrl, addUrl, setDesignBox, setSectionOrigins, moveSection, arrangeSection };
+  return { store, setPreset, setUrl, removeUrl, addUrl, setDesignBox, setSectionOrigins, setSectionGap, moveSection, arrangeSection };
 }

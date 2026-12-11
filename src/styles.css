@@ -7373,3 +7373,71 @@ body:has(.canvas.moving) .design-composer-tray {
   color: #8a8a93;
   font-size: 12px;
 }
+
+/* The gap adjuster under a design: how far apart its pages are, across and down. */
+.sec-gap {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sec-gap-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 1px 4px rgba(0, 0, 0, 0.06);
+  color: #404040;
+  font-size: 13px;
+  pointer-events: auto;
+}
+
+.sec-gap-field > svg {
+  margin-right: 4px;
+  color: #8a8a93;
+}
+
+.sec-gap-field button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #404040;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sec-gap-field button:hover {
+  background: #f4f4f5;
+}
+
+.sec-gap-value {
+  min-width: 44px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  color: #171717;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.sec-gap-value:hover {
+  background: #f4f4f5;
+}

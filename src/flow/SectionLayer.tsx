@@ -29,13 +29,58 @@ interface SectionLayerProps {
   onRebuild: (id: string) => void;
   /** Ask the agent for one of the quick actions (micro-interactions, motion, states) on a section. */
   onQuickAction: (id: string, action: string) => void;
+  /** The gap adjuster of each design (a share of the usual gap, per axis), the designs that show it, and what it does. */
+  gaps: Record<string, { x?: number; y?: number }>;
+  gapShownFor: string[];
+  onGap: (id: string, axis: "x" | "y", value: number) => void;
+}
+
+const GAP_MIN = 0.3;
+const GAP_MAX = 3;
+const clampGap = (value: number) => Math.min(GAP_MAX, Math.max(GAP_MIN, Math.round(value * 20) / 20));
+
+/** One axis of the gap adjuster: a value to drag sideways (or step with − and +, or double-click to reset), in per cent of the usual gap. */
+function GapField({ axis, value, onChange }: { axis: "x" | "y"; value: number; onChange: (value: number) => void }) {
+  const scrub = useRef<{ x: number; start: number } | null>(null);
+  return (
+    <div className="sec-gap-field" data-tooltip={axis === "x" ? "Space between columns" : "Space between rows"}>
+      <Icon name={axis === "x" ? "gapX" : "gapY"} size={14} />
+      <button type="button" aria-label="Less" onClick={() => onChange(clampGap(value - 0.1))}>
+        −
+      </button>
+      <span
+        className="sec-gap-value"
+        role="spinbutton"
+        aria-valuenow={Math.round(value * 100)}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          scrub.current = { x: event.clientX, start: value };
+        }}
+        onPointerMove={(event) => {
+          const state = scrub.current;
+          if (!state || event.buttons !== 1) return;
+          onChange(clampGap(state.start + (event.clientX - state.x) / 200));
+        }}
+        onPointerUp={() => {
+          scrub.current = null;
+        }}
+        onDoubleClick={() => onChange(1)}
+      >
+        {Math.round(value * 100)}%
+      </span>
+      <button type="button" aria-label="More" onClick={() => onChange(clampGap(value + 0.1))}>
+        +
+      </button>
+    </div>
+  );
 }
 
 /**
  * Each design in the project as a named area on the canvas: a soft panel around its pages and, above it, its label (kind, name,
  * number of pages) with Play, Arrange and a flag when its flow has a problem. Dragging the label moves the whole section.
  */
-export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild, onQuickAction }: SectionLayerProps) {
+export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild, onQuickAction, gaps, gapShownFor, onGap }: SectionLayerProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
@@ -69,6 +114,12 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
         const problems = issues[section.id] ?? 0;
         return (
           <div key={section.id} data-sec={section.id} className={section.id === selectedId ? "sec selected" : "sec"}>
+            {part === "front" && gapShownFor.includes(section.id) && (
+              <div className="sec-gap">
+                <GapField axis="x" value={gaps[section.id]?.x ?? 1} onChange={(value) => onGap(section.id, "x", value)} />
+                <GapField axis="y" value={gaps[section.id]?.y ?? 1} onChange={(value) => onGap(section.id, "y", value)} />
+              </div>
+            )}
             {part === "front" && (
               <div className="sec-chip">
                 <button

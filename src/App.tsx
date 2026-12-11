@@ -659,8 +659,9 @@ export default function App() {
         frames.store.sections,
         designScene.frames,
         pageLinks,
+        frames.store.gaps,
       ),
-    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, designScene.frames, pageLinks],
+    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, frames.store.gaps, designScene.frames, pageLinks],
   );
   const designPlaced = useMemo(() => {
     const at = new Map<string, { x: number; y: number }>();
@@ -905,6 +906,14 @@ export default function App() {
     return { section: item.section, slides };
   }, [presenting, sectionLayout, designPlaced, preview.htmls]);
 
+  /** The designs whose gap adjuster is shown: the one selected, and the one that has a page selected. */
+  const gapShownFor = useMemo(() => {
+    const ids = new Set<string>();
+    if (designSectionId) ids.add(designSectionId);
+    if (designPageKey) for (const section of sections) if (section.pages.includes(designPageKey)) ids.add(section.id);
+    return [...ids];
+  }, [designSectionId, designPageKey, sections]);
+
   const sectionHandlers = {
     onSelect: (id: string) => {
       setDesignSectionId(id);
@@ -934,6 +943,7 @@ export default function App() {
       const action = QUICK_ACTIONS.find((entry) => entry.id === actionId);
       if (item && action) dispatchSendOrSteer("send", action.prompt(item.section.name));
     },
+    onGap: (id: string, axis: "x" | "y", value: number) => frames.setSectionGap(id, axis, value),
     onRebuild: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);
       if (!item) return;
@@ -1349,12 +1359,12 @@ export default function App() {
                 }}
                 renderOverlay={(camera) => (
                   <>
-                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
+                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={frames.store.gaps ?? {}} gapShownFor={[]} {...sectionHandlers} />
                     <FlowLayer part="back" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
                     <PageLayer items={designPlaced} htmls={pageHtmls} stamps={pageStamps} camera={camera} />
                     <FlowLayer part="front" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
-                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
+                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={frames.store.gaps ?? {}} gapShownFor={gapShownFor} {...sectionHandlers} />
                     <DesignPageChrome
                       items={designPlaced}
                       selectedKey={designPageKey}

@@ -179,6 +179,12 @@ export const TREE_COLUMN_GAP = 220;
 export const TREE_ROW_GAP = 110;
 
 /**
+ * How far apart the pages of the section being laid out are, as a share of the usual gaps (the user's gap adjuster): `x` scales the
+ * space between columns, `y` the space between rows. Set by `layoutSections` for each section in turn.
+ */
+const gap = { x: 1, y: 1 };
+
+/**
  * An app or a site as a tree that runs to the right: the page that opens the flow at the left, the pages it opens in the next
  * column, theirs in the next, siblings one under another with their parent in the middle of them. A page reached in several
  * ways sits where it is first reached; a page nothing leads to starts a tree of its own, below. It follows the pages' links, so
@@ -238,7 +244,7 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
   let x = origin.x;
   for (let d = 0; d < columnWidth.length; d++) {
     columnX[d] = x;
-    x += (columnWidth[d] ?? 0) + TREE_COLUMN_GAP;
+    x += (columnWidth[d] ?? 0) + TREE_COLUMN_GAP * gap.x;
   }
 
   /** The rows of a grid, each as tall as its tallest page. */
@@ -259,8 +265,8 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
   const measure = (key: string): number => {
     const kids = children.get(key) ?? [];
     let stacked: number;
-    if (grid.has(key)) stacked = gridRows(key).reduce((sum, row, i) => sum + rowHeight(row) + (i ? TREE_ROW_GAP : 0), 0);
-    else stacked = kids.reduce((sum, kid, i) => sum + measure(kid) + (i ? TREE_ROW_GAP : 0), 0);
+    if (grid.has(key)) stacked = gridRows(key).reduce((sum, row, i) => sum + rowHeight(row) + (i ? TREE_ROW_GAP * gap.y : 0), 0);
+    else stacked = kids.reduce((sum, kid, i) => sum + measure(kid) + (i ? TREE_ROW_GAP * gap.y : 0), 0);
     const height = Math.max(frameH(key), stacked);
     span.set(key, height);
     return height;
@@ -282,20 +288,20 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
     const kids = children.get(key) ?? [];
     if (grid.has(key)) {
       const rows = gridRows(key);
-      const stacked = rows.reduce((sum, row, i) => sum + rowHeight(row) + (i ? TREE_ROW_GAP : 0), 0);
+      const stacked = rows.reduce((sum, row, i) => sum + rowHeight(row) + (i ? TREE_ROW_GAP * gap.y : 0), 0);
       let rowTop = top + (height - stacked) / 2;
       for (const row of rows) {
         const h = rowHeight(row);
         for (const kid of row) put(kid, rowTop + (h - frameH(kid)) / 2);
-        rowTop += h + TREE_ROW_GAP;
+        rowTop += h + TREE_ROW_GAP * gap.y;
       }
       return;
     }
-    const stacked = kids.reduce((sum, kid, i) => sum + (span.get(kid) ?? 0) + (i ? TREE_ROW_GAP : 0), 0);
+    const stacked = kids.reduce((sum, kid, i) => sum + (span.get(kid) ?? 0) + (i ? TREE_ROW_GAP * gap.y : 0), 0);
     let childTop = top + (height - stacked) / 2;
     for (const kid of kids) {
       place(kid, childTop);
-      childTop += (span.get(kid) ?? 0) + TREE_ROW_GAP;
+      childTop += (span.get(kid) ?? 0) + TREE_ROW_GAP * gap.y;
     }
   };
 
@@ -303,7 +309,7 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
   for (const root of roots) {
     measure(root);
     place(root, top);
-    top += (span.get(root) ?? 0) + ROW_GAP;
+    top += (span.get(root) ?? 0) + ROW_GAP * gap.y;
   }
 
   // A flow with a home page: that page in the middle, the rest spread to its left and right.
@@ -371,11 +377,11 @@ function slotHub(hub: string, order: string[], boxes: Map<string, LaidOutPage>, 
   const rightColumns = columnsOf(right);
   const leftColumns = columnsOf(left);
   const columnWidth = (column: string[]) => Math.max(...column.map(frameW));
-  const stackHeight = (column: string[]) => column.reduce((sum, key, i) => sum + frameH(key) + (i ? ROW_GAP : 0), 0);
+  const stackHeight = (column: string[]) => column.reduce((sum, key, i) => sum + frameH(key) + (i ? ROW_GAP * gap.y : 0), 0);
 
   const height = Math.max(frameH(hub), ...[...rightColumns, ...leftColumns].map(stackHeight));
   const middle = origin.y + height / 2;
-  const leftSpan = leftColumns.reduce((sum, column) => sum + columnWidth(column) + HUB_COLUMN_GAP, 0);
+  const leftSpan = leftColumns.reduce((sum, column) => sum + columnWidth(column) + HUB_COLUMN_GAP * gap.x, 0);
   const hubX = origin.x + leftSpan;
 
   const positions: Record<string, { x: number; y: number }> = {};
@@ -389,7 +395,7 @@ function slotHub(hub: string, order: string[], boxes: Map<string, LaidOutPage>, 
   put(hub, hubX, middle - frameH(hub) / 2);
 
   const spread = (columns: string[][], direction: 1 | -1) => {
-    let edge = direction === 1 ? hubX + frameW(hub) + HUB_COLUMN_GAP : hubX - HUB_COLUMN_GAP;
+    let edge = direction === 1 ? hubX + frameW(hub) + HUB_COLUMN_GAP * gap.x : hubX - HUB_COLUMN_GAP * gap.x;
     for (const column of columns) {
       const width = columnWidth(column);
       const left = direction === 1 ? edge : edge - width;
@@ -397,9 +403,9 @@ function slotHub(hub: string, order: string[], boxes: Map<string, LaidOutPage>, 
       for (const key of column) {
         // Pages narrower than their column sit in its middle.
         put(key, left + (width - frameW(key)) / 2, top);
-        top += frameH(key) + ROW_GAP;
+        top += frameH(key) + ROW_GAP * gap.y;
       }
-      edge = direction === 1 ? edge + width + HUB_COLUMN_GAP : edge - width - HUB_COLUMN_GAP;
+      edge = direction === 1 ? edge + width + HUB_COLUMN_GAP * gap.x : edge - width - HUB_COLUMN_GAP * gap.x;
     }
   };
   spread(rightColumns, 1);
@@ -419,8 +425,8 @@ function slotGridOrdered(order: string[], boxes: Map<string, LaidOutPage>, origi
       columns[i % perRow] = Math.max(columns[i % perRow] ?? 0, frameW(key));
       rows[Math.floor(i / perRow)] = Math.max(rows[Math.floor(i / perRow)] ?? 0, frameH(key));
     });
-    const width = columns.reduce((sum, value) => sum + value, 0) + GRID_COLUMN_GAP * (columns.length - 1);
-    const height = rows.reduce((sum, value) => sum + value, 0) + ROW_GAP * (rows.length - 1);
+    const width = columns.reduce((sum, value) => sum + value, 0) + GRID_COLUMN_GAP * gap.x * (columns.length - 1);
+    const height = rows.reduce((sum, value) => sum + value, 0) + ROW_GAP * gap.y * (rows.length - 1);
     return { columns, rows, width, height };
   };
   // Rows of nearly equal length (never one page left alone on the last row), as many as make the whole fit a monitor biggest.
@@ -441,13 +447,13 @@ function slotGridOrdered(order: string[], boxes: Map<string, LaidOutPage>, origi
   let x = origin.x;
   for (const width of columns) {
     columnX.push(x);
-    x += width + GRID_COLUMN_GAP;
+    x += width + GRID_COLUMN_GAP * gap.x;
   }
   const rowY: number[] = [];
   let y = origin.y;
   for (const height of rows) {
     rowY.push(y);
-    y += height + ROW_GAP;
+    y += height + ROW_GAP * gap.y;
   }
   const positions: Record<string, { x: number; y: number }> = {};
   const frames: Rect[] = [];
@@ -474,7 +480,7 @@ function slot(section: Section, boxes: Map<string, LaidOutPage>, origin: { x: nu
     const box = boxes.get(key);
     if (!box) continue;
     if (inRow === perRow) {
-      rowTop += rowHeight + ROW_GAP;
+      rowTop += rowHeight + ROW_GAP * gap.y;
       cursor = origin.x;
       rowHeight = 0;
       inRow = 0;
@@ -483,7 +489,7 @@ function slot(section: Section, boxes: Map<string, LaidOutPage>, origin: { x: nu
     const at = box.pinned ?? slotted;
     positions[key] = at;
     frames.push(frameRect(at.x, at.y, box.width, box.height));
-    cursor += box.width + FRAME_PAD * 2 + GAP;
+    cursor += box.width + FRAME_PAD * 2 + GAP * gap.x;
     rowHeight = Math.max(rowHeight, box.height + FRAME_BAR + FRAME_PAD * 2);
     inRow += 1;
   }
@@ -507,6 +513,8 @@ export function layoutSections(
   others: Rect[],
   /** Where each page leads: apps and sites are laid out as a tree along these, once any are known. */
   links?: Links,
+  /** The user's gap adjuster, per section: a share of the usual gap on each axis. */
+  gaps?: Record<string, { x?: number; y?: number }>,
 ): { laid: LaidSection[]; origins: Record<string, { x: number; y: number }> } {
   const byKey = new Map(boxes.map((box) => [box.key, box]));
   const placed: Rect[] = [...others];
@@ -531,8 +539,11 @@ export function layoutSections(
     }
     // An app or a site is a tree along its links, once its pages have any; everything else is a row that wraps.
     const treed = (section.kind === "app" || section.kind === "web") && !!links && members.some((key) => (links.get(key) ?? []).length > 0);
-    const arrange = (at: { x: number; y: number }) =>
-      treed ? slotTree({ ...section, pages: members }, byKey, at, links as Links) : slot({ ...section, pages: members }, byKey, at);
+    const arrange = (at: { x: number; y: number }) => {
+      gap.x = gaps?.[section.id]?.x ?? 1;
+      gap.y = gaps?.[section.id]?.y ?? 1;
+      return treed ? slotTree({ ...section, pages: members }, byKey, at, links as Links) : slot({ ...section, pages: members }, byKey, at);
+    };
     let result = arrange(origin);
     let area = areaOf(result.frames);
     // On top of another section: down past it (a section that was never moved by the user only).
@@ -547,6 +558,8 @@ export function layoutSections(
     origins[section.id] = origin;
     laid.push({ section, origin, positions: result.positions, rect: area });
   }
+  gap.x = 1;
+  gap.y = 1;
   // Back in the order the sections came in.
   const index = new Map(sections.map((section, i) => [section.id, i]));
   laid.sort((a, b) => (index.get(a.section.id) ?? 0) - (index.get(b.section.id) ?? 0));
