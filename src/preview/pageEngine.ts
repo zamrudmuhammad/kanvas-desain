@@ -49,7 +49,7 @@ const TILE_QUALITY = 0.9;
 /** A page taller than this many tiles is detailed from the top only; the rest stays at the whole-page picture. */
 const MAX_TILES = 160;
 /** Detail tiles are made resident from this share of the picture's density on, well before they are needed. */
-const PRELOAD_FROM = 0.5;
+const PRELOAD_FROM = 0.8;
 /** A tile this much denser than the zoom needs is not drawn (it would shimmer without mip levels). */
 const TILE_DRAW_EXCESS = 2.5;
 /** Textures wider than this get mip levels (smaller ones cost more in allocations than they save). */
@@ -68,7 +68,9 @@ const TILE_BUDGET = 256 * 1048576;
 const tierFor = (need: number, captured: number) => Math.min(need <= 0.6 ? 0.5 : need <= 1.1 ? 1 : THUMB_DENSITY, captured);
 
 /** Lower densities of the same photograph, made with a proper downscale: a zoomed-out page is drawn from the one nearest its need. */
-const SMALL_TIERS = [0.2, 0.25, 0.32, 0.4, 0.5, 0.63, 0.8, 1, 1.26, 1.6];
+const SMALL_TIERS = [0.2, 0.25, 0.32, 0.4, 0.5, 0.63, 0.8];
+/** Densities that are photographed natively too: WebKit's own rendering at that scale (hinted text), not a downscale. */
+const NATIVE_TIERS = [1, 1.5];
 
 interface Picture {
   tex: PageTexture;
@@ -405,7 +407,7 @@ export class PageEngine {
         const at = { x: box.x, y: box.y, w: Math.round(picture.cssW * view.scale), h: Math.round(picture.cssH * view.scale) };
         this.painter.draw(shown.tex, at, box, radius);
       }
-      if (picture && picture.sig === page.sig && need * TILE_DRAW_EXCESS >= TILE_SCALE) {
+      if (picture && picture.sig === page.sig && need > picture.tier * 1.1 && need * TILE_DRAW_EXCESS >= TILE_SCALE) {
         for (const tile of page.tiles) {
           if (!tile.tex) continue;
           tile.used = now;
@@ -698,28 +700,57 @@ export class PageEngine {
         const main = page.picture;
         if (!blob || !main) return;
         const made: Picture[] = [];
-        // Decoded once; every version is a high-quality downscale of it.
-        const full = await createImageBitmap(blob);
-        for (const tier of SMALL_TIERS) {
-          if (tier >= main.tier - 0.01 || tier >= page.captured) continue;
-          const bitmap = await createImageBitmap(full, { resizeWidth: Math.max(1, Math.round(page.spec.width * tier)), resizeQuality: "high" });
-          if (stale()) {
-            bitmap.close();
-            full.close();
-            for (const m of made) this.painter.release(m.tex);
-            return;
-          }
+        const release = () => {
+          for (const m of made) this.painter.release(m.tex);
+        };
+        const live = () => !stale();
+        const add = async (bitmap: ImageBitmap): Promise<boolean> => {
           const tex = await this.painter.upload(bitmap, bitmap.width > MIPS_ABOVE, stale, () => !this.rested);
           const held = bitmap.width / page.spec.width;
-          bitmap.close();
-          if (!tex) {
-            full.close();
-            for (const m of made) this.painter.release(m.tex);
-            return;
-          }
+          if (!tex) return false;
           made.push({ tex, tier: Math.round(held * 100) / 100, cssW: page.spec.width, cssH: page.spec.height, sig });
+          return true;
+        };
+        // 1. Native photographs at 1x and 1.5x (from disk when they were taken before).
+        let source: ImageBitmap | null = null;
+        for (const tier of NATIVE_TIERS) {
+          if (tier >= main.tier - 0.01 || tier >= page.captured) continue;
+          const name = `${base}-p${tier}.png`;
+          let nativeBlob = await cacheGet(name);
+          if (!nativeBlob) {
+            await this.untilIdle();
+            if (!live()) return release();
+            nativeBlob = await this.photograph(page, null, tier, null);
+            void cachePut(name, nativeBlob);
+          }
+          if (!live()) return release();
+          const bitmap = await createImageBitmap(nativeBlob);
+          const ok = await add(bitmap);
+          if (!ok || !live()) {
+            bitmap.close();
+            source?.close();
+            return release();
+          }
+          // The lowest native one is what the smaller versions are made from.
+          if (!source || bitmap.width < source.width) {
+            source?.close();
+            source = bitmap;
+          } else bitmap.close();
         }
-        full.close();
+        // 2. Smaller versions, a high-quality downscale of the lowest native picture (or of the main one).
+        const from = source ?? (await createImageBitmap(blob));
+        for (const tier of SMALL_TIERS) {
+          if (tier >= from.width / page.spec.width - 0.01) continue;
+          const bitmap = await createImageBitmap(from, { resizeWidth: Math.max(1, Math.round(page.spec.width * tier)), resizeQuality: "high" });
+          const ok = live() && (await add(bitmap));
+          bitmap.close();
+          if (!ok) {
+            from.close();
+            return release();
+          }
+        }
+        from.close();
+        made.sort((x, y) => x.tier - y.tier);
         this.dropSmalls(page);
         page.smalls = made;
         page.smallsSig = sig;
