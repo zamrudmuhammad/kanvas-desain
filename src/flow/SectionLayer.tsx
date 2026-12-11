@@ -65,6 +65,16 @@ function GapSlider({ axis, value, onChange }: { axis: "x" | "y"; value: number; 
 }
 
 /**
+ * The size of a design's label and gap adjuster on screen, as a share of their normal size, for the canvas zoom `z`. They are never
+ * bigger than their normal size (at 100% and above), shrink with the canvas as it is zoomed out, and stop shrinking at CHIP_MIN.
+ * Below CHIP_HIDE the designs are too small to be worked on, so the controls are not drawn at all: otherwise they would swell up
+ * beside the designs, which are tiny by then.
+ */
+export const CHIP_MIN = 0.4;
+export const CHIP_HIDE = 0.12;
+export const chipScale = (z: number) => Math.min(1, Math.max(CHIP_MIN, z));
+
+/**
  * Each design in the project as a named area on the canvas: a soft panel around its pages and, above it, its label (kind, name,
  * number of pages) with Play, Arrange and a flag when its flow has a problem. Dragging the label moves the whole section.
  */
@@ -92,6 +102,8 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
       el.style.width = `${w}px`;
       el.style.height = `${h}px`;
       el.style.setProperty("--z", String(z));
+      el.style.setProperty("--zc", String(chipScale(z)));
+      el.dataset.small = z < CHIP_HIDE ? "1" : "";
       el.style.transform = `translate(${x}px, ${y}px)`;
     });
   });

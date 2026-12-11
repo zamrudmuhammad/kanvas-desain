@@ -6920,6 +6920,12 @@ body:has(.canvas.moving) .design-composer-tray {
   box-shadow: 0 0 0 2px #c9c9ce;
 }
 
+/* Too far out to work on: the label and the gap adjuster are not drawn (see CHIP_HIDE in SectionLayer.tsx). */
+.sec[data-small="1"] > .sec-chip,
+.sec[data-small="1"] > .sec-gap {
+  display: none;
+}
+
 .sec-chip {
   position: absolute;
   left: 0;
@@ -6930,6 +6936,9 @@ body:has(.canvas.moving) .design-composer-tray {
   height: 34px;
   pointer-events: none;
   white-space: nowrap;
+  /* Scaled by the canvas zoom down to CHIP_MIN (see chipScale in SectionLayer.tsx), from its bottom left corner, which stays on the design. */
+  transform: scale(var(--zc, 1));
+  transform-origin: left bottom;
 }
 
 .sec-name,
@@ -7382,7 +7391,9 @@ body:has(.canvas.moving) .design-composer-tray {
   display: flex;
   align-items: center;
   gap: 6px;
-  transform: translateX(-50%);
+  /* The same zoom scale as the label (see .sec-chip), from the middle of its top edge, which stays under the design. */
+  transform: translateX(-50%) scale(var(--zc, 1));
+  transform-origin: center top;
   white-space: nowrap;
   pointer-events: none;
 }
