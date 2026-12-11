@@ -6353,12 +6353,13 @@ body:has(.canvas.moving) .design-composer-tray {
   bottom: -6px;
 }
 
-/* The outline and handle of the page the pointer is over (or is being moved): a blue line around its frame, and a round blue
-   handle on its top-right corner. They are not there otherwise. */
+/* The outline and handle of the page the pointer is over (or is being moved): a soft grey line around its frame, and the Move
+   button above its top-right corner. They are not there otherwise. */
 .dp-hover {
   position: absolute;
   inset: calc(var(--zs, 1) * -62px) calc(var(--zs, 1) * -6px) calc(var(--zs, 1) * -6px);
-  border: 2px solid #5b9bf8;
+  /* A soft solid grey, not the brand blue (the Move button is the blue thing). */
+  border: 2px solid #c9c9ce;
   border-radius: calc(16px * var(--zs, 1));
   pointer-events: none;
 }
