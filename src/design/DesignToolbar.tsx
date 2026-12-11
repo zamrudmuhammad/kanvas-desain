@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SIZE_GROUPS, SIZE_PRESETS } from "../flow/presets";
 import { useLang } from "../i18n";
 import type { DesignScene, DesignSelection, DesignTool } from "./scene";
 
@@ -8,24 +9,20 @@ export interface FramePreset {
   height: number;
 }
 
+/** The sizes to start a frame from: the devices, then every named size (presentation, document, social, ads) with its numbers. */
 export const FRAME_PRESET_GROUPS: { category: string; items: FramePreset[] }[] = [
   {
     category: "Web",
     items: [
       { name: "Desktop", width: 1440, height: 900 },
-      { name: "Tablet", width: 768, height: 1024 },
-      { name: "Mobile", width: 390, height: 844 },
+      { name: "Tablet", width: 834, height: 1194 },
+      { name: "Mobile", width: 440, height: 956 },
     ],
   },
-  {
-    category: "Social Media",
-    items: [
-      { name: "Instagram Post", width: 1080, height: 1080 },
-      { name: "Instagram Story", width: 1080, height: 1920 },
-      { name: "LinkedIn / OG Banner", width: 1200, height: 628 },
-      { name: "YouTube Thumbnail", width: 1280, height: 720 },
-    ],
-  },
+  ...SIZE_GROUPS.map((group) => ({
+    category: group.label,
+    items: SIZE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => ({ name: preset.label, width: preset.width, height: preset.height })),
+  })),
 ];
 
 interface DesignToolbarProps {

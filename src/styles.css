@@ -3181,6 +3181,9 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* Seven groups of sizes now: it scrolls instead of running off the screen. */
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
 }
 
 .design-frame-group {
