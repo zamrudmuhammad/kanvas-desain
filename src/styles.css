@@ -5162,6 +5162,41 @@ html[data-theme="dark"] .ws-stage-blur {
   font-size: 12px;
 }
 
+.md-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--border, rgba(0, 0, 0, 0.1));
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border, rgba(0, 0, 0, 0.08));
+}
+
+.md-table th {
+  background: var(--surface-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-table td:first-child {
+  font-weight: 600;
+}
+
 .md-pre {
   margin: 0;
   padding: 8px 10px;

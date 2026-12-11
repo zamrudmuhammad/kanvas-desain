@@ -37,6 +37,35 @@ function renderInline(text: string): ReactNode[] {
   return nodes;
 }
 
+/** The cells of one table row: split on `|`, but not inside `code` and not on `\|`; the outer pipes are optional. */
+function tableCells(line: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  let inCode = false;
+  const row = line.trim();
+  for (let i = 0; i < row.length; i++) {
+    const char = row[i];
+    if (char === "`") inCode = !inCode;
+    if (char === "\\" && row[i + 1] === "|") {
+      current += "|";
+      i++;
+    } else if (char === "|" && !inCode) {
+      cells.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  cells.push(current.trim());
+  if (row.startsWith("|")) cells.shift();
+  if (row.endsWith("|") && !row.endsWith("\\|")) cells.pop();
+  return cells;
+}
+
+/** `|---|:--:|---:|`: the line under a table's header. */
+const isTableRule = (line: string | undefined) => !!line && line.includes("-") && /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(line) && line.includes("|");
+const startsTable = (lines: string[], at: number) => lines[at].includes("|") && isTableRule(lines[at + 1]);
+
 export function MarkdownText({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
@@ -78,6 +107,42 @@ export function MarkdownText({ text }: { text: string }) {
       continue;
     }
 
+    if (startsTable(lines, i)) {
+      const head = tableCells(line);
+      const align = tableCells(lines[i + 1]).map((cell) => (cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : "left"));
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() !== "" && lines[i].includes("|")) {
+        rows.push(tableCells(lines[i]));
+        i++;
+      }
+      const columns = Math.max(head.length, ...rows.map((row) => row.length));
+      const cell = (value: string | undefined, column: number) => ({ children: renderInline(value ?? ""), style: { textAlign: align[column] ?? "left" } as const });
+      blocks.push(
+        <div key={key++} className="md-table-wrap">
+          <table className="md-table">
+            <thead>
+              <tr>
+                {Array.from({ length: columns }, (_, column) => (
+                  <th key={column} {...cell(head[column], column)} />
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, r) => (
+                <tr key={r}>
+                  {Array.from({ length: columns }, (_, column) => (
+                    <td key={column} {...cell(row[column], column)} />
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
     if (/^\s*[-*]\s+/.test(line)) {
       const items: ReactNode[] = [];
       while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
@@ -113,7 +178,8 @@ export function MarkdownText({ text }: { text: string }) {
       !lines[i].trim().startsWith("```") &&
       !/^(#{1,3})\s+/.test(lines[i].trim()) &&
       !/^\s*[-*]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
+      !/^\s*\d+\.\s+/.test(lines[i]) &&
+      !startsTable(lines, i)
     ) {
       paraLines.push(lines[i]);
       i++;
