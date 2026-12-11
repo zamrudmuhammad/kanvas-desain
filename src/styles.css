@@ -6664,3 +6664,162 @@ body:has(.canvas.moving) .design-composer-tray {
   box-sizing: border-box;
   pointer-events: none;
 }
+
+/* Sections: each design in the project as a soft named area on the Design canvas, with the prototype arrows over its pages. */
+.sec-layer,
+.fl-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.fl-layer {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sec {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border-radius: calc(28px * var(--z, 1));
+}
+
+.sec-back .sec {
+  background: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+.sec-back .sec.selected {
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 0 2px #c9c9ce;
+}
+
+.sec-chip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 34px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.sec-name,
+.sec-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 1px 4px rgba(0, 0, 0, 0.06);
+  color: #404040;
+  font: inherit;
+  font-size: 13px;
+  pointer-events: auto;
+}
+
+.sec-name {
+  min-width: 0;
+  padding: 0 12px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sec-name:active {
+  cursor: grabbing;
+}
+
+.sec-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: #171717;
+}
+
+.sec-meta {
+  color: #8a8a93;
+  font-size: 12px;
+}
+
+.sec-btn {
+  justify-content: center;
+  min-width: 34px;
+  padding: 0 9px;
+  cursor: pointer;
+}
+
+.sec-btn:hover {
+  background: #f4f4f5;
+}
+
+.sec-warn {
+  color: #b45309;
+  background: #fff7ed;
+}
+
+/* Presenting a deck: full screen, each slide at its own size scaled to fit. */
+.present {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #0e0e10;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.present-slide {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 0;
+  background: #ffffff;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.present-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 12px;
+  background: rgba(30, 30, 34, 0.78);
+  color: #d4d4d8;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  cursor: default;
+}
+
+.present:hover .present-bar {
+  opacity: 1;
+}
+
+.present-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  cursor: pointer;
+}

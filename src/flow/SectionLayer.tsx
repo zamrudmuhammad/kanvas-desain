@@ -1,0 +1,116 @@
+import { useRef } from "react";
+import { Icon, type IconName } from "../icons";
+import type { PageCamera } from "../preview/pageEngine";
+import type { LaidSection } from "./sections";
+import type { SectionKind } from "./meta";
+import { useCameraLayer, type View } from "./useCameraLayer";
+
+const KIND_ICON: Record<SectionKind, IconName> = { app: "smartphone", web: "globe", slides: "slides", banner: "image" };
+const KIND_LABEL: Record<SectionKind, string> = { app: "App", web: "Web", slides: "Slides", banner: "Banners" };
+
+interface SectionLayerProps {
+  /** `back` is the soft area behind the pages; `front` is the label with its buttons, above them. */
+  part: "back" | "front";
+  sections: LaidSection[];
+  camera: PageCamera;
+  selectedId: string | null;
+  /** How many things are wrong with each section's flow. */
+  issues: Record<string, number>;
+  onSelect: (id: string) => void;
+  /** Where a section was dropped, as how far it moved in canvas pixels. */
+  onMove: (id: string, dx: number, dy: number) => void;
+  onArrange: (id: string) => void;
+  onPlay: (id: string) => void;
+  onFix: (id: string) => void;
+}
+
+/**
+ * Each design in the project as a named area on the canvas: a soft panel around its pages and, above it, its label (kind, name,
+ * number of pages) with Play, Arrange and a flag when its flow has a problem. Dragging the label moves the whole section.
+ */
+export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix }: SectionLayerProps) {
+  const drag = useRef<{ id: string; x: number; y: number; scale: number; el: HTMLElement } | null>(null);
+  const box = useCameraLayer<HTMLDivElement>(camera, (view: View, room) => {
+    const layer = box.current;
+    if (!layer) return;
+    const z = view.scale;
+    layer.querySelectorAll<HTMLElement>("[data-sec]").forEach((el) => {
+      const item = sections.find((entry) => entry.section.id === el.dataset.sec);
+      if (!item) return;
+      const { rect } = item;
+      const x = view.x + rect.x * z;
+      const y = view.y + rect.y * z;
+      const w = rect.width * z;
+      const h = rect.height * z;
+      const visible = x < layer.clientWidth + room.x && y < layer.clientHeight + room.y && x + w > -room.x && y + h > -room.y;
+      el.style.display = visible ? "" : "none";
+      if (!visible) return;
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+      el.style.setProperty("--z", String(z));
+      el.style.transform = `translate(${x}px, ${y}px)`;
+    });
+  });
+
+  return (
+    <div ref={box} className={part === "back" ? "sec-layer sec-back" : "sec-layer sec-front"} aria-hidden={part === "back" ? true : undefined}>
+      {sections.map(({ section }) => {
+        const problems = issues[section.id] ?? 0;
+        return (
+          <div key={section.id} data-sec={section.id} className={section.id === selectedId ? "sec selected" : "sec"}>
+            {part === "front" && (
+              <div className="sec-chip">
+                <button
+                  type="button"
+                  className="sec-name"
+                  title={`${section.name}: drag to move this design; click to select it`}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    const el = (event.currentTarget.closest("[data-sec]") as HTMLElement) ?? event.currentTarget;
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    drag.current = { id: section.id, x: event.clientX, y: event.clientY, scale: camera.latest.current.scale, el };
+                    onSelect(section.id);
+                  }}
+                  onPointerMove={(event) => {
+                    const state = drag.current;
+                    if (!state || event.buttons !== 1) return;
+                    state.el.style.translate = `${event.clientX - state.x}px ${event.clientY - state.y}px`;
+                  }}
+                  onPointerUp={(event) => {
+                    const state = drag.current;
+                    drag.current = null;
+                    if (!state) return;
+                    state.el.style.translate = "";
+                    const dx = (event.clientX - state.x) / state.scale;
+                    const dy = (event.clientY - state.y) / state.scale;
+                    if (Math.abs(dx) + Math.abs(dy) > 3 / state.scale) onMove(state.id, dx, dy);
+                  }}
+                >
+                  <Icon name={KIND_ICON[section.kind]} size={14} />
+                  <span className="sec-title">{section.name}</span>
+                  <span className="sec-meta">
+                    {KIND_LABEL[section.kind]} · {section.pages.length}
+                  </span>
+                </button>
+                {problems > 0 && (
+                  <button type="button" className="sec-btn sec-warn" data-tooltip={`${problems} flow ${problems === 1 ? "issue" : "issues"}: ask the agent to fix`} onClick={() => onFix(section.id)}>
+                    <Icon name="alert" size={14} />
+                    <span>{problems}</span>
+                  </button>
+                )}
+                {section.kind !== "banner" && (
+                  <button type="button" className="sec-btn" data-tooltip={section.kind === "slides" ? "Present" : "Play prototype"} aria-label="Play" onClick={() => onPlay(section.id)}>
+                    <Icon name="play" size={13} />
+                  </button>
+                )}
+                <button type="button" className="sec-btn" data-tooltip="Arrange pages in order" aria-label="Arrange" onClick={() => onArrange(section.id)}>
+                  <Icon name="layout" size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

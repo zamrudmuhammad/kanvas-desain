@@ -28,6 +28,9 @@ import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./
 import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
 import { buildEdges, checkFlow, describeProject } from "./flow/graph";
 import { DESIGN_RULES } from "./flow/instructions";
+import { FlowLayer } from "./flow/FlowLayer";
+import { SectionLayer } from "./flow/SectionLayer";
+import { Presentation } from "./flow/Presentation";
 import { buildSections, exactSizes, layoutSections } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
@@ -606,6 +609,18 @@ export default function App() {
   const flowIssues = useMemo(() => (everyPageMeasured ? checkFlow(flowPages, sections) : []), [flowPages, sections, everyPageMeasured]);
   const projectMap = useMemo(() => describeProject(flowPages, sections, flowIssues), [flowPages, sections, flowIssues]);
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
+  /** The design (section) the user has selected by its label on the canvas. */
+  const [designSectionId, setDesignSectionId] = useState<string | null>(null);
+  /** The deck being presented full screen, by section id. */
+  const [presenting, setPresenting] = useState<string | null>(null);
+  useEffect(() => {
+    if (designPageKey !== null) setDesignSectionId(null);
+  }, [designPageKey]);
+  const issuesBySection = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const issue of flowIssues) counts[issue.sectionId] = (counts[issue.sectionId] ?? 0) + 1;
+    return counts;
+  }, [flowIssues]);
   /** The page the pointer is over. Leaving is delayed a moment, so the pointer can go from the page to its move handle. */
   const [designHoverKey, setDesignHoverKey] = useState<string | null>(null);
   const hoverTimer = useRef(0);
@@ -658,6 +673,7 @@ export default function App() {
     (canvasMode === "live" && !contextDismissed && !selectedDesignFrame ? (placed[0] ?? null) : null);
 
   // An HTML page picked on the Design canvas (not a drawn frame): it is the agent's context like a frame is.
+  const selectedDesignSection = canvasMode === "frame" && designSectionId ? sectionLayout.laid.find((item) => item.section.id === designSectionId) : undefined;
   const selectedDesignPage =
     canvasMode === "frame" && designPageKey ? designPlaced.find((item) => item.key === designPageKey && item.page !== undefined) : undefined;
 
@@ -698,6 +714,17 @@ export default function App() {
                   ? `Design Frame · ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}`
                   : `${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}`,
               promptInfo: `The vector Design Frame the user has selected: "${selectedDesignFrame.name}" (id="${selectedDesignFrame.id}", ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}, fill ${selectedDesignFrame.fill}, ${selectedDesignFrame.children.length} elements).`,
+            }
+        : selectedDesignSection
+          ? {
+              key: `design-section:${selectedDesignSection.section.id}`,
+              kind: "design",
+              label: selectedDesignSection.section.name,
+              meta: `${selectedDesignSection.section.kind} · ${selectedDesignSection.section.pages.length} pages`,
+              promptInfo: `The user has selected the design "${selectedDesignSection.section.name}" [${selectedDesignSection.section.kind}] on the Design canvas. Its pages, in flow order: ${selectedDesignSection.section.pages
+                .map((key) => designPlaced.find((item) => item.key === key)?.page)
+                .filter(Boolean)
+                .join(", ")}. When the user says "this app", "this design" or "this flow" they mean it: edit those files, and any new screen for it joins the same section with the next kanvas:order.`,
             }
         : selectedDesignPage
           ? {
@@ -745,7 +772,54 @@ export default function App() {
     canvas.current?.focus({ x: target.x, y: 0, width: target.width, height: target.height });
   };
 
+  const presentedDeck = useMemo(() => {
+    const item = presenting === null ? undefined : sectionLayout.laid.find((entry) => entry.section.id === presenting);
+    if (!item) return null;
+    const slides = item.section.pages.flatMap((key) => {
+      const page = designPlaced.find((entry) => entry.key === key);
+      const html = page?.page ? preview.htmls[page.page] : undefined;
+      return page && html !== undefined ? [{ key, file: page.page as string, html, width: page.width, height: page.height }] : [];
+    });
+    return { section: item.section, slides };
+  }, [presenting, sectionLayout, designPlaced, preview.htmls]);
+
+  const sectionHandlers = {
+    onSelect: (id: string) => {
+      setDesignSectionId(id);
+      setDesignPageKey(null);
+      setDesignSelection([]);
+    },
+    onMove: (id: string, dx: number, dy: number) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      if (item) frames.moveSection(id, item.origin, dx, dy, item.section.pages);
+    },
+    onArrange: (id: string) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      if (item) frames.arrangeSection(item.section.pages);
+    },
+    onPlay: (id: string) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      if (!item) return;
+      if (item.section.kind === "slides") {
+        setPresenting(id);
+        return;
+      }
+      setActiveKey(item.section.pages[0] ?? null);
+      setCanvasMode("live");
+    },
+    onFix: (id: string) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      if (!item) return;
+      dispatchSendOrSteer("send", `Fix the flow issues of the design "${item.section.name}" listed in the project map (broken links, pages nothing links to, pages that lead nowhere). Keep the visual design as it is.`);
+    },
+  };
+
   const zoomSelection = () => {
+    if (canvasMode === "frame" && selectedDesignSection) {
+      const { rect } = selectedDesignSection;
+      canvas.current?.focus({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
+      return;
+    }
     if (canvasMode === "frame") {
       if (selectedDesignChild && selectedDesignFrame) {
         canvas.current?.focus({
@@ -1078,13 +1152,17 @@ export default function App() {
                 onZoomSelection={zoomSelection}
                 onBackgroundClick={() => {
                   setActiveKey(null);
+                  setDesignSectionId(null);
                   setDesignPageKey(null);
                   setDesignSelection([]);
                 }}
                 renderOverlay={(camera) => (
                   <>
+                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
                     <PageLayer items={designPlaced} htmls={preview.htmls} camera={camera} />
+                    <FlowLayer edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
+                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageChrome
                       items={designPlaced}
                       selectedKey={designPageKey}
@@ -1529,6 +1607,9 @@ export default function App() {
           onClose={() => setAnnotateOpen(false)}
           onAttach={handleAnnotateAttach}
         />
+      )}
+      {presenting !== null && presentedDeck && (
+        <Presentation name={presentedDeck.section.name} slides={presentedDeck.slides} onClose={() => setPresenting(null)} />
       )}
     </div>
   );
