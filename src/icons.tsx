@@ -8,6 +8,7 @@ const PATHS = {
   arrowUp: "M12 19V5M5 12l7-7 7 7",
   stop: "M7 7h10v10H7z",
   chevronDown: "M6 9l6 6 6-6",
+  move: "M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20",
   chevronUp: "M6 15l6-6 6 6",
   copy: "M9 9h11v11H9zM5 15V5h10",
   monitor: "M3 5h18v12H3zM8 21h8M12 17v4",

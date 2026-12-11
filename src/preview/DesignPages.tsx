@@ -6,7 +6,7 @@ import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
 import { DESIGN_DEVICES, deviceOfWidth } from "./frames";
 import { SceneEngine, pageSignature } from "../scene/sceneEngine";
 import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
-import type { DesignBox, PlacedFrame } from "./frames";
+import type { PlacedFrame } from "./frames";
 
 /** Fired while a frame is dragged or resized, so the screen-space labels follow it. */
 const MOVE_EVENT = "design-page-move";
@@ -140,13 +140,16 @@ interface DesignPageChromeProps {
   camera: PageCamera;
   /** Picks the device (its width) of a page. */
   onWidth: (key: string, width: number) => void;
+  /** The page's new position, once a move ends. */
+  onMove: (key: string, position: { x: number; y: number }) => void;
+  onSelect: (key: string) => void;
 }
 
 /**
  * Labels and the selection ring of the pages. They live above the canvas, in screen pixels, instead of inside the scaled
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
-export function DesignPageChrome({ items, selectedKey, camera, onWidth }: DesignPageChromeProps) {
+export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, onSelect }: DesignPageChromeProps) {
   const [menuKey, setMenuKey] = useState<string | null>(null);
   // The device menu closes on a press anywhere outside it (and its button), on Escape, and when another page is picked.
   useEffect(() => {
@@ -274,6 +277,36 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
     place();
   });
 
+  /** Moves a page by its handle: the page follows the pointer, and its new position is kept when the pointer is let go. */
+  const startMove = (event: PointerEvent<HTMLElement>, item: PlacedFrame) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    onSelect(item.key);
+    const element = document.querySelector<HTMLElement>(`.canvas-world .design-page[data-key="${CSS.escape(item.key)}"]`);
+    if (!element) return;
+    const scale = camera.latest.current.scale || 1;
+    const start = { x: event.clientX, y: event.clientY, px: item.x, py: item.y };
+    let next = { x: item.x, y: item.y };
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const move = (e: globalThis.PointerEvent) => {
+      next = { x: start.px + (e.clientX - start.x) / scale, y: start.py + (e.clientY - start.y) / scale };
+      element.style.setProperty("--fx", `${next.x}px`);
+      element.style.setProperty("--fy", `${next.y}px`);
+      window.dispatchEvent(new Event(MOVE_EVENT));
+    };
+    const end = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+      if (next.x !== item.x || next.y !== item.y) onMove(item.key, { x: Math.round(next.x), y: Math.round(next.y) });
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  };
+
   /** The device button and its menu: it lives in the frame's bar and nowhere else. */
   const deviceChip = (item: PlacedFrame) => (
     <>
@@ -343,6 +376,15 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
               {selected && <span className="dp-size">{Math.round(item.width)}×{Math.round(item.height)}</span>}
             </div>
             {selected && <div className="dp-bar-slot">{deviceChip(item)}</div>}
+            <button
+              type="button"
+              className="dp-move"
+              aria-label="Geser halaman"
+              title="Geser halaman"
+              onPointerDown={(event) => startMove(event, item)}
+            >
+              <Icon name="move" size={16} />
+            </button>
           </div>
         );
       })}
@@ -354,17 +396,17 @@ interface DesignPagesProps {
   items: PlacedFrame[];
   htmls: Record<string, string>;
   selectedKey: string | null;
-  /** True while Space is held: the canvas pans instead of the frame moving. */
+  /** True while Space is held: the canvas pans instead of the press picking a page. */
   panning: boolean;
   onSelect: (key: string) => void;
-  onBox: (key: string, box: DesignBox) => void;
 }
 
 /**
- * HTML pages on the Design canvas. They are paused (no animation or video), can be dragged to move, and resized from the
- * bottom edge or the bottom-right corner. Live URLs and dev servers are not shown here: they only live in Live Web.
+ * HTML pages on the Design canvas. They are paused (no animation or video). A press on a page only picks it: moving it is
+ * done with the handle at the corner of its frame (see DesignPageChrome), never by dragging the page itself. Live URLs and
+ * dev servers are not shown here: they only live in Live Web.
  */
-export function DesignPages({ items, htmls, selectedKey, panning, onSelect, onBox }: DesignPagesProps) {
+export function DesignPages({ items, htmls, selectedKey, panning, onSelect }: DesignPagesProps) {
   return (
     <>
       {items.map((item) => (
@@ -375,7 +417,6 @@ export function DesignPages({ items, htmls, selectedKey, panning, onSelect, onBo
           selected={item.key === selectedKey}
           panning={panning}
           onSelect={onSelect}
-          onBox={onBox}
         />
       ))}
     </>
@@ -388,50 +429,14 @@ interface DesignPageProps {
   selected: boolean;
   panning: boolean;
   onSelect: (key: string) => void;
-  onBox: (key: string, box: DesignBox) => void;
 }
 
-function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPageProps) {
+function DesignPage({ item, html, selected, panning, onSelect }: DesignPageProps) {
   const root = useRef<HTMLDivElement>(null);
-  const begin = (event: PointerEvent<HTMLElement>) => {
-    const el = root.current;
-    if (event.button !== 0 || panning || !el) return;
+  const press = (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || panning) return;
     event.stopPropagation();
-    event.preventDefault();
     onSelect(item.key);
-
-    const world = el.parentElement;
-    const scale = Number(world && getComputedStyle(world).getPropertyValue("--s")) || 1;
-    const start = { x: event.clientX, y: event.clientY, box: { x: item.x, y: item.y, w: item.width, h: item.height } };
-    const next = { ...start.box };
-    let moved = false;
-
-    const target = event.currentTarget;
-    target.setPointerCapture(event.pointerId);
-
-    const onMove = (e: globalThis.PointerEvent) => {
-      if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 3) return;
-      moved = true;
-      const dx = (e.clientX - start.x) / scale;
-      const dy = (e.clientY - start.y) / scale;
-      next.x = start.box.x + dx;
-      next.y = start.box.y + dy;
-      el.style.setProperty("--fx", `${next.x}px`);
-      el.style.setProperty("--fy", `${next.y}px`);
-      window.dispatchEvent(new Event(MOVE_EVENT));
-    };
-
-    const end = () => {
-      target.removeEventListener("pointermove", onMove);
-      target.removeEventListener("pointerup", end);
-      target.removeEventListener("pointercancel", end);
-      if (!moved) return;
-      onBox(item.key, { x: Math.round(next.x), y: Math.round(next.y) });
-    };
-
-    target.addEventListener("pointermove", onMove);
-    target.addEventListener("pointerup", end);
-    target.addEventListener("pointercancel", end);
   };
 
   const vars = {
@@ -447,10 +452,10 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       data-key={item.key}
       className={selected ? "frame design-page selected" : "frame design-page"}
       style={vars}
-      onPointerDown={begin}
+      onPointerDown={press}
     >
       {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout.
-          Its frame (the bar above and the margin around) is part of it for pressing and dragging. */}
+          Its frame (the bar above and the margin around) is part of it for pressing. */}
       <div className="design-page-hit" />
       {html === undefined && (
         <div className="design-page-empty">

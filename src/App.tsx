@@ -986,6 +986,11 @@ export default function App() {
                       selectedKey={designPageKey}
                       camera={camera}
                       onWidth={(key, width) => frames.setDesignBox(key, { width })}
+                      onMove={(key, position) => frames.setDesignBox(key, position)}
+                      onSelect={(key) => {
+                        setDesignPageKey(key);
+                        setDesignSelection([]);
+                      }}
                     />
                   </>
                 )}
@@ -1255,7 +1260,6 @@ export default function App() {
                     setDesignPageKey(key);
                     setDesignSelection([]);
                   }}
-                  onBox={frames.setDesignBox}
                 />
               </Canvas>
             ) : (

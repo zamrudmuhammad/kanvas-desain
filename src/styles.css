@@ -4360,7 +4360,8 @@ html[data-theme="dark"] .ws-stage-blur {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  /* Leaves room for the move handle at the right end of this row. */
+  max-width: calc(100% - 36px);
   min-width: 0;
   height: 22px;
   font-size: 13px;
@@ -4410,7 +4411,7 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .frame.design-page {
-  cursor: grab;
+  cursor: default;
   /* The world itself does not take pointer events; the page boxes in it do. */
   pointer-events: auto;
 }
@@ -6350,4 +6351,39 @@ body:has(.canvas.moving) .design-composer-tray {
   right: -6px;
   top: -62px;
   bottom: -6px;
+}
+
+/* The handle that moves a page: a blue square at the top-right corner of its frame, level with the label. */
+.dp-move {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px + var(--zs, 1) * 62px);
+  width: 28px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+  cursor: grab;
+  pointer-events: auto;
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35);
+}
+
+.dp-move:hover {
+  background: #1d4fd8;
+}
+
+.dp-move:active {
+  cursor: grabbing;
+}
+
+/* A frame only a few pixels wide on screen has no room for it. */
+@container (max-width: 90px) {
+  .dp-move {
+    display: none;
+  }
 }
