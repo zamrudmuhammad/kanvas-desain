@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Thumb } from "./pageThumbs";
+import { thumbUrl } from "./pageThumbs";
 
 interface PageMapProps {
   /** The page's frame: what it shows now is the window on the map. */
   frame: HTMLIFrameElement | null;
   /** Changes when the frame has loaded a page (its document is new). */
   loaded: number;
-  thumb: Thumb | undefined;
+  /** The page's html and a name for it: the map photographs it at the size the device shows it. */
+  html: string | undefined;
+  pageKey: string;
   /** The element the map may use the height of. */
   stage: HTMLElement | null;
 }
@@ -31,7 +33,7 @@ const read = (frame: HTMLIFrameElement | null): Metrics | null => {
  * A picture of the whole page beside the device, with a window on the part the screen shows now. Pressing or dragging on it
  * scrolls the page there: a quick way to reach a section of a long page.
  */
-export function PageMap({ frame, loaded, thumb, stage }: PageMapProps) {
+export function PageMap({ frame, loaded, html, pageKey, stage }: PageMapProps) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [room, setRoom] = useState(0);
   const map = useRef<HTMLDivElement>(null);
@@ -69,11 +71,31 @@ export function PageMap({ frame, loaded, thumb, stage }: PageMapProps) {
     };
   }, [frame, loaded]);
 
+  const width = metrics?.width ?? 0;
+  // Rounded, and made after the page has stopped growing, so a page still loading pictures is not photographed again and again.
+  const total = Math.round((metrics?.total ?? 0) / 16) * 16;
+  const [picture, setPicture] = useState<{ url: string; total: number; width: number } | null>(null);
+  useEffect(() => {
+    if (html === undefined || width === 0 || total === 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      thumbUrl({ key: `map:${pageKey}`, html, width, height: total })
+        .then((url) => {
+          if (!cancelled && url) setPicture({ url, total, width });
+        })
+        .catch(() => {});
+    }, 500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [html, pageKey, width, total]);
+
   if (!metrics || metrics.total <= metrics.shown + 4 || metrics.width === 0) return null;
 
   const ratio = metrics.total / metrics.width;
   const height = Math.max(80, Math.min(room - 48, MAP_WIDTH * ratio));
-  const width = Math.max(28, Math.min(MAP_WIDTH, height / ratio));
+  const mapWidth = Math.max(28, Math.min(MAP_WIDTH, height / ratio));
   const windowTop = (metrics.top / metrics.total) * height;
   const windowHeight = Math.max(8, (metrics.shown / metrics.total) * height);
 
@@ -89,7 +111,7 @@ export function PageMap({ frame, loaded, thumb, stage }: PageMapProps) {
     <div
       ref={map}
       className="page-map"
-      style={{ width, height }}
+      style={{ width: mapWidth, height }}
       aria-label="Peta halaman"
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -99,7 +121,8 @@ export function PageMap({ frame, loaded, thumb, stage }: PageMapProps) {
         if (event.buttons === 1) goTo(event.clientY);
       }}
     >
-      {thumb && <img src={thumb.url} alt="" draggable={false} />}
+      {/* Only a picture of this very page at this size fits the map: otherwise it would be squeezed. */}
+      {picture && picture.width === width && Math.abs(picture.total - total) < 32 && <img src={picture.url} alt="" draggable={false} />}
       <span className="pm-dim" style={{ top: 0, height: windowTop }} />
       <span className="pm-dim" style={{ top: windowTop + windowHeight, bottom: 0 }} />
       <span className="pm-window" style={{ top: windowTop, height: windowHeight }} />

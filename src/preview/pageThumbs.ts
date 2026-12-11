@@ -41,7 +41,8 @@ function inQueue<T>(job: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function thumbUrl(page: ThumbPage): Promise<string | null> {
+/** The thumbnail of one page at the width and height given (the page map asks for the size the device really shows). */
+export async function thumbUrl(page: ThumbPage): Promise<string | null> {
   if (page.html === undefined) return null;
   const html = prepareFrameHtml(page.html);
   const name = `${await contentKey(html, page.width, page.height)}-t.jpg`;

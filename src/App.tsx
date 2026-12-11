@@ -1322,7 +1322,6 @@ export default function App() {
                 placed={placed}
                 toolbarTarget={toolbarSlot}
                 htmls={preview.htmls}
-                thumbs={pageThumbs}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
                 annotateOpen={annotateOpen}

@@ -5,7 +5,6 @@ import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
 import { PageMap } from "./PageMap";
-import type { Thumb } from "./pageThumbs";
 import { StylesPanel } from "../design-system";
 import { prepareFrameHtml } from "./motion";
 
@@ -34,8 +33,6 @@ interface WebStudioProps {
   /** Header slot where the Live Web toolbar is rendered. */
   toolbarTarget: HTMLElement | null;
   htmls: Record<string, string>;
-  /** Pictures of the pages: the one of the open page is the map beside the device. */
-  thumbs: Record<string, Thumb>;
   projectDir: string;
   selectedKey: string | null;
   annotateOpen: boolean;
@@ -65,7 +62,6 @@ export function WebStudio({
   placed,
   toolbarTarget,
   htmls,
-  thumbs,
   projectDir,
   selectedKey,
   annotateOpen,
@@ -854,7 +850,7 @@ export function WebStudio({
             </div>
             {active?.kind === "design" && viewport !== "desktop" && (
               <div className={viewport === "mobile" ? "page-map-slot phone" : "page-map-slot tablet"}>
-                <PageMap frame={iframeRef.current} loaded={frameLoads} thumb={thumbs[active.key]} stage={stageEl} />
+                <PageMap frame={iframeRef.current} loaded={frameLoads} html={activeHtml} pageKey={active.key} stage={stageEl} />
               </div>
             )}
           </div>
