@@ -6705,7 +6705,6 @@ body:has(.canvas.moving) .design-composer-tray {
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
   height: 34px;
   pointer-events: none;
   white-space: nowrap;
@@ -6742,6 +6741,7 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .sec-title {
   min-width: 0;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
@@ -6822,4 +6822,43 @@ body:has(.canvas.moving) .design-composer-tray {
   background: rgba(255, 255, 255, 0.1);
   color: inherit;
   cursor: pointer;
+}
+
+.dp-device-static {
+  cursor: default;
+  pointer-events: none;
+}
+
+.pr-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pr-group + .pr-group {
+  margin-top: 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.pr-section {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* A slide or an ad in Live Web: its own size, scaled to fit, centred, with a hairline like a card. */
+.ws-frame-wrap.fixed {
+  flex: none;
+  margin: auto;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 4px 16px rgba(0, 0, 0, 0.08);
 }

@@ -33,6 +33,8 @@ interface WebStudioProps {
   /** Header slot where the Live Web toolbar is rendered. */
   toolbarTarget: HTMLElement | null;
   htmls: Record<string, string>;
+  /** Pages with an exact size (a slide, an ad): shown at that size, scaled to fit. */
+  fixedSizes: Record<string, { width: number; height: number }>;
   projectDir: string;
   selectedKey: string | null;
   annotateOpen: boolean;
@@ -62,6 +64,7 @@ export function WebStudio({
   placed,
   toolbarTarget,
   htmls,
+  fixedSizes,
   projectDir,
   selectedKey,
   annotateOpen,
@@ -186,6 +189,19 @@ export function WebStudio({
     active?.kind === "design" && active.page !== undefined
       ? htmls[active.page]
       : undefined;
+
+  // A slide or an ad is shown at the size it says, as large as the stage lets it be.
+  const fixedSize = active?.kind === "design" ? fixedSizes[active.key] : undefined;
+  const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    if (!stageEl) return;
+    const measure = () => setStageBox({ width: stageEl.clientWidth, height: stageEl.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stageEl);
+    return () => observer.disconnect();
+  }, [stageEl]);
+  const fixedScale = fixedSize && stageBox.width > 0 ? Math.min(1, (stageBox.width - 48) / fixedSize.width, (stageBox.height - 48) / fixedSize.height) : 1;
 
   // A page that says which device it is for (`kanvas:device`) opens at that viewport; the user can still change it.
   const askedDevice = deviceFromHtml(activeHtml)?.id;
@@ -767,7 +783,10 @@ export function WebStudio({
                 urlInputRef.current?.blur();
               }}
             />
-            <div className={viewport === "mobile" ? "ws-frame-wrap phone" : viewport === "tablet" ? "ws-frame-wrap tablet" : "ws-frame-wrap"} style={{ maxWidth: VIEWPORT_WIDTHS[viewport] }}>
+            <div
+              className={fixedSize ? "ws-frame-wrap fixed" : viewport === "mobile" ? "ws-frame-wrap phone" : viewport === "tablet" ? "ws-frame-wrap tablet" : "ws-frame-wrap"}
+              style={fixedSize ? { width: fixedSize.width * fixedScale, height: fixedSize.height * fixedScale, maxWidth: "none" } : { maxWidth: VIEWPORT_WIDTHS[viewport] }}
+            >
               {!active ? (
                 <div className="empty">
                   <div className="empty-mark">
@@ -794,6 +813,7 @@ export function WebStudio({
                     srcDoc={prepareFrameHtml(activeHtml)}
                     sandbox="allow-scripts allow-same-origin"
                     className="ws-iframe"
+                    style={fixedSize ? { width: fixedSize.width, height: fixedSize.height, flex: "none", transform: `scale(${fixedScale})`, transformOrigin: "0 0" } : undefined}
                     onLoad={() => {
                       const frame = iframeRef.current;
                       if (!frame) return;
@@ -848,7 +868,7 @@ export function WebStudio({
                 </div>
               )}
             </div>
-            {active?.kind === "design" && viewport !== "desktop" && (
+            {active?.kind === "design" && viewport !== "desktop" && !fixedSize && (
               <div className={viewport === "mobile" ? "page-map-slot phone" : "page-map-slot tablet"}>
                 <PageMap frame={iframeRef.current} loaded={frameLoads} html={activeHtml} pageKey={active.key} stage={stageEl} deviceHeight={viewport === "mobile" ? 980 : 1226} />
               </div>

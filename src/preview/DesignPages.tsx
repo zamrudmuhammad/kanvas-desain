@@ -315,7 +315,16 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
   };
 
   /** The device button and its menu: it lives in the frame's bar and nowhere else. */
-  const deviceChip = (item: PlacedFrame) => (
+  const deviceChip = (item: PlacedFrame) =>
+    item.fixed ? (
+      // A slide or an ad has the size it says: nothing to pick.
+      <span className="dp-device dp-device-static" title="Exact size, set by the page (kanvas:size)">
+        <span className="dp-device-px">
+          {Math.round(item.width)}×{Math.round(item.height)}
+        </span>
+      </span>
+    ) : (
+
     <>
       <button
         type="button"
@@ -324,7 +333,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
         aria-expanded={menuKey === item.key}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
-        title="Pilih perangkat (lebar). Tinggi mengikuti isi halaman."
+        title="Choose the device (width). The height follows the page's content."
       >
         <span>{deviceOfWidth(item.width).label}</span>
         <span className="dp-device-px">{Math.round(item.width)}</span>
@@ -351,7 +360,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
         </div>
       )}
     </>
-  );
+    );
 
   return (
     <div ref={box} className="dp-chrome-layer">
@@ -389,8 +398,8 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
                 <button
                   type="button"
                   className="dp-move"
-                  aria-label="Geser halaman"
-                  title="Geser halaman"
+                  aria-label="Move page"
+                  title="Move page"
                   onPointerDown={(event) => startMove(event, item)}
                   onPointerEnter={() => onHover(item.key)}
                   onPointerLeave={() => onHover(null)}

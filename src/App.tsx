@@ -517,7 +517,7 @@ export default function App() {
   );
   /** The designs in this project: pages grouped by what they say about themselves (kanvas:section, kind, order). */
   const sections = useMemo(() => buildSections(pageFiles), [pageFiles]);
-  const exact = useMemo(() => exactSizes(pageFiles, sections), [pageFiles, sections]);
+  const exact = useMemo(() => exactSizes(pageFiles), [pageFiles]);
   /** Pages with their size: a device width (the one they ask for, or the one the user picked), or the exact size of a slide or an ad. */
   const designWidths = useMemo(() => {
     const kindOf = new Map<string, string>();
@@ -1449,6 +1449,7 @@ export default function App() {
               </Canvas>
               <PageRail
                 pages={designPlaced}
+                sections={sections}
                 activeKey={designPageKey}
                 thumbs={pageThumbs}
                 onSelect={(key) => {
@@ -1465,6 +1466,7 @@ export default function App() {
                 placed={placed}
                 toolbarTarget={toolbarSlot}
                 htmls={preview.htmls}
+                fixedSizes={exact}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
                 annotateOpen={annotateOpen}
@@ -1480,6 +1482,7 @@ export default function App() {
               />
               <PageRail
                 pages={placed.filter((item) => item.kind === "design")}
+                sections={sections}
                 activeKey={currentKey}
                 thumbs={pageThumbs}
                 onSelect={(key) => {

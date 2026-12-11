@@ -96,15 +96,16 @@ export function buildSections(pages: { key: string; file: string; html: string |
   });
 }
 
-/** The exact size a page has (a slide or an ad), if its kind is one that has one. */
-export function exactSizes(pages: { key: string; file: string; html: string | undefined }[], sections: Section[]): Record<string, { width: number; height: number }> {
-  const kindOf = new Map<string, SectionKind>();
-  for (const section of sections) for (const key of section.pages) kindOf.set(key, section.kind);
+/**
+ * The exact size a page has (a slide or an ad). Only a page that says so gets one: a page that merely looks like a deck from its
+ * file name keeps the width of its device and the height of its content, so nothing is cut off.
+ */
+export function exactSizes(pages: { key: string; file: string; html: string | undefined }[]): Record<string, { width: number; height: number }> {
   const sizes: Record<string, { width: number; height: number }> = {};
   for (const page of pages) {
-    const kind = kindOf.get(page.key);
-    if (!kind) continue;
-    const size = fixedSizeOf(parsePageMeta(page.html), kind);
+    const meta = parsePageMeta(page.html);
+    const kind = meta.kind;
+    const size = meta.size ?? (kind === "slides" || kind === "banner" ? fixedSizeOf(meta, kind) : undefined);
     if (size) sizes[page.key] = size;
   }
   return sizes;

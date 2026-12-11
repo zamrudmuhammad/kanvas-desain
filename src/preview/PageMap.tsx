@@ -116,7 +116,7 @@ export function PageMap({ frame, loaded, html, pageKey, stage, deviceHeight }: P
       ref={map}
       className="page-map"
       style={{ width: mapWidth, height }}
-      aria-label="Peta halaman"
+      aria-label="Page map"
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
         goTo(event.clientY);

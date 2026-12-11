@@ -5,8 +5,16 @@ interface RailPage {
   page?: string;
 }
 
+interface RailSection {
+  id: string;
+  name: string;
+  pages: string[];
+}
+
 interface PageRailProps {
   pages: RailPage[];
+  /** The designs the pages belong to: the rail shows them one under another, each with its name. */
+  sections?: RailSection[];
   activeKey: string | null;
   thumbs: Record<string, Thumb>;
   onSelect: (key: string) => void;
@@ -16,11 +24,19 @@ interface PageRailProps {
  * The pages of the project down the right edge, each as the picture of the page itself. There is no panel behind them: the
  * thumbnails sit straight on the canvas, with only a hairline and a soft shadow to set them off.
  */
-export function PageRail({ pages, activeKey, thumbs, onSelect }: PageRailProps) {
+export function PageRail({ pages, sections, activeKey, thumbs, onSelect }: PageRailProps) {
   if (pages.length === 0) return null;
+  const byKey = new Map(pages.map((page) => [page.key, page]));
+  const groups = (sections ?? [])
+    .map((section) => ({ id: section.id, name: section.name, items: section.pages.flatMap((key) => byKey.get(key) ?? []) }))
+    .filter((group) => group.items.length > 0);
+  if (groups.length === 0) groups.push({ id: "all", name: "", items: pages });
   return (
-    <nav className="page-rail" aria-label="Halaman">
-      {pages.map((item) => {
+    <nav className="page-rail" aria-label="Pages">
+      {groups.map((group) => (
+        <div key={group.id} className="pr-group">
+          {group.name && groups.length > 1 && <span className="pr-section">{group.name}</span>}
+          {group.items.map((item) => {
         const thumb = thumbs[item.key];
         const name = item.page ?? "";
         return (
@@ -39,6 +55,8 @@ export function PageRail({ pages, activeKey, thumbs, onSelect }: PageRailProps) 
           </button>
         );
       })}
+        </div>
+      ))}
     </nav>
   );
 }
