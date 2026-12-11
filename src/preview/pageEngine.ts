@@ -14,7 +14,7 @@ import { prepareFrameHtml } from "./motion";
 import { cacheGet, cachePut, contentKey } from "./pageCache";
 import { PageGL, type PageTexture, type Rect } from "./pageGL";
 import type { PageStage } from "./pageStage";
-import { devLog, pageStats, setPageStatus } from "./paintTiming";
+import { pageStats, setPageStatus } from "./paintTiming";
 
 export interface PageSpec {
   key: string;
@@ -642,7 +642,7 @@ export class PageEngine {
             if (stale()) return;
             const started = performance.now();
             blob = await this.photograph(page, null, scale, null);
-            devLog(`[snap] photographed ${page.spec.key} picture in ${Math.round(performance.now() - started)}ms (${(blob.size / 1048576).toFixed(1)}MB)`);
+            console.debug(`[snap] photographed ${page.spec.key} picture in ${Math.round(performance.now() - started)}ms (${(blob.size / 1048576).toFixed(1)}MB)`);
             void cachePut(name, blob);
           }
           if (stale()) return;
@@ -676,7 +676,7 @@ export class PageEngine {
           if (stale()) return;
           const started = performance.now();
           blob = await this.photograph(page, tile.rect, TILE_SCALE, TILE_QUALITY);
-          devLog(`[snap] baked ${page.spec.key} tile ${tile.col},${tile.row} in ${Math.round(performance.now() - started)}ms (${Math.round(blob.size / 1024)}KB)`);
+          console.debug(`[snap] baked ${page.spec.key} tile ${tile.col},${tile.row} in ${Math.round(performance.now() - started)}ms (${Math.round(blob.size / 1024)}KB)`);
           void cachePut(name, blob);
         }
         if (stale()) return;

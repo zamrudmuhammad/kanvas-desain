@@ -419,12 +419,6 @@ pub async fn page_capture(
     }
 }
 
-/// Development aid: the page layer reports here, since the app has no visible console.
-#[tauri::command]
-pub fn js_log(message: String) {
-    eprintln!("[js] {message}");
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Disk cache of baked pages. Content-addressed (the name carries a hash of the page), so an unchanged page is never
 // photographed twice; bounded, so it never grows past what `page_cache_prune` is given.

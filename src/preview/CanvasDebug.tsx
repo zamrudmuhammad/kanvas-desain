@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { paintTiming, pageStats, pagesMode } from "./paintTiming";
+import { paintTiming, pageStats } from "./paintTiming";
 
 interface View {
   x: number;
@@ -236,16 +236,6 @@ export function CanvasDebug({ latest }: CanvasDebugProps) {
         <span className="canvas-debug-spacer" />
         {!hidden && (
           <>
-            <button
-              type="button"
-              onClick={() => {
-                localStorage.setItem("kanvas.pages", { auto: "snapshot", snapshot: "scene", scene: "auto" }[pagesMode()]);
-                location.reload();
-              }}
-              title="Cara halaman digambar: snapshot atau scene (dibaca dari DOM)"
-            >
-              {pagesMode()}
-            </button>
             <button type="button" onClick={copy}>
               {copied ? "Disalin!" : "Copy"}
             </button>

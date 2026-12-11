@@ -5,7 +5,7 @@
 
 import type { PageCamera, PageSpec } from "../preview/pageEngine";
 import type { PageStage } from "../preview/pageStage";
-import { devLog, pageStats, setPageStatus } from "../preview/paintTiming";
+import { pageStats, setPageStatus } from "../preview/paintTiming";
 import { extractScene } from "./extract";
 import { ScenePainter, type PageProgram } from "./scenePainter";
 
@@ -219,7 +219,7 @@ export class SceneEngine {
         return;
       }
       if (scene.unsupported.length && !this.force) {
-        devLog(`[scene] ${page.spec.key}: photographed instead (${scene.unsupported.join(", ")})`);
+        console.debug(`[scene] ${page.spec.key}: photographed instead (${scene.unsupported.join(", ")})`);
         scene.dispose();
         page.failed = sig;
         this.onDecision?.(page.spec.key, sig, false, scene.unsupported);
@@ -227,7 +227,7 @@ export class SceneEngine {
       }
       const program = await this.painter.load(scene);
       if (!this.force && program.imageOps.some(({ op }) => !program.rasters.has(op.raster))) {
-        devLog(`[scene] ${page.spec.key}: photographed instead (a picture could not be uploaded)`);
+        console.debug(`[scene] ${page.spec.key}: photographed instead (a picture could not be uploaded)`);
         this.painter.release(program);
         page.failed = sig;
         this.onDecision?.(page.spec.key, sig, false, ["picture upload"]);
@@ -241,14 +241,14 @@ export class SceneEngine {
       this.draw();
       setPageStatus(page.spec.key, "ready");
       this.onDecision?.(page.spec.key, sig, true, []);
-      devLog(
+      console.debug(
         `[scene] ${page.spec.key}: ${scene.ops.length} ops (${scene.ops.filter((o) => o.t === "text").length} text lines, ${scene.ops.filter((o) => o.t === "image").length} pictures) in ${Math.round(performance.now() - started)}ms, text atlas ${program.base ? `${program.base.tier}x ${program.base.width}x${program.base.height}` : "none"}, ${(program.bytes / 1048576).toFixed(0)}MB ${scene.notes.join("; ")}`,
       );
     } catch (error) {
       page.failed = sig;
       this.onDecision?.(page.spec.key, sig, false, ["extraction failed"]);
       console.warn(`scene extraction failed for ${page.spec.key}:`, error);
-      devLog(`scene failed ${page.spec.key}: ${String(error)} ${(error as Error)?.stack?.slice(0, 300) ?? ""}`);
+      console.debug(`scene failed ${page.spec.key}: ${String(error)} ${(error as Error)?.stack?.slice(0, 300) ?? ""}`);
     }
   }
 }

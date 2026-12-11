@@ -17,10 +17,6 @@ export const pagesMode = (): PagesMode => {
   return value === "snapshot" || value === "scene" ? value : "auto";
 };
 
-/** Development aid: writes to the app's log file (Rust `js_log`). */
-export const devLog = (message: string) => {
-  void import("@tauri-apps/api/core").then(({ invoke }) => invoke("js_log", { message }).catch(() => {}));
-};
 
 /** What each page on the Design canvas is waiting for: nothing drawn yet, detail still being baked, or all done. */
 export type PageStatus = "loading" | "detail" | "ready";
