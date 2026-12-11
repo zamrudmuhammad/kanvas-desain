@@ -232,8 +232,8 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
         chrome.style.setProperty("--cw", `${w}px`);
         chrome.style.setProperty("--ch", `${h}px`);
         chrome.style.setProperty("--zs", String(view.scale));
-        // Too small for the bar's own device button: it moves to the label.
-        chrome.dataset.small = view.scale < 0.3 ? "1" : "";
+        // So small that the bar's device button could not be pressed: it is not drawn.
+        chrome.dataset.small = view.scale < 0.12 ? "1" : "";
       }
     });
   };
@@ -274,7 +274,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
     place();
   });
 
-  /** The device button and its menu. It sits in the frame's bar (zoomed in) or in the label (zoomed out, where the bar is too small). */
+  /** The device button and its menu: it lives in the frame's bar and nowhere else. */
   const deviceChip = (item: PlacedFrame) => (
     <>
       <button
@@ -341,7 +341,6 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
                 </span>
               )}
               {selected && <span className="dp-size">{Math.round(item.width)}×{Math.round(item.height)}</span>}
-              {selected && <span className="dp-label-chip">{deviceChip(item)}</span>}
             </div>
             {selected && <div className="dp-bar-slot">{deviceChip(item)}</div>}
           </div>

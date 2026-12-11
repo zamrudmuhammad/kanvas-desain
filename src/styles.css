@@ -6180,7 +6180,7 @@ body:has(.canvas.moving) .design-composer-tray {
   backdrop-filter: none;
 }
 
-/* The device button of the selected page: in the frame's bar (scaled with it), or in the label when the bar is too small. */
+/* The device button of the selected page: in the frame's bar, scaled with it. */
 .dp-device {
   pointer-events: auto;
   display: inline-flex;
@@ -6226,15 +6226,6 @@ body:has(.canvas.moving) .design-composer-tray {
   display: none;
 }
 
-.dp-label-chip {
-  display: none;
-  position: relative;
-}
-
-.dp-chrome[data-small="1"] .dp-label-chip {
-  display: inline-block;
-}
-
 .dp-device-menu {
   position: absolute;
   z-index: 5;
@@ -6253,11 +6244,6 @@ body:has(.canvas.moving) .design-composer-tray {
   top: calc(100% + 6px);
   transform: scale(calc(1 / var(--zs, 1)));
   transform-origin: right top;
-}
-
-.dp-label-chip .dp-device-menu {
-  left: 0;
-  top: calc(100% + 4px);
 }
 
 .dp-device-menu button {
