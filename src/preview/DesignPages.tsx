@@ -165,7 +165,12 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
                   onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
                   title="Pilih perangkat (lebar). Tinggi mengikuti isi halaman."
                 >
-                  {deviceOfWidth(item.width).label} · {Math.round(item.width)}×{Math.round(item.height)}
+                  <span className="dp-device-label">{deviceOfWidth(item.width).label}</span>
+                  <span className="dp-device-size">
+                    {" · "}
+                    {Math.round(item.width)}×{Math.round(item.height)}
+                  </span>
+                  <span className="dp-device-num">{Math.round(item.width)}</span>
                   <Icon name="chevronDown" size={12} />
                 </button>
               )}

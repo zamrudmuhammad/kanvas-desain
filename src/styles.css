@@ -4348,6 +4348,8 @@ html[data-theme="dark"] .ws-stage-blur {
   top: 0;
   width: var(--cw, 0);
   height: var(--ch, 0);
+  /* The label answers to how wide the page is on screen (see the container queries below). */
+  container-type: inline-size;
 }
 
 .dp-label {
@@ -4370,6 +4372,8 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .dp-name {
+  /* The file name comes first: it takes what the page's width leaves and is cut with an ellipsis. */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4377,8 +4381,44 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .dp-dims {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 12px;
+}
+
+.dp-device-num {
+  display: none;
+}
+
+/* Zoomed out, the page is narrow on screen and the label must not run past it (or over its neighbour):
+   the size goes first, then the device name, then the file name, and a page of a few pixels keeps just its icon. */
+@container (max-width: 300px) {
+  .dp-device-size {
+    display: none;
+  }
+}
+
+@container (max-width: 190px) {
+  .dp-device-label {
+    display: none;
+  }
+
+  .dp-device-num {
+    display: inline;
+  }
+}
+
+@container (max-width: 110px) {
+  .dp-dims {
+    display: none;
+  }
+}
+
+@container (max-width: 64px) {
+  .dp-name,
+  .dp-busy {
+    display: none;
+  }
 }
 
 .dp-chrome.selected .dp-label {
