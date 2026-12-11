@@ -4381,36 +4381,10 @@ html[data-theme="dark"] .ws-stage-blur {
   font-weight: 500;
 }
 
-.dp-dims {
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: 12px;
-}
-
-.dp-device-num {
-  display: none;
-}
-
-/* Zoomed out, the page is narrow on screen and the label must not run past it (or over its neighbour):
-   the size goes first, then the device name, then the file name, and a page of a few pixels keeps just its icon. */
-@container (max-width: 300px) {
-  .dp-device-size {
-    display: none;
-  }
-}
-
+/* Zoomed out, the page is narrow on screen and the label must not run past it: the size goes first, and a page of a few
+   pixels keeps just its icon. */
 @container (max-width: 190px) {
-  .dp-device-label {
-    display: none;
-  }
-
-  .dp-device-num {
-    display: inline;
-  }
-}
-
-@container (max-width: 110px) {
-  .dp-dims {
+  .dp-size {
     display: none;
   }
 }
@@ -6206,24 +6180,63 @@ body:has(.canvas.moving) .design-composer-tray {
   backdrop-filter: none;
 }
 
-/* The device menu of the selected page: four fixed widths; the height is the page's own. */
+/* The device button of the selected page: in the frame's bar (scaled with it), or in the label when the bar is too small. */
 .dp-device {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border: 0;
-  background: transparent;
-  color: inherit;
+  border-radius: 8px;
+  background: rgba(15, 15, 15, 0.05);
+  color: #404040;
   font: inherit;
-  padding: 0 2px;
+  font-size: 13px;
   cursor: pointer;
+}
+
+.dp-device:hover {
+  background: rgba(15, 15, 15, 0.09);
+}
+
+.dp-device-px {
+  color: #737373;
+  font-variant-numeric: tabular-nums;
+}
+
+.dp-size {
+  flex: none;
+  font-size: 12px;
+}
+
+/* In the bar: its right end, vertically centred in the 44 world pixels of the bar, scaled with the frame. */
+.dp-bar-slot {
+  position: absolute;
+  right: calc(8px * var(--zs, 1));
+  top: calc(-42px * var(--zs, 1));
+  transform: scale(var(--zs, 1));
+  transform-origin: right top;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.dp-chrome[data-small="1"] .dp-bar-slot {
+  display: none;
+}
+
+.dp-label-chip {
+  display: none;
+  position: relative;
+}
+
+.dp-chrome[data-small="1"] .dp-label-chip {
+  display: inline-block;
 }
 
 .dp-device-menu {
   position: absolute;
-  left: 8px;
-  top: 8px;
   z-index: 5;
   min-width: 170px;
   display: grid;
@@ -6232,6 +6245,19 @@ body:has(.canvas.moving) .design-composer-tray {
   background: #ffffff;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.08);
   pointer-events: auto;
+}
+
+/* The menu keeps its size on screen: the bar's scale is taken out of it. */
+.dp-bar-slot .dp-device-menu {
+  right: 0;
+  top: calc(100% + 6px);
+  transform: scale(calc(1 / var(--zs, 1)));
+  transform-origin: right top;
+}
+
+.dp-label-chip .dp-device-menu {
+  left: 0;
+  top: calc(100% + 4px);
 }
 
 .dp-device-menu button {
@@ -6255,11 +6281,6 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .dp-device-menu button.on {
   font-weight: 600;
-}
-
-.dp-device-px {
-  color: #737373;
-  font-variant-numeric: tabular-nums;
 }
 
 /* The browser-style window around each page (DesignPageFrames), below the page canvas. World pixels, scaled by the zoom. */

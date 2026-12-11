@@ -210,6 +210,8 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
         chrome.style.setProperty("--cw", `${w}px`);
         chrome.style.setProperty("--ch", `${h}px`);
         chrome.style.setProperty("--zs", String(view.scale));
+        // Too small for the bar's own device button: it moves to the label.
+        chrome.dataset.small = view.scale < 0.3 ? "1" : "";
       }
     });
   };
@@ -250,6 +252,45 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
     place();
   });
 
+  /** The device button and its menu. It sits in the frame's bar (zoomed in) or in the label (zoomed out, where the bar is too small). */
+  const deviceChip = (item: PlacedFrame) => (
+    <>
+      <button
+        type="button"
+        className="dp-device"
+        aria-haspopup="menu"
+        aria-expanded={menuKey === item.key}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
+        title="Pilih perangkat (lebar). Tinggi mengikuti isi halaman."
+      >
+        <span>{deviceOfWidth(item.width).label}</span>
+        <span className="dp-device-px">{Math.round(item.width)}</span>
+        <Icon name="chevronDown" size={12} />
+      </button>
+      {menuKey === item.key && (
+        <div className="dp-device-menu" role="menu" onPointerDown={(event) => event.stopPropagation()}>
+          {DESIGN_DEVICES.map((device) => (
+            <button
+              key={device.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={device.width === item.width}
+              className={device.width === item.width ? "on" : undefined}
+              onClick={() => {
+                setMenuKey(null);
+                onWidth(item.key, device.width);
+              }}
+            >
+              <span>{device.label}</span>
+              <span className="dp-device-px">{device.width}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <div ref={box} className="dp-chrome-layer">
       {items.map((item) => {
@@ -277,46 +318,10 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
                   <i />
                 </span>
               )}
-              {selected && (
-                <button
-                  type="button"
-                  className="dp-dims dp-device"
-                  aria-haspopup="menu"
-                  aria-expanded={menuKey === item.key}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
-                  title="Pilih perangkat (lebar). Tinggi mengikuti isi halaman."
-                >
-                  <span className="dp-device-label">{deviceOfWidth(item.width).label}</span>
-                  <span className="dp-device-size">
-                    {" · "}
-                    {Math.round(item.width)}×{Math.round(item.height)}
-                  </span>
-                  <span className="dp-device-num">{Math.round(item.width)}</span>
-                  <Icon name="chevronDown" size={12} />
-                </button>
-              )}
+              {selected && <span className="dp-size">{Math.round(item.width)}×{Math.round(item.height)}</span>}
+              {selected && <span className="dp-label-chip">{deviceChip(item)}</span>}
             </div>
-            {selected && menuKey === item.key && (
-              <div className="dp-device-menu" role="menu" onPointerDown={(event) => event.stopPropagation()}>
-                {DESIGN_DEVICES.map((device) => (
-                  <button
-                    key={device.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={device.width === item.width}
-                    className={device.width === item.width ? "on" : undefined}
-                    onClick={() => {
-                      setMenuKey(null);
-                      onWidth(item.key, device.width);
-                    }}
-                  >
-                    <span>{device.label}</span>
-                    <span className="dp-device-px">{device.width}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            {selected && <div className="dp-bar-slot">{deviceChip(item)}</div>}
           </div>
         );
       })}
