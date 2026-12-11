@@ -6435,13 +6435,10 @@ body:has(.canvas.moving) .design-composer-tray {
   }
 }
 
-/* The page rail: thumbnails of the project's pages down the right edge, straight on the canvas, no panel behind them. */
+/* The page rail: its own column beside the preview (the workspace's 8px gap between panels), with no panel behind it: the
+   thumbnails of the project's pages sit straight on the window, a hairline and a soft shadow setting them off. */
 .page-rail {
-  position: absolute;
-  right: 14px;
-  top: 76px;
-  bottom: 76px;
-  z-index: 6;
+  flex: none;
   width: 104px;
   display: flex;
   flex-direction: column;
@@ -6450,13 +6447,11 @@ body:has(.canvas.moving) .design-composer-tray {
   padding: 4px 4px 12px;
   overflow-y: auto;
   scrollbar-width: none;
-  pointer-events: none;
 }
 
 .page-rail::-webkit-scrollbar {
   display: none;
 }
-
 .pr-item {
   flex: none;
   display: flex;
@@ -6516,22 +6511,3 @@ body:has(.canvas.moving) .design-composer-tray {
   text-align: center;
 }
 
-/* In Live Web the rail has its own column beside the page. */
-.ws-stage.has-rail {
-  padding-right: 134px;
-}
-
-.ws-main {
-  position: relative;
-}
-
-.ws-main .page-rail {
-  top: 12px;
-  bottom: 12px;
-}
-
-/* On the Design canvas it floats over the right edge, clear of the debug panel above and the zoom control below. */
-.workspace > .page-rail {
-  top: 128px;
-  bottom: 84px;
-}

@@ -4,8 +4,6 @@ import { proxyUrl, writeProjectHtml } from "../agent";
 import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
-import { PageRail } from "./PageRail";
-import type { Thumb } from "./pageThumbs";
 import { StylesPanel } from "../design-system";
 import { prepareFrameHtml } from "./motion";
 
@@ -34,8 +32,6 @@ interface WebStudioProps {
   /** Header slot where the Live Web toolbar is rendered. */
   toolbarTarget: HTMLElement | null;
   htmls: Record<string, string>;
-  /** Pictures of the pages for the rail on the right. */
-  thumbs: Record<string, Thumb>;
   projectDir: string;
   selectedKey: string | null;
   annotateOpen: boolean;
@@ -63,7 +59,6 @@ export function WebStudio({
   placed,
   toolbarTarget,
   htmls,
-  thumbs,
   projectDir,
   selectedKey,
   annotateOpen,
@@ -758,7 +753,7 @@ export function WebStudio({
           )}
 
         {view === "preview" ? (
-          <div className={placed.some((item) => item.kind === "design") ? "ws-stage has-rail" : "ws-stage"}>
+          <div className="ws-stage">
             <div
               className={urlMenuOpen ? "ws-stage-blur open" : "ws-stage-blur"}
               aria-hidden="true"
@@ -862,14 +857,6 @@ export function WebStudio({
               {renderInspectorContent(view)}
             </div>
           </div>
-        )}
-        {view === "preview" && (
-          <PageRail
-            pages={placed.filter((item) => item.kind === "design")}
-            activeKey={active?.key ?? null}
-            thumbs={thumbs}
-            onSelect={onSelect}
-          />
         )}
       </div>
     </div>

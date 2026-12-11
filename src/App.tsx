@@ -1317,11 +1317,11 @@ export default function App() {
               />
               </>
             ) : (
+              <>
               <WebStudio
                 placed={placed}
                 toolbarTarget={toolbarSlot}
                 htmls={preview.htmls}
-                thumbs={pageThumbs}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
                 annotateOpen={annotateOpen}
@@ -1335,6 +1335,16 @@ export default function App() {
                 onAddUrl={addUrl}
                 onReloadPreview={preview.reload}
               />
+              <PageRail
+                pages={placed.filter((item) => item.kind === "design")}
+                activeKey={currentKey}
+                thumbs={pageThumbs}
+                onSelect={(key) => {
+                  setActiveKey(key);
+                  setDesignSelection([]);
+                }}
+              />
+              </>
             )}
             {canvasMode !== "frame" && (
               <>
