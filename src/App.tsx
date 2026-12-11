@@ -25,7 +25,7 @@ import { useWorkspace } from "./workspace/useWorkspace";
 import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
-import { applyDesignBoxes, layoutFrames } from "./preview/frames";
+import { applyDesignBoxes, autoPlace, layoutFrames } from "./preview/frames";
 import { usePageHeights } from "./preview/pageHeights";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
@@ -508,10 +508,19 @@ export default function App() {
   );
   /** The height of each page is its own: its content at the width of its device, measured once. */
   const pageHeights = usePageHeights(designWidths, preview.htmls);
-  const designPlaced = useMemo(
-    () => applyDesignBoxes(designWidths, frames.store.design, pageHeights),
-    [designWidths, frames.store.design, pageHeights],
+  /** The pages with their sizes, and where the ones nobody has moved go: beside everything else, never on top of it. */
+  const designLaid = useMemo(
+    () => autoPlace(applyDesignBoxes(designWidths, frames.store.design, pageHeights), frames.store.design, designScene.frames),
+    [designWidths, frames.store.design, pageHeights, designScene.frames],
   );
+  const designPlaced = designLaid.items;
+  // A page is put somewhere once, and keeps it: adding another later does not move it.
+  const freshKey = designLaid.fresh.map((f) => `${f.key}@${f.x},${f.y}`).join("|");
+  useEffect(() => {
+    for (const f of designLaid.fresh) frames.setDesignBox(f.key, { x: f.x, y: f.y });
+    // `freshKey` says what was decided.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [freshKey]);
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
   /** The page the pointer is over. Leaving is delayed a moment, so the pointer can go from the page to its move handle. */
   const [designHoverKey, setDesignHoverKey] = useState<string | null>(null);

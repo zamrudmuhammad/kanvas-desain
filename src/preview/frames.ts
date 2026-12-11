@@ -175,3 +175,36 @@ export function applyDesignBoxes(
     };
   });
 }
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Where the pages that have no position of their own go. A page nobody has moved yet (a new one: the agent wrote it, or
+ * it was just converted) is put to the right of everything already on the canvas, pages and drawn frames alike, on the row of
+ * the topmost one, so it never lands on top of something. Pages that already have a position stay where they are. The
+ * `fresh` list is what was decided, so it can be kept: a page does not move again when another is added.
+ */
+export function autoPlace(
+  items: PlacedFrame[],
+  boxes: Record<string, DesignBox> | undefined,
+  others: Rect[],
+): { items: PlacedFrame[]; fresh: { key: string; x: number; y: number }[] } {
+  const positioned = (item: PlacedFrame) => boxes?.[item.key]?.x !== undefined && boxes?.[item.key]?.y !== undefined;
+  const obstacles: Rect[] = [...others, ...items.filter(positioned)];
+  let x = obstacles.length ? Math.max(...obstacles.map((o) => o.x + o.width)) + GAP : 0;
+  const y = obstacles.length ? Math.min(...obstacles.map((o) => o.y)) : 0;
+  const fresh: { key: string; x: number; y: number }[] = [];
+  const placed = items.map((item) => {
+    if (positioned(item)) return item;
+    const at = { ...item, x, y };
+    fresh.push({ key: item.key, x, y });
+    x += item.width + GAP;
+    return at;
+  });
+  return { items: placed, fresh };
+}
