@@ -6511,3 +6511,46 @@ body:has(.canvas.moving) .design-composer-tray {
   text-align: center;
 }
 
+
+/* The mobile viewport is a phone: a Pro Max screen at its real width and height, drawn as a thin stroked outline with its side
+   buttons, with no fill (the canvas shows in the bezel). On a short window the phone gets shorter and the page scrolls. */
+.ws-frame-wrap.phone {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  height: min(980px, calc(100% - 24px));
+  margin: 12px 0;
+  padding: 10px;
+  border: 2px solid #b9b9c1;
+  border-radius: 64px;
+  background: transparent;
+  overflow: visible;
+}
+
+.ws-frame-wrap.phone .ws-iframe {
+  border-radius: 52px;
+  background: #ffffff;
+}
+
+.ws-frame-wrap.phone::before,
+.ws-frame-wrap.phone::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  border-radius: 2px;
+  background: #b9b9c1;
+}
+
+/* Volume on the left, power on the right. */
+.ws-frame-wrap.phone::before {
+  left: -6px;
+  top: 150px;
+  height: 64px;
+  box-shadow: 0 84px 0 #b9b9c1;
+}
+
+.ws-frame-wrap.phone::after {
+  right: -6px;
+  top: 190px;
+  height: 96px;
+}

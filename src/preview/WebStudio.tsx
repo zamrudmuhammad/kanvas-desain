@@ -46,7 +46,8 @@ interface WebStudioProps {
 const VIEWPORT_WIDTHS: Record<ViewportMode, string> = {
   desktop: "100%",
   tablet: "768px",
-  mobile: "390px",
+  /* An iPhone Pro Max screen (440 wide) plus its outline: 10px of bezel and a 2px stroke on each side. */
+  mobile: "464px",
 };
 
 const VIEWPORT_OPTIONS: { mode: ViewportMode; label: string; icon: IconName }[] = [
@@ -762,7 +763,7 @@ export function WebStudio({
                 urlInputRef.current?.blur();
               }}
             />
-            <div className="ws-frame-wrap" style={{ maxWidth: VIEWPORT_WIDTHS[viewport] }}>
+            <div className={viewport === "mobile" ? "ws-frame-wrap phone" : "ws-frame-wrap"} style={{ maxWidth: VIEWPORT_WIDTHS[viewport] }}>
               {!active ? (
                 <div className="empty">
                   <div className="empty-mark">

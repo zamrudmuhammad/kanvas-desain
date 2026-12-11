@@ -8,7 +8,7 @@ export interface Preset {
 /** Sizes for live web pages. */
 export const WEB_PRESETS: Preset[] = [
   { id: "desktop", label: "Desktop 1440×900", width: 1440, height: 900 },
-  { id: "mobile", label: "Mobile 390×844", width: 390, height: 844 },
+  { id: "mobile", label: "Mobile 440×956", width: 440, height: 956 },
 ];
 
 /** Sizes for static design work: HTML/CSS slides, posts and print pages. */
@@ -35,7 +35,7 @@ export const DESIGN_DEVICES: DesignDevice[] = [
   { id: "desktop", label: "Desktop", width: 1440 },
   { id: "laptop", label: "MacBook", width: 1280 },
   { id: "tablet", label: "Tablet", width: 768 },
-  { id: "mobile", label: "Mobile", width: 390 },
+  { id: "mobile", label: "Mobile", width: 440 },
 ];
 
 /** The device whose width is nearest to `width` (a page that was sized by hand before keeps its nearest device). */
