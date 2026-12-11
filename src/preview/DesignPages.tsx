@@ -143,14 +143,19 @@ interface DesignPageChromeProps {
   /** The page's new position, once a move ends. */
   onMove: (key: string, position: { x: number; y: number }) => void;
   onSelect: (key: string) => void;
+  /** The page the pointer is over, and a way to say the pointer is over the page's handle (it counts as over the page). */
+  hoverKey: string | null;
+  onHover: (key: string | null) => void;
 }
 
 /**
  * Labels and the selection ring of the pages. They live above the canvas, in screen pixels, instead of inside the scaled
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
-export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, onSelect }: DesignPageChromeProps) {
+export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, onSelect, hoverKey, onHover }: DesignPageChromeProps) {
   const [menuKey, setMenuKey] = useState<string | null>(null);
+  /** The page being moved by its handle: its outline and handle stay while the pointer leaves it. */
+  const [movingKey, setMovingKey] = useState<string | null>(null);
   // The device menu closes on a press anywhere outside it (and its button), on Escape, and when another page is picked.
   useEffect(() => {
     if (menuKey === null) return;
@@ -283,6 +288,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
     event.stopPropagation();
     event.preventDefault();
     onSelect(item.key);
+    setMovingKey(item.key);
     const element = document.querySelector<HTMLElement>(`.canvas-world .design-page[data-key="${CSS.escape(item.key)}"]`);
     if (!element) return;
     const scale = camera.latest.current.scale || 1;
@@ -300,6 +306,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", end);
       target.removeEventListener("pointercancel", end);
+      setMovingKey(null);
       if (next.x !== item.x || next.y !== item.y) onMove(item.key, { x: Math.round(next.x), y: Math.round(next.y) });
     };
     target.addEventListener("pointermove", move);
@@ -376,15 +383,22 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
               {selected && <span className="dp-size">{Math.round(item.width)}×{Math.round(item.height)}</span>}
             </div>
             {selected && <div className="dp-bar-slot">{deviceChip(item)}</div>}
-            <button
-              type="button"
-              className="dp-move"
-              aria-label="Geser halaman"
-              title="Geser halaman"
-              onPointerDown={(event) => startMove(event, item)}
-            >
-              <Icon name="move" size={16} />
-            </button>
+            {(hoverKey === item.key || movingKey === item.key) && (
+              <>
+                <div className="dp-hover" />
+                <button
+                  type="button"
+                  className="dp-move"
+                  aria-label="Geser halaman"
+                  title="Geser halaman"
+                  onPointerDown={(event) => startMove(event, item)}
+                  onPointerEnter={() => onHover(item.key)}
+                  onPointerLeave={() => onHover(null)}
+                >
+                  <Icon name="move" size={18} />
+                </button>
+              </>
+            )}
           </div>
         );
       })}
@@ -399,6 +413,8 @@ interface DesignPagesProps {
   /** True while Space is held: the canvas pans instead of the press picking a page. */
   panning: boolean;
   onSelect: (key: string) => void;
+  /** The page the pointer is over (its frame counts), or null. */
+  onHover: (key: string | null) => void;
 }
 
 /**
@@ -406,7 +422,7 @@ interface DesignPagesProps {
  * done with the handle at the corner of its frame (see DesignPageChrome), never by dragging the page itself. Live URLs and
  * dev servers are not shown here: they only live in Live Web.
  */
-export function DesignPages({ items, htmls, selectedKey, panning, onSelect }: DesignPagesProps) {
+export function DesignPages({ items, htmls, selectedKey, panning, onSelect, onHover }: DesignPagesProps) {
   return (
     <>
       {items.map((item) => (
@@ -417,6 +433,7 @@ export function DesignPages({ items, htmls, selectedKey, panning, onSelect }: De
           selected={item.key === selectedKey}
           panning={panning}
           onSelect={onSelect}
+          onHover={onHover}
         />
       ))}
     </>
@@ -429,9 +446,10 @@ interface DesignPageProps {
   selected: boolean;
   panning: boolean;
   onSelect: (key: string) => void;
+  onHover: (key: string | null) => void;
 }
 
-function DesignPage({ item, html, selected, panning, onSelect }: DesignPageProps) {
+function DesignPage({ item, html, selected, panning, onSelect, onHover }: DesignPageProps) {
   const root = useRef<HTMLDivElement>(null);
   const press = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || panning) return;
@@ -453,6 +471,8 @@ function DesignPage({ item, html, selected, panning, onSelect }: DesignPageProps
       className={selected ? "frame design-page selected" : "frame design-page"}
       style={vars}
       onPointerDown={press}
+      onPointerEnter={() => onHover(item.key)}
+      onPointerLeave={() => onHover(null)}
     >
       {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout.
           Its frame (the bar above and the margin around) is part of it for pressing. */}

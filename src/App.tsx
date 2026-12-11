@@ -513,6 +513,14 @@ export default function App() {
     [designWidths, frames.store.design, pageHeights],
   );
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
+  /** The page the pointer is over. Leaving is delayed a moment, so the pointer can go from the page to its move handle. */
+  const [designHoverKey, setDesignHoverKey] = useState<string | null>(null);
+  const hoverTimer = useRef(0);
+  const hoverDesignPage = (key: string | null) => {
+    window.clearTimeout(hoverTimer.current);
+    if (key !== null) setDesignHoverKey(key);
+    else hoverTimer.current = window.setTimeout(() => setDesignHoverKey(null), 160);
+  };
 
   useEffect(() => {
     // Only pages still at their default spot push design frames away; a page the user placed stays where it is.
@@ -986,6 +994,8 @@ export default function App() {
                       selectedKey={designPageKey}
                       camera={camera}
                       onWidth={(key, width) => frames.setDesignBox(key, { width })}
+                      hoverKey={designHoverKey}
+                      onHover={hoverDesignPage}
                       onMove={(key, position) => frames.setDesignBox(key, position)}
                       onSelect={(key) => {
                         setDesignPageKey(key);
@@ -1260,6 +1270,7 @@ export default function App() {
                     setDesignPageKey(key);
                     setDesignSelection([]);
                   }}
+                  onHover={hoverDesignPage}
                 />
               </Canvas>
             ) : (

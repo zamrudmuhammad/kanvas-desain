@@ -4360,8 +4360,7 @@ html[data-theme="dark"] .ws-stage-blur {
   display: flex;
   align-items: center;
   gap: 6px;
-  /* Leaves room for the move handle at the right end of this row. */
-  max-width: calc(100% - 36px);
+  max-width: 100%;
   min-width: 0;
   height: 22px;
   font-size: 13px;
@@ -6353,28 +6352,39 @@ body:has(.canvas.moving) .design-composer-tray {
   bottom: -6px;
 }
 
-/* The handle that moves a page: a blue square at the top-right corner of its frame, level with the label. */
+/* The outline and handle of the page the pointer is over (or is being moved): a blue line around its frame, and a round blue
+   handle on its top-right corner. They are not there otherwise. */
+.dp-hover {
+  position: absolute;
+  inset: calc(var(--zs, 1) * -62px) calc(var(--zs, 1) * -6px) calc(var(--zs, 1) * -6px);
+  border: 2px solid #5b9bf8;
+  border-radius: calc(16px * var(--zs, 1));
+  pointer-events: none;
+}
+
 .dp-move {
   position: absolute;
-  right: 0;
-  bottom: calc(100% + 4px + var(--zs, 1) * 62px);
-  width: 28px;
-  height: 26px;
+  /* Centred on the frame's top-right corner, so the pointer can go from the page to it without leaving. */
+  right: -16px;
+  bottom: calc(100% + var(--zs, 1) * 62px - 16px);
+  width: 32px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 8px;
-  background: #2563eb;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #6aa8ff, #3b7df0);
   color: #ffffff;
   cursor: grab;
   pointer-events: auto;
-  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.45);
+  z-index: 4;
 }
 
 .dp-move:hover {
-  background: #1d4fd8;
+  background: linear-gradient(160deg, #5a9cff, #2f6fe4);
 }
 
 .dp-move:active {
@@ -6383,7 +6393,8 @@ body:has(.canvas.moving) .design-composer-tray {
 
 /* A frame only a few pixels wide on screen has no room for it. */
 @container (max-width: 90px) {
-  .dp-move {
+  .dp-move,
+  .dp-hover {
     display: none;
   }
 }
