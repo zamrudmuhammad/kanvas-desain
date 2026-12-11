@@ -12,6 +12,128 @@ import type { DesignBox, PlacedFrame } from "./frames";
 const MOVE_EVENT = "design-page-move";
 
 
+/** The browser-style frame around a page, in world pixels: the margin around the page and the height of the bar above it. */
+export const FRAME_PAD = 6;
+export const FRAME_BAR = 44;
+
+interface DesignPageFramesProps {
+  items: PlacedFrame[];
+  selectedKey: string | null;
+  camera: PageCamera;
+}
+
+/**
+ * The window each page sits in: a rounded frame with a shadow and a bar above the page (back, forward, reload and the
+ * page's name as its address). It is drawn below the page canvas, so it never covers a page, and it is laid out in world
+ * pixels and scaled with the zoom, so it grows and shrinks with the design like the page does. It follows the camera the
+ * way the labels do (moved as one layer on a pan, placed again on a zoom or past its margin).
+ */
+export function DesignPageFrames({ items, selectedKey, camera }: DesignPageFramesProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const size = useRef({ width: 0, height: 0 });
+  const placedFor = useRef<{ x: number; y: number; scale: number } | null>(null);
+  const settleTimer = useRef(0);
+  const sources = useRef(new Map<string, HTMLElement | null>());
+
+  const place = () => {
+    const layer = box.current;
+    if (!layer) return;
+    const view = camera.latest.current;
+    placedFor.current = { x: view.x, y: view.y, scale: view.scale };
+    layer.style.transform = "";
+    const world = document.querySelector(".canvas-world");
+    const roomX = size.current.width * OVERSCAN;
+    const roomY = size.current.height * OVERSCAN;
+    layer.querySelectorAll<HTMLElement>("[data-frame]").forEach((el) => {
+      const key = el.dataset.frame ?? "";
+      let source = sources.current.get(key) ?? null;
+      if (!source || !source.isConnected) {
+        source = world?.querySelector<HTMLElement>(`.design-page[data-key="${CSS.escape(key)}"]`) ?? null;
+        sources.current.set(key, source);
+      }
+      if (!source) {
+        el.style.display = "none";
+        return;
+      }
+      const num = (name: string) => parseFloat(source.style.getPropertyValue(name)) || 0;
+      const z = view.scale;
+      const w = num("--fw");
+      const h = num("--fh");
+      const x = view.x + (num("--fx") - FRAME_PAD) * z;
+      const y = view.y + (num("--fy") - FRAME_BAR - FRAME_PAD) * z;
+      const sw = (w + FRAME_PAD * 2) * z;
+      const sh = (h + FRAME_BAR + FRAME_PAD * 2) * z;
+      const visible = x < size.current.width + roomX && y < size.current.height + roomY && x + sw > -roomX && y + sh > -roomY;
+      el.style.display = visible ? "" : "none";
+      if (!visible) return;
+      el.style.width = `${w + FRAME_PAD * 2}px`;
+      el.style.height = `${h + FRAME_BAR + FRAME_PAD * 2}px`;
+      el.style.setProperty("--z", String(z));
+      el.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+      // Too small to read: the bar's contents are not drawn.
+      el.dataset.tiny = z < 0.16 ? "1" : "";
+    });
+  };
+
+  useEffect(() => {
+    const layer = box.current;
+    if (!layer) return;
+    const measure = () => {
+      size.current = { width: layer.clientWidth, height: layer.clientHeight };
+      place();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(layer);
+    const onCamera = (view: { x: number; y: number; scale: number }) => {
+      const { width, height } = size.current;
+      if (!canFollow(view, placedFor.current, width * OVERSCAN, height * OVERSCAN)) {
+        place();
+        return;
+      }
+      layer.style.transform = followTransform(view, placedFor.current);
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(place, SETTLE_MS);
+    };
+    const off = camera.subscribe(onCamera);
+    window.addEventListener(MOVE_EVENT, place);
+    return () => {
+      observer.disconnect();
+      off();
+      window.clearTimeout(settleTimer.current);
+      window.removeEventListener(MOVE_EVENT, place);
+    };
+    // `place` only reads refs and the camera, so it is safe to bind once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera]);
+  useLayoutEffect(() => {
+    sources.current.clear();
+    place();
+  });
+
+  return (
+    <div ref={box} className="dp-frames-layer" aria-hidden="true">
+      {items.map((item) => (
+        <div key={item.key} data-frame={item.key} className={item.key === selectedKey ? "dp-frame selected" : "dp-frame"}>
+          <div className="dp-frame-body" />
+          <div className="dp-frame-bar">
+            <span className="dp-frame-btn">
+              <Icon name="chevronLeft" size={16} />
+            </span>
+            <span className="dp-frame-btn dp-frame-flip">
+              <Icon name="chevronLeft" size={16} />
+            </span>
+            <span className="dp-frame-btn">
+              <Icon name="refresh" size={15} />
+            </span>
+            <span className="dp-frame-path">/{item.page}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface DesignPageChromeProps {
   items: PlacedFrame[];
   selectedKey: string | null;
@@ -196,7 +318,6 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
               </div>
             )}
             {selected && <div className="dp-ring" />}
-            {selected && <div className="dp-corner" />}
           </div>
         );
       })}
@@ -303,7 +424,9 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       style={vars}
       onPointerDown={begin}
     >
-      {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout. */}
+      {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout.
+          Its frame (the bar above and the margin around) is part of it for pressing and dragging. */}
+      <div className="design-page-hit" />
       {html === undefined && (
         <div className="design-page-empty">
           <h3>Halaman tidak bisa dibaca</h3>

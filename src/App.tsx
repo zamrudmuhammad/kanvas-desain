@@ -13,7 +13,7 @@ import { ThinkingStrip } from "./chat/ThinkingStrip";
 import { useDismiss } from "./chat/useDismiss";
 import { Icon } from "./icons";
 import { Canvas, type CanvasHandle } from "./preview/Canvas";
-import { DesignPageChrome, DesignPages, PageLayer } from "./preview/DesignPages";
+import { DesignPageChrome, DesignPageFrames, DesignPages, FRAME_BAR, FRAME_PAD, PageLayer } from "./preview/DesignPages";
 import { usePreview } from "./preview/usePreview";
 import { AddProjectDialog } from "./shell/AddProjectDialog";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
@@ -667,7 +667,12 @@ export default function App() {
     }
     const page = canvasMode === "frame" ? designPlaced.find((item) => item.key === designPageKey) : undefined;
     if (page) {
-      canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
+      canvas.current?.focus({
+        x: page.x - FRAME_PAD,
+        y: page.y - FRAME_BAR - FRAME_PAD,
+        width: page.width + FRAME_PAD * 2,
+        height: page.height + FRAME_BAR + FRAME_PAD * 2,
+      });
       return;
     }
     fitAll();
@@ -677,7 +682,12 @@ export default function App() {
     if (canvasMode === "frame" && designScene.frames.length + designPlaced.length > 0) {
       const boxes = [
         ...designScene.frames,
-        ...designPlaced.map((item) => ({ x: item.x, y: item.y, width: item.width, height: item.height })),
+        ...designPlaced.map((item) => ({
+          x: item.x - FRAME_PAD,
+          y: item.y - FRAME_BAR - FRAME_PAD,
+          width: item.width + FRAME_PAD * 2,
+          height: item.height + FRAME_BAR + FRAME_PAD * 2,
+        })),
       ];
       const minX = Math.min(...boxes.map((f) => f.x));
       const minY = Math.min(...boxes.map((f) => f.y));
@@ -969,6 +979,7 @@ export default function App() {
                 }}
                 renderOverlay={(camera) => (
                   <>
+                    <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
                     <PageLayer items={designPlaced} htmls={preview.htmls} camera={camera} />
                     <DesignPageChrome
                       items={designPlaced}

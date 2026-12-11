@@ -4355,7 +4355,8 @@ html[data-theme="dark"] .ws-stage-blur {
 .dp-label {
   position: absolute;
   left: 0;
-  bottom: calc(100% + 6px);
+  /* Above the frame's bar, which is 44 world pixels tall, plus the margin of 6 around the page. */
+  bottom: calc(100% + 6px + var(--zs, 1) * 50px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4436,10 +4437,10 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .dp-ring {
   position: absolute;
-  inset: -3px;
+  /* Around the whole frame: 44 world pixels above the page and 6 on the other sides, plus the 3px the ring sits outside. */
+  inset: calc(var(--zs, 1) * -50px - 3px) calc(var(--zs, 1) * -6px - 3px) calc(var(--zs, 1) * -6px - 3px);
   border: 2px solid #a3a3a3;
-  /* Page corner radius at the current zoom, plus the 3px the ring sits outside it. */
-  border-radius: calc(var(--radius-control) * var(--zs, 1) + 3px);
+  border-radius: calc(16px * var(--zs, 1) + 3px);
 }
 
 .dp-corner {
@@ -6279,4 +6280,87 @@ body:has(.canvas.moving) .design-composer-tray {
 .dp-device-px {
   color: #737373;
   font-variant-numeric: tabular-nums;
+}
+
+/* The browser-style window around each page (DesignPageFrames), below the page canvas. World pixels, scaled by the zoom. */
+.dp-frames-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.dp-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  box-sizing: border-box;
+}
+
+.dp-frame-body {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: #fafafa;
+  /* A hairline of 1.2 screen pixels whatever the zoom. */
+  border: calc(1.2px / var(--z, 1)) solid rgba(15, 15, 15, 0.1);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.04),
+    0 10px 30px rgba(0, 0, 0, 0.08);
+}
+
+.dp-frame-bar {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  color: #737373;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.dp-frame-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #a3a3a3;
+}
+
+.dp-frame-flip svg {
+  transform: scaleX(-1);
+}
+
+.dp-frame-btn:last-of-type {
+  color: #525252;
+}
+
+.dp-frame-path {
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #525252;
+}
+
+.dp-frame[data-tiny="1"] .dp-frame-bar > * {
+  visibility: hidden;
+}
+
+/* The frame is part of the page for pressing and dragging. */
+.design-page-hit {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: -50px;
+  bottom: -6px;
 }
