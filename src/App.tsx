@@ -1,7 +1,7 @@
 import { useLang } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { claudeStatus, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, type ClaudeStatus } from "./agent";
+import { claudeStatus, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus } from "./agent";
 import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
 import { AnnotateOverlay, type AnnotateResult } from "./annotate/AnnotateOverlay";
 import { ChatPane, openQuestionsOf, type SessionItem } from "./chat/ChatPane";
@@ -32,6 +32,7 @@ import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
 import { PRESENTABLE } from "./flow/meta";
+import { buildNewPage } from "./flow/newPage";
 import { buildSections, exactSizes, layoutSections, type Links } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
@@ -482,7 +483,34 @@ export default function App() {
     };
   }, [designSelection, designScene, historyPast, historyFuture, canvasMode]);
 
+  /** A size picked in a "+" menu makes a blank page with its tags (section, kind, order, size), in the selected design when it is the same kind. */
   const quickAddDesignFrame = (preset?: { name: string; width: number; height: number }) => {
+    const dir = activeProject?.dir;
+    if (preset && dir) {
+      const selectedSection =
+        sectionLayout.laid.find((item) => item.section.id === designSectionId)?.section ??
+        sections.find((section) => designPageKey !== null && section.pages.includes(designPageKey));
+      const target = selectedSection
+        ? {
+            section: selectedSection,
+            files: selectedSection.pages.flatMap((key) => {
+              const item = designItems.find((entry) => entry.key === key);
+              return item?.page ? [{ file: item.page, html: preview.htmls[item.page] }] : [];
+            }),
+          }
+        : undefined;
+      const made = buildNewPage(preset, target, sections, preview.pages);
+      void writeProjectHtml(dir, made.file, made.html)
+        .then(() => {
+          setDesignSectionId(null);
+          setDesignSelection([]);
+          setDesignPageKey(`page:${made.file}`);
+          setPendingDesignKey(`page:${made.file}`);
+          preview.reload();
+        })
+        .catch((error) => window.alert(String(error)));
+      return;
+    }
     pushHistory();
     const rightEdge = designScene.frames.reduce(
       (max, f) => Math.max(max, f.x + f.width + 64),
@@ -651,6 +679,15 @@ export default function App() {
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
   /** The design (section) the user has selected by its label on the canvas. */
   const [designSectionId, setDesignSectionId] = useState<string | null>(null);
+  /** A page just made from a "+" menu: the canvas moves to it once it has been laid out. */
+  const [pendingDesignKey, setPendingDesignKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (pendingDesignKey === null) return;
+    const page = designPlaced.find((item) => item.key === pendingDesignKey);
+    if (!page) return;
+    canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
+    setPendingDesignKey(null);
+  }, [pendingDesignKey, designPlaced]);
   /** The deck being presented full screen, by section id. */
   const [presenting, setPresenting] = useState<string | null>(null);
   useEffect(() => {
