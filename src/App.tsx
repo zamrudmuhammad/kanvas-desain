@@ -25,7 +25,7 @@ import { useWorkspace } from "./workspace/useWorkspace";
 import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
-import { applyDesignBoxes, autoPlace, layoutFrames } from "./preview/frames";
+import { applyDesignBoxes, autoPlace, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
 import { usePageHeights } from "./preview/pageHeights";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
@@ -503,8 +503,18 @@ export default function App() {
   const placed = useMemo(() => layoutFrames(preview.pages, frames.store), [preview.pages, frames.store]);
   /** HTML pages as laid out on the Design canvas, with the position and size the user gave them. Live URLs stay in Live Web. */
   const designWidths = useMemo(
-    () => applyDesignBoxes(placed.filter((item) => item.kind === "design"), frames.store.design),
-    [placed, frames.store.design],
+    () =>
+      applyDesignBoxes(
+        placed
+          .filter((item) => item.kind === "design")
+          .map((item) => {
+            // The page may ask for its device; a size the user chose in the frame wins over it.
+            const asked = frames.store.design?.[item.key]?.width === undefined ? deviceWidthFromHtml(item.page ? preview.htmls[item.page] : undefined) : undefined;
+            return asked === undefined ? item : { ...item, width: asked };
+          }),
+        frames.store.design,
+      ),
+    [placed, frames.store.design, preview.htmls],
   );
   /** The height of each page is its own: its content at the width of its device, measured once. */
   const pageHeights = usePageHeights(designWidths, preview.htmls);
@@ -880,7 +890,7 @@ export default function App() {
         : "";
     const modeNote =
       canvasMode === "frame"
-        ? `Mode kanvas aktif: Frame Desain. Gunakan tool MCP mcp__kanvas__* (canvas_list_frames, canvas_get_frame, canvas_create_frame, canvas_update_frame, canvas_add_elements, canvas_replace_elements, canvas_delete_frame) — jangan Read/Write kanvas.design.json.${frameSummary ? `\n${frameSummary}` : ""}`
+        ? `Mode kanvas aktif: Design. Desain BARU ditulis sebagai HTML di folder proyek, satu berkas .html per layar (mis. beranda.html, atmosfer.html), dengan CSS di dalam berkas dan tata letak flex/grid (jangan posisi absolut untuk tata letak utama). Setiap berkas otomatis tampil di kanvas Design sebagai gambar. Tentukan perangkatnya di <head> dengan <meta name="kanvas:device" content="mobile|tablet|laptop|desktop"> (mobile = 390 px, tablet = 768, laptop = 1280, desktop = 1440); layar aplikasi HP harus "mobile" dan mengisi lebar penuh halaman, bukan kotak kecil di tengah halaman desktop. Tinggi halaman mengikuti isinya. Antar-layar disambungkan dengan tautan <a href> nyata. Frame vektor lama (tool MCP mcp__kanvas__*) hanya dipakai bila user minta mengubah frame vektor yang sudah ada; jangan Read/Write kanvas.design.json.${frameSummary ? `\n${frameSummary}` : ""}`
         : `Mode kanvas aktif: Live URL / HTML (posisi user saat ini berada di tab Live Web).${liveStatus ? `\n${liveStatus}` : ""}`;
     const combinedContext = contextInfo ? `${modeNote}\n${contextInfo}` : modeNote;
     if (activeProject.source === "folder" && !trustedDirs.includes(activeProject.dir)) {
