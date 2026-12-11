@@ -53,13 +53,15 @@ export const KIND_DEFAULT_SIZE: Partial<Record<SectionKind, { width: number; hei
 };
 
 /** The kind of a page: what it says, else what its size and name suggest. */
-export function inferKind(meta: PageMeta, file: string): SectionKind {
+export function inferKind(meta: PageMeta, file: string, width?: number): SectionKind {
   if (meta.kind) return meta.kind;
   if (meta.size) {
     const { width, height } = meta.size;
     return width >= 1200 && Math.abs(width / height - 16 / 9) < 0.08 ? "slides" : "banner";
   }
   if (meta.device && (meta.device.id === "mobile" || meta.device.id === "tablet")) return "app";
+  // No device said: a page the user already sized for a phone or a tablet is an app screen.
+  if (!meta.device && width !== undefined && width <= 834) return "app";
   if (/slide|deck|presentation/i.test(file)) return "slides";
   return "web";
 }

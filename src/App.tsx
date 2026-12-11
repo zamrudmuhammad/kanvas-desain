@@ -512,8 +512,8 @@ export default function App() {
   /** The HTML pages: what the Design canvas shows (Live URLs stay in Live Web). */
   const designItems = useMemo(() => placed.filter((item) => item.kind === "design"), [placed]);
   const pageFiles = useMemo(
-    () => designItems.map((item) => ({ key: item.key, file: item.page as string, html: preview.htmls[item.page as string] })),
-    [designItems, preview.htmls],
+    () => designItems.map((item) => ({ key: item.key, file: item.page as string, html: preview.htmls[item.page as string], width: frames.store.design?.[item.key]?.width })),
+    [designItems, preview.htmls, frames.store.design],
   );
   /** The designs in this project: pages grouped by what they say about themselves (kanvas:section, kind, order). */
   const sections = useMemo(() => buildSections(pageFiles), [pageFiles]);

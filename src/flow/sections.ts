@@ -12,6 +12,8 @@ export interface SectionPage {
   key: string;
   file: string;
   meta: PageMeta;
+  /** The width the user gave the page, if they did. */
+  width?: number;
 }
 
 export interface Section {
@@ -41,8 +43,8 @@ const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeri
 /** Pages that open a flow come first when nothing says otherwise. */
 const OPENERS = /^(index|home|beranda|splash|welcome|landing|cover|intro|title)/i;
 
-export function buildSections(pages: { key: string; file: string; html: string | undefined }[]): Section[] {
-  const infos: SectionPage[] = pages.map((page) => ({ key: page.key, file: page.file, meta: parsePageMeta(page.html) }));
+export function buildSections(pages: { key: string; file: string; html: string | undefined; width?: number }[]): Section[] {
+  const infos: SectionPage[] = pages.map((page) => ({ key: page.key, file: page.file, meta: parsePageMeta(page.html), width: page.width }));
   const groups = new Map<string, { name: string; implicit: boolean; pages: SectionPage[] }>();
   const add = (id: string, name: string, implicit: boolean, page: SectionPage) => {
     const group = groups.get(id) ?? { name, implicit, pages: [] };
@@ -87,7 +89,7 @@ export function buildSections(pages: { key: string; file: string; html: string |
       const bo = b.meta.order ?? (OPENERS.test(b.file) ? -1 : Number.POSITIVE_INFINITY);
       return ao === bo ? natural(a.file, b.file) : ao - bo;
     });
-    const kinds = ordered.map((page) => page.meta.kind ?? inferKind(page.meta, page.file));
+    const kinds = ordered.map((page) => page.meta.kind ?? inferKind(page.meta, page.file, page.width));
     // A section is one kind: what its pages say most often.
     const counts = new Map<SectionKind, number>();
     for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
