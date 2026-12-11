@@ -6519,7 +6519,8 @@ body:has(.canvas.moving) .design-composer-tray {
   flex: none;
   box-sizing: border-box;
   height: min(980px, calc(100% - 24px));
-  margin: 12px 0;
+  /* Auto margins centre it in the stage, up and down as well as across. */
+  margin: auto;
   padding: 10px;
   border: 2px solid #b9b9c1;
   border-radius: 64px;
