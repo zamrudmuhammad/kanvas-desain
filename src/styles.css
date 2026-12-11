@@ -6641,6 +6641,17 @@ body:has(.canvas.moving) .design-composer-tray {
   pointer-events: none;
 }
 
+/* What the screen does not show is faded into the canvas, not darkened: washed with the canvas colour and drained of colour. */
+.pm-dim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: color-mix(in srgb, var(--canvas-bg) 62%, transparent);
+  -webkit-backdrop-filter: saturate(0.25);
+  backdrop-filter: saturate(0.25);
+  pointer-events: none;
+}
+
 .pm-window {
   position: absolute;
   left: 0;
