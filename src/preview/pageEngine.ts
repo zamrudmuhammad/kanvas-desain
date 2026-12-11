@@ -67,6 +67,9 @@ const TILE_BUDGET = 256 * 1048576;
 /** Pictures are kept at 0.5x, 1x or 2x; only when the budget is spent is a picture made smaller than the best. */
 const tierFor = (need: number, captured: number) => Math.min(need <= 0.6 ? 0.5 : need <= 1.1 ? 1 : THUMB_DENSITY, captured);
 
+/** Lower densities of the same photograph, made with a proper downscale: a zoomed-out page is drawn from the one nearest its need. */
+const SMALL_TIERS = [0.25, 0.5, 1];
+
 interface Picture {
   tex: PageTexture;
   /** Device pixels per CSS pixel this texture holds (0.5, 1 or the capture's own). */
@@ -96,6 +99,9 @@ interface Page {
   /** The name the page's files carry on disk; null until its hash is known. */
   base: string | null;
   picture: Picture | null;
+  /** Smaller versions of the picture, and the signature they were made for. */
+  smalls: Picture[];
+  smallsSig: string;
   /** The whole-page photograph as taken, kept so the picture can be made again for another tier without asking native. */
   blob: Blob | null;
   blobSig: string;
@@ -109,6 +115,7 @@ interface Page {
 type Job =
   | { kind: "picture"; page: Page }
   | { kind: "retier"; page: Page; tier: number }
+  | { kind: "smalls"; page: Page }
   | { kind: "load"; page: Page; tile: Tile }
   | { kind: "bake"; page: Page; tile: Tile };
 
@@ -201,6 +208,8 @@ export class PageEngine {
           sig: "",
           base: null,
           picture: null,
+          smalls: [],
+          smallsSig: "",
           blob: null,
           blobSig: "",
           captured: THUMB_DENSITY,
@@ -218,6 +227,7 @@ export class PageEngine {
         page.failed = null;
         page.base = null;
         // The old detail is for another page; the old picture stays until the new one is in.
+        this.dropSmalls(page);
         this.dropTiles(page);
         page.tiles = [];
         if (spec.html !== undefined) {
@@ -297,6 +307,8 @@ export class PageEngine {
     this.lost = true;
     for (const page of this.pages.values()) {
       page.picture = null;
+      page.smalls = [];
+      page.smallsSig = "";
       for (const tile of page.tiles) tile.tex = null;
     }
     this.publish();
@@ -382,8 +394,16 @@ export class PageEngine {
       page.seen = now;
       const { picture } = page;
       if (picture) {
+        // The smallest version that still has at least the density the screen needs: nothing is magnified, and nothing is
+        // shrunk by more than about 2x (a larger shrink through mip levels alone looks soft).
+        let shown = picture;
+        if (page.smallsSig === picture.sig) {
+          for (const small of page.smalls) {
+            if (small.tier >= need * 0.95 && small.tier < shown.tier) shown = small;
+          }
+        }
         const at = { x: box.x, y: box.y, w: Math.round(picture.cssW * view.scale), h: Math.round(picture.cssH * view.scale) };
-        this.painter.draw(picture.tex, at, box, radius);
+        this.painter.draw(shown.tex, at, box, radius);
       }
       if (picture && picture.sig === page.sig && need * TILE_DRAW_EXCESS >= TILE_SCALE) {
         for (const tile of page.tiles) {
@@ -417,7 +437,14 @@ export class PageEngine {
     this.publish();
   }
 
+  private dropSmalls(page: Page) {
+    if (!this.lost) for (const small of page.smalls) this.painter.release(small.tex);
+    page.smalls = [];
+    page.smallsSig = "";
+  }
+
   private dropPicture(page: Page) {
+    this.dropSmalls(page);
     if (!page.picture) return;
     if (!this.lost) this.painter.release(page.picture.tex);
     page.picture = null;
@@ -431,6 +458,7 @@ export class PageEngine {
     for (const page of this.pages.values()) {
       if (page.picture) {
         bytes += page.picture.tex.bytes;
+        for (const small of page.smalls) bytes += small.tex.bytes;
         pictures++;
       }
       for (const tile of page.tiles) {
@@ -457,7 +485,10 @@ export class PageEngine {
 
   private heldBytes() {
     let bytes = 0;
-    for (const page of this.pages.values()) bytes += page.picture?.tex.bytes ?? 0;
+    for (const page of this.pages.values()) {
+      bytes += page.picture?.tex.bytes ?? 0;
+      for (const small of page.smalls) bytes += small.tex.bytes;
+    }
     return bytes;
   }
 
@@ -490,7 +521,7 @@ export class PageEngine {
     const out = [...this.pages.values()].filter((page) => page.picture && !this.visible(this.place(page, view))).sort((a, b) => a.seen - b.seen);
     for (const page of out) {
       if (bytes <= BUDGET) break;
-      bytes -= page.picture?.tex.bytes ?? 0;
+      bytes -= (page.picture?.tex.bytes ?? 0) + page.smalls.reduce((sum, small) => sum + small.tex.bytes, 0);
       this.dropPicture(page);
     }
   }
@@ -530,6 +561,14 @@ export class PageEngine {
         .filter(({ page }) => page.picture && page.blob && page.picture.tier < this.pictureTier(page) - 0.01)
         .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)));
       if (wrong.length) return { kind: "retier", page: wrong[0].page, tier: this.pictureTier(wrong[0].page) };
+    }
+
+    // The lower densities of a picture that is there, made once, so that no zoom ever has to make one.
+    {
+      const missing = entries
+        .filter(({ page }) => page.picture?.sig === page.sig && page.blob !== null && page.blobSig === page.sig && page.smallsSig !== page.sig)
+        .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)));
+      if (missing.length && !over) return { kind: "smalls", page: missing[0].page };
     }
 
     // Detail the zoom asks for: baked tiles near the view that are not on the GPU yet (no photograph involved).
@@ -654,6 +693,31 @@ export class PageEngine {
         await this.setPicture(page, this.pictureTier(page), sig);
       } else if (job.kind === "retier") {
         if (page.blob) await this.setPicture(page, job.tier, sig);
+      } else if (job.kind === "smalls") {
+        const blob = page.blob;
+        const main = page.picture;
+        if (!blob || !main) return;
+        const made: Picture[] = [];
+        for (const tier of SMALL_TIERS) {
+          if (tier >= main.tier - 0.01 || tier >= page.captured) continue;
+          const bitmap = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(page.spec.width * tier)), resizeQuality: "high" });
+          if (stale()) {
+            bitmap.close();
+            for (const m of made) this.painter.release(m.tex);
+            return;
+          }
+          const tex = await this.painter.upload(bitmap, bitmap.width > MIPS_ABOVE, stale, () => !this.rested);
+          const held = bitmap.width / page.spec.width;
+          bitmap.close();
+          if (!tex) {
+            for (const m of made) this.painter.release(m.tex);
+            return;
+          }
+          made.push({ tex, tier: Math.round(held * 100) / 100, cssW: page.spec.width, cssH: page.spec.height, sig });
+        }
+        this.dropSmalls(page);
+        page.smalls = made;
+        page.smallsSig = sig;
       } else if (job.kind === "load") {
         const { tile } = job;
         if (!tile.blob) return;

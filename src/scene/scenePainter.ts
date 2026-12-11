@@ -22,6 +22,8 @@ const RASTER_MAX_TIER = 4;
 const TEXT_PAD = 2;
 /** Atlas tiers tried for the whole page, best first. */
 const BASE_TIERS = [4, 3, 2, 1, 0.5];
+/** Lower densities made besides the best one. */
+const LOW_TIERS = [2, 1, 0.5];
 const MAX_IMAGE_EDGE = 4096;
 
 const VERTEX = `#version 300 es
@@ -243,6 +245,8 @@ export interface PageProgram {
   rows: Map<Op, number>;
   textOps: { op: TextOp; index: number }[];
   base: Atlas | null;
+  /** The text atlas at every density it was made for, lowest first (`base` is the one in use). */
+  atlases: Atlas[];
   sharp: (Atlas & { rect: { x: number; y: number; w: number; h: number } }) | null;
   rasters: Map<Raster, RasterTexture>;
   imageOps: { op: ImageOp; index: number }[];
@@ -411,6 +415,7 @@ export class ScenePainter {
       rows: new Map(),
       textOps: [],
       base: null,
+      atlases: [],
       sharp: null,
       rasters: new Map(),
       imageOps: [],
@@ -603,10 +608,33 @@ export class ScenePainter {
       const atlas = this.rasterise(program.scene, program.textOps, tier);
       if (atlas) {
         program.base = atlas;
+        program.atlases = [atlas];
         program.bytes += Math.round(atlas.width * atlas.height * 4 * (4 / 3));
+        // The same lines at lower densities, drawn at their own size: a zoomed-out page uses the one nearest its need instead
+        // of shrinking the biggest one through mip levels alone, which makes small text soft.
+        for (const low of LOW_TIERS) {
+          if (low >= atlas.tier - 0.01) continue;
+          const smaller = this.rasterise(program.scene, program.textOps, low);
+          if (!smaller) continue;
+          program.atlases.unshift(smaller);
+          program.bytes += Math.round(smaller.width * smaller.height * 4 * (4 / 3));
+        }
+        program.atlases.sort((a, b) => a.tier - b.tier);
         return;
       }
     }
+  }
+
+  /** The atlas for a zoom needing `need` device pixels per CSS pixel: the smallest one that is dense enough. */
+  private atlasFor(program: PageProgram, need: number): Atlas | null {
+    let best: Atlas | null = null;
+    for (const atlas of program.atlases) {
+      if (atlas.tier >= need * 0.95) {
+        best = atlas;
+        break;
+      }
+    }
+    return best ?? program.atlases[program.atlases.length - 1] ?? null;
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -708,6 +736,11 @@ export class ScenePainter {
    */
   drawPage(program: PageProgram, x: number, y: number, w: number, h: number, zoom: number, density: number, radius: number, now: number) {
     const scale = zoom * density;
+    const wanted = this.atlasFor(program, scale);
+    if (wanted && wanted !== program.base) {
+      program.base = wanted;
+      this.fill(program);
+    }
     const key = `${scale}|${w}|${h}`;
     if (key !== program.lastKey) {
       program.lastKey = key;
@@ -850,7 +883,8 @@ export class ScenePainter {
     const { gl } = this;
     this.freeCache(program);
     gl.deleteBuffer(program.buffer);
-    if (program.base) gl.deleteTexture(program.base.texture);
+    for (const atlas of program.atlases) gl.deleteTexture(atlas.texture);
+    if (program.atlases.length === 0 && program.base) gl.deleteTexture(program.base.texture);
     if (program.sharp) gl.deleteTexture(program.sharp.texture);
     for (const held of program.rasters.values()) gl.deleteTexture(held.texture);
     program.rasters.clear();
