@@ -6555,3 +6555,46 @@ body:has(.canvas.moving) .design-composer-tray {
   top: 190px;
   height: 96px;
 }
+
+/* The tablet viewport: an iPad Pro 11" screen (834 x 1194) in the same kind of thin outline, a flatter corner and a wider bezel,
+   with its power button on the top edge and the volume keys on the right. */
+.ws-frame-wrap.tablet {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  height: min(1226px, calc(100% - 24px));
+  margin: auto;
+  padding: 14px;
+  border: 2px solid #b9b9c1;
+  border-radius: 40px;
+  background: transparent;
+  overflow: visible;
+}
+
+.ws-frame-wrap.tablet .ws-iframe {
+  border-radius: 24px;
+  background: #ffffff;
+}
+
+.ws-frame-wrap.tablet::before,
+.ws-frame-wrap.tablet::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: #b9b9c1;
+}
+
+.ws-frame-wrap.tablet::before {
+  top: -6px;
+  left: 56px;
+  width: 64px;
+  height: 4px;
+}
+
+.ws-frame-wrap.tablet::after {
+  right: -6px;
+  top: 56px;
+  width: 4px;
+  height: 56px;
+  box-shadow: 0 72px 0 #b9b9c1;
+}

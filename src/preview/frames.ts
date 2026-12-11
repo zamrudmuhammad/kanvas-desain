@@ -34,7 +34,7 @@ export interface DesignDevice {
 export const DESIGN_DEVICES: DesignDevice[] = [
   { id: "desktop", label: "Desktop", width: 1440 },
   { id: "laptop", label: "MacBook", width: 1280 },
-  { id: "tablet", label: "Tablet", width: 768 },
+  { id: "tablet", label: "Tablet", width: 834 },
   { id: "mobile", label: "Mobile", width: 440 },
 ];
 
