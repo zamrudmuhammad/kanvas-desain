@@ -1336,9 +1336,10 @@ export default function App() {
                 renderOverlay={(camera) => (
                   <>
                     <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
+                    <FlowLayer part="back" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
                     <PageLayer items={designPlaced} htmls={pageHtmls} stamps={pageStamps} camera={camera} />
-                    <FlowLayer edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
+                    <FlowLayer part="front" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageChrome
                       items={designPlaced}
@@ -1374,6 +1375,10 @@ export default function App() {
                       }
                     }}
                     onToolChange={setDesignTool}
+                    onEmptyPress={() => {
+                      setDesignPageKey(null);
+                      setDesignSectionId(null);
+                    }}
                   />
                 )}
                 overlay={

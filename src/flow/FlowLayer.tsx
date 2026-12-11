@@ -4,6 +4,8 @@ import type { FlowEdge, FlowPage } from "./graph";
 import { useCameraLayer, type View } from "./useCameraLayer";
 
 interface FlowLayerProps {
+  /** `back` is behind the pages (the faint arrows: they go under a page they cross); `front` is above them (the selected page's or design's, clear). */
+  part: "back" | "front";
   edges: FlowEdge[];
   pages: FlowPage[];
   camera: PageCamera;
@@ -53,11 +55,11 @@ function curve(edge: FlowEdge, from: Box, to: Box): { p: [number, number][]; sta
 }
 
 /**
- * The prototype drawn over the canvas: an arrow from each link or button to the page it opens. All of them are drawn, faint;
- * the ones of the selected page or section are clear, and a page's navigation bar (which every page repeats) only for the
+ * The prototype drawn on the canvas: an arrow from each link or button to the page it opens. All of them are drawn, faint and
+ * behind the pages; the ones of the selected page or section are clear and above them, and a page's navigation bar (which every page repeats) only for the
  * selected page, so the canvas stays readable. It follows the camera like the other layers.
  */
-export function FlowLayer({ edges, pages, camera, selectedKey, selectedSectionId }: FlowLayerProps) {
+export function FlowLayer({ part, edges, pages, camera, selectedKey, selectedSectionId }: FlowLayerProps) {
   const svg = useCameraLayer<SVGSVGElement>(camera, (view: View, room) => {
     const layer = svg.current;
     if (!layer) return;
@@ -78,6 +80,8 @@ export function FlowLayer({ edges, pages, camera, selectedKey, selectedSectionId
       const emphasised = edge.from === selectedKey || edge.to === selectedKey || (selectedSectionId !== null && edge.sectionId === selectedSectionId);
       // A navigation bar is on every page: only the selected page's own is drawn.
       if (edge.nav && edge.from !== selectedKey) continue;
+      // Each layer draws its own kind: the clear ones above the pages, the faint ones below them.
+      if (emphasised !== (part === "front")) continue;
       const from = byKey.get(edge.from);
       const to = byKey.get(edge.to);
       if (!from || !to) continue;
