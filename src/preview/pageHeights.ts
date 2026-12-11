@@ -40,8 +40,31 @@ interface Measured {
   spots: Hotspot[];
 }
 
-const measured = new Map<string, Measured>();
-const keyOf = (html: string, width: number, fixedHeight?: number) => `${hash(html)}.${html.length}|${width}|${fixedHeight ?? ""}`;
+/** What was measured is kept between runs too: measuring is a hidden page load per page, and an unchanged page measures the same. */
+const STORE = "kanvas.measured.v1";
+const STORE_MAX = 400;
+const measured = new Map<string, Measured>(
+  (() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORE) ?? "[]") as [string, Measured][];
+    } catch {
+      return [];
+    }
+  })(),
+);
+let persistTimer = 0;
+function schedulePersist() {
+  window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    try {
+      // The newest ones: a Map keeps insertion order.
+      localStorage.setItem(STORE, JSON.stringify([...measured].slice(-STORE_MAX)));
+    } catch {
+      /* it just will not be there next time */
+    }
+  }, 1500);
+}
+const keyOf = (html: string, width: number, fixedHeight?: number, stamp?: string) => `${hash(html)}.${html.length}|${width}|${fixedHeight ?? ""}${stamp ? `|${stamp}` : ""}`;
 
 /** The file a link or a button goes to, or null when it goes anywhere else (the web, an anchor, a script). */
 export function targetFile(raw: string | null | undefined): string | null {
@@ -123,8 +146,8 @@ async function measure(html: string, width: number, fixedHeight?: number): Promi
 /** One at a time: a hidden page costs layout and decoding, and several together would stall the canvas. */
 let queue: Promise<unknown> = Promise.resolve();
 
-export function pageMeasure(html: string, width: number, fixedHeight?: number): Promise<Measured> {
-  const key = keyOf(html, width, fixedHeight);
+export function pageMeasure(html: string, width: number, fixedHeight?: number, stamp?: string): Promise<Measured> {
+  const key = keyOf(html, width, fixedHeight, stamp);
   const known = measured.get(key);
   if (known !== undefined) return Promise.resolve(known);
   const run = queue.then(async () => {
@@ -132,6 +155,7 @@ export function pageMeasure(html: string, width: number, fixedHeight?: number): 
     if (again !== undefined) return again;
     const result = await measure(html, width, fixedHeight);
     measured.set(key, result);
+    schedulePersist();
     return result;
   });
   queue = run.catch(() => undefined);
@@ -139,17 +163,17 @@ export function pageMeasure(html: string, width: number, fixedHeight?: number): 
 }
 
 /** What is already known about a page at this size, without measuring it. */
-export const knownMeasure = (html: string, width: number, fixedHeight?: number) => measured.get(keyOf(html, width, fixedHeight));
+export const knownMeasure = (html: string, width: number, fixedHeight?: number, stamp?: string) => measured.get(keyOf(html, width, fixedHeight, stamp));
 
 /** The measured height of each page (by key) at its width; a page that is not measured yet is simply absent. */
 export function usePageHeights(
-  pages: { key: string; page?: string; width: number; fixedHeight?: number }[],
+  pages: { key: string; page?: string; width: number; fixedHeight?: number; stamp?: string }[],
   htmls: Record<string, string>,
 ): Record<string, number> {
   const [heights, setHeights] = useState<Record<string, number>>({});
   const wanted = useRef("");
   const signature = pages
-    .map((p) => `${p.key}:${p.width}:${p.fixedHeight ?? ""}:${p.page ? keyOf(htmls[p.page] ?? "", p.width, p.fixedHeight) : ""}`)
+    .map((p) => `${p.key}:${p.width}:${p.fixedHeight ?? ""}:${p.page ? keyOf(htmls[p.page] ?? "", p.width, p.fixedHeight, p.stamp) : ""}`)
     .join("|");
 
   useEffect(() => {
@@ -157,13 +181,14 @@ export function usePageHeights(
     let cancelled = false;
     for (const item of pages) {
       const html = item.page === undefined ? undefined : htmls[item.page];
-      if (html === undefined) continue;
-      const known = measured.get(keyOf(html, item.width, item.fixedHeight));
+      // A page whose local files are not stamped yet waits a moment: it would be measured under a name about to change.
+      if (html === undefined || item.stamp === undefined) continue;
+      const known = measured.get(keyOf(html, item.width, item.fixedHeight, item.stamp));
       if (known !== undefined) {
         setHeights((prev) => (prev[item.key] === known.height ? prev : { ...prev, [item.key]: known.height }));
         continue;
       }
-      void pageMeasure(html, item.width, item.fixedHeight)
+      void pageMeasure(html, item.width, item.fixedHeight, item.stamp)
         .then(({ height }) => {
           if (cancelled) return;
           setHeights((prev) => (prev[item.key] === height ? prev : { ...prev, [item.key]: height }));

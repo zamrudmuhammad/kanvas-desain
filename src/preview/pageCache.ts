@@ -17,8 +17,10 @@ const hex = (buffer: ArrayBuffer) =>
 const keys = new Map<string, Promise<string>>();
 
 /** A name for this exact html at this exact size (the first 32 hex digits of its SHA-256). */
-export function contentKey(html: string, width: number, height: number): Promise<string> {
-  const id = `${width}x${height}:${html}`;
+export function contentKey(html: string, width: number, height: number, stamp?: string): Promise<string> {
+  // The stamp (what the page's local files look like, see assetStamps.ts) is part of the name only when there is one, so pages without
+  // any keep the names they already have on disk.
+  const id = `${width}x${height}${stamp ? `|${stamp}` : ""}:${html}`;
   let key = keys.get(id);
   if (!key) {
     key = crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)).then((digest) => `${VERSION}-${hex(digest).slice(0, 32)}`);

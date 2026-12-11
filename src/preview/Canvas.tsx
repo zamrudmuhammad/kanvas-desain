@@ -70,6 +70,10 @@ interface CanvasProps {
     subscribe: (listener: (view: View) => void) => () => void;
   }) => ReactNode;
   renderBottom?: () => ReactNode;
+  /** False while the canvas is kept mounted but hidden: it must not answer the keyboard. */
+  active?: boolean;
+  /** Extra items at the end of the zoom menu. */
+  menuExtras?: (close: () => void) => ReactNode;
   renderBackdrop?: (camera: {
     latest: React.MutableRefObject<View>;
     subscribe: (listener: (view: View) => void) => () => void;
@@ -96,10 +100,14 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     renderOverlay,
     renderBottom,
     renderBackdrop,
+    active = true,
+    menuExtras,
   },
   ref,
 ) {
   const root = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const world = useRef<HTMLDivElement>(null);
   const spotlight = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
@@ -237,6 +245,8 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
         const element = root.current;
         if (!element || rect.width <= 0 || rect.height <= 0) return;
         const box = element.getBoundingClientRect();
+        // Kept mounted but hidden (Live Web is showing): there is nothing to fit to.
+        if (box.width === 0 || box.height === 0) return;
         const availW = box.width - leftInset - RIGHT_PAD;
         const availH = box.height - TOP_PAD - BOTTOM_PAD;
         const scale = clamp(Math.min(1, availW / rect.width, availH / rect.height));
@@ -385,6 +395,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!activeRef.current) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         return;
@@ -505,6 +516,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
           >
             <span>Zoom to 200%</span>
           </button>
+          {menuExtras?.(() => setZoomMenuOpen(false))}
         </div>
       )}
       <button

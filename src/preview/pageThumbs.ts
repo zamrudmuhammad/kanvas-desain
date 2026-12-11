@@ -19,6 +19,7 @@ export interface ThumbPage {
   html: string | undefined;
   width: number;
   height: number;
+  stamp?: string;
 }
 
 export interface Thumb {
@@ -45,7 +46,7 @@ function inQueue<T>(job: () => Promise<T>): Promise<T> {
 export async function thumbUrl(page: ThumbPage): Promise<string | null> {
   if (page.html === undefined) return null;
   const html = prepareFrameHtml(page.html);
-  const name = `${await contentKey(html, page.width, page.height)}-t.jpg`;
+  const name = `${await contentKey(html, page.width, page.height, page.stamp)}-t.jpg`;
   const known = urls.get(name);
   if (known) return known;
   return inQueue(async () => {
@@ -81,7 +82,7 @@ export function usePageThumbs(pages: ThumbPage[]): Record<string, Thumb> {
   const latest = useRef(pages);
   latest.current = pages;
   const signature = useMemo(
-    () => pages.map((page) => `${page.key}:${page.width}x${page.height}:${page.html?.length ?? -1}:${page.html?.slice(-64) ?? ""}`).join("|"),
+    () => pages.map((page) => `${page.key}:${page.width}x${page.height}:${page.html?.length ?? -1}:${page.html?.slice(-64) ?? ""}:${page.stamp ?? ""}`).join("|"),
     [pages],
   );
 

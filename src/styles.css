@@ -7166,3 +7166,12 @@ body:has(.canvas.moving) .design-composer-tray {
   margin-top: 0;
   padding-top: 12px;
 }
+
+/* The Design canvas is kept mounted while Live Web is shown, so it is only taken out of the layout, not unmounted. */
+.mode-keep {
+  display: contents;
+}
+
+.mode-keep[hidden] {
+  display: none;
+}

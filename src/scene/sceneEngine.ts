@@ -38,7 +38,7 @@ const hash = (text: string) => {
   return (h >>> 0).toString(36);
 };
 
-export const pageSignature = (spec: PageSpec) => (spec.html === undefined ? "" : `${hash(spec.html)}.${spec.html.length}|${spec.width}x${spec.height}`);
+export const pageSignature = (spec: PageSpec) => (spec.html === undefined ? "" : `${hash(spec.html)}.${spec.html.length}|${spec.width}x${spec.height}${spec.stamp ? `|${spec.stamp}` : ""}`);
 
 export class SceneEngine {
   private painter: ScenePainter;

@@ -455,6 +455,43 @@ pub fn project_write_html(
     fs::write(path, html).map_err(|error| error.to_string())
 }
 
+/// For each path (relative to the project folder) that a page refers to: its size and time of last change, or an empty string when
+/// there is no such file. A page's cached picture is named after these too, so a stylesheet or an image that changed on disk
+/// makes the page be photographed again although its html did not change.
+#[tauri::command]
+pub fn project_asset_stamps(
+    app: AppHandle,
+    project_dir: String,
+    paths: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let root = workspace::allowed_dir(&app, &project_dir)?;
+    Ok(paths
+        .into_iter()
+        .take(200)
+        .map(|relative| {
+            let clean = relative.trim_start_matches('/');
+            let escapes = Path::new(clean)
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)));
+            if clean.is_empty() || escapes {
+                return String::new();
+            }
+            fs::metadata(root.join(clean))
+                .ok()
+                .filter(|meta| meta.is_file())
+                .map(|meta| {
+                    let seconds = meta
+                        .modified()
+                        .ok()
+                        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |span| span.as_millis());
+                    format!("{}.{}", meta.len(), seconds)
+                })
+                .unwrap_or_default()
+        })
+        .collect())
+}
+
 #[tauri::command]
 pub fn project_attach(
     app: AppHandle,

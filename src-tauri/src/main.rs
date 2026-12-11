@@ -63,6 +63,7 @@ pub fn run() {
             claude::agent_cancel,
             claude::project_html,
             claude::project_write_html,
+            claude::project_asset_stamps,
             claude::project_design_read,
             claude::project_design_write,
             claude::design_scene_read,

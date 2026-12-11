@@ -24,6 +24,8 @@ export interface PageSpec {
   y: number;
   width: number;
   height: number;
+  /** What the page's local files looked like (see assetStamps.ts): a change makes it be photographed again. */
+  stamp?: string;
 }
 
 interface View {
@@ -141,7 +143,7 @@ const hash = (text: string) => {
 };
 
 const signatureOf = (spec: PageSpec) =>
-  spec.html === undefined ? "" : `${hash(spec.html)}.${spec.html.length}|${spec.width}x${spec.height}`;
+  spec.html === undefined ? "" : `${hash(spec.html)}.${spec.html.length}|${spec.width}x${spec.height}${spec.stamp ? `|${spec.stamp}` : ""}`;
 
 /** The picture's scale: 2x unless that would be more than a layer or the budget allows. */
 const pictureScale = (w: number, h: number) =>
@@ -247,7 +249,7 @@ export class PageEngine {
         this.dropTiles(page);
         page.tiles = [];
         if (spec.html !== undefined) {
-          void contentKey(prepareFrameHtml(spec.html), spec.width, spec.height).then((base) => {
+          void contentKey(prepareFrameHtml(spec.html), spec.width, spec.height, spec.stamp).then((base) => {
             if (this.pages.get(spec.key) === page && page.sig === sig) {
               page.base = base;
               this.pump();

@@ -38,6 +38,7 @@ import { buildSections, exactSizes, layoutSections, type Links } from "./flow/se
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
 import { knownMeasure, usePageHeights } from "./preview/pageHeights";
+import { useAssetStamps } from "./preview/assetStamps";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
 import { DesignDock } from "./design/DesignDock";
@@ -573,9 +574,14 @@ export default function App() {
       exact,
     );
   }, [designItems, sections, exact, frames.store.design, preview.htmls]);
+  /** What each page's local files look like, so a changed image or stylesheet re-photographs the page and an unchanged one never does. */
+  const assets = useAssetStamps(activeProject?.dir, designItems, preview.htmls);
+  const pageStamps = assets.stamps;
+  const refreshPictures = assets.refresh;
+  const recheckAssets = assets.recheck;
   /** The height of each page is its own: its content at the width of its device, measured once (a slide or an ad has its own). */
   const pageHeights = usePageHeights(
-    designWidths.map((item) => ({ ...item, fixedHeight: exact[item.key]?.height })),
+    designWidths.map((item) => ({ ...item, fixedHeight: exact[item.key]?.height, stamp: pageStamps[item.key] })),
     preview.htmls,
   );
   /** Where each page leads (what its links open), read from the pages: the flow of an app or a site is laid out along it. */
@@ -590,7 +596,7 @@ export default function App() {
     const links: Links = new Map();
     for (const item of designWidths) {
       const html = item.page ? preview.htmls[item.page] : undefined;
-      const spots = html === undefined ? undefined : knownMeasure(html, item.width, exact[item.key]?.height)?.spots;
+      const spots = html === undefined ? undefined : knownMeasure(html, item.width, exact[item.key]?.height, pageStamps[item.key])?.spots;
       if (!spots) continue;
       const seen = new Set<string>();
       const out: { to: string; nav: boolean }[] = [];
@@ -654,9 +660,9 @@ export default function App() {
   const thumbPages = useMemo(
     () =>
       designPlaced
-        .filter((item) => item.page !== undefined && pageHeights[item.key] !== undefined)
-        .map((item) => ({ key: item.key, html: preview.htmls[item.page as string], width: item.width, height: item.height })),
-    [designPlaced, pageHeights, preview.htmls],
+        .filter((item) => item.page !== undefined && pageHeights[item.key] !== undefined && pageStamps[item.key] !== undefined)
+        .map((item) => ({ key: item.key, html: preview.htmls[item.page as string], width: item.width, height: item.height, stamp: pageStamps[item.key] })),
+    [designPlaced, pageHeights, preview.htmls, pageStamps],
   );
   const pageThumbs = usePageThumbs(thumbPages);
   /** The prototype, read from the pages: which link or button leads where; and what is wrong with it. */
@@ -669,7 +675,7 @@ export default function App() {
         y: item.y,
         width: item.width,
         height: item.height,
-        spots: (item.page && preview.htmls[item.page] !== undefined ? knownMeasure(preview.htmls[item.page], item.width, exact[item.key]?.height)?.spots : undefined) ?? [],
+        spots: (item.page && preview.htmls[item.page] !== undefined ? knownMeasure(preview.htmls[item.page], item.width, exact[item.key]?.height, pageStamps[item.key])?.spots : undefined) ?? [],
       })),
     // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -681,6 +687,11 @@ export default function App() {
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
   /** The design (section) the user has selected by its label on the canvas. */
   const [designSectionId, setDesignSectionId] = useState<string | null>(null);
+  /** Set once the Design canvas has been opened: from then on it stays mounted (hidden) while Live Web is shown. */
+  const [designKept, setDesignKept] = useState(false);
+  useEffect(() => {
+    if (canvasMode === "frame") setDesignKept(true);
+  }, [canvasMode]);
   /** A page just made from a "+" menu: the canvas moves to it once it has been laid out. */
   const [pendingDesignKey, setPendingDesignKey] = useState<string | null>(null);
   useEffect(() => {
@@ -999,6 +1010,12 @@ export default function App() {
   }, [currentKey, activeProject?.dir]);
   const reloadPreview = preview.reload;
   const agentRunning = w.running;
+  // The agent has just finished: it may have written an image or a stylesheet next to the pages.
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !agentRunning) recheckAssets();
+    wasRunning.current = agentRunning;
+  }, [agentRunning, recheckAssets]);
 
   useEffect(() => {
     if (!agentRunning) reloadPreview();
@@ -1233,10 +1250,25 @@ export default function App() {
             ref={workspaceRef}
             style={{ ["--chat-w" as string]: `${chatWidth}px` }}
           >
-            {canvasMode === "frame" ? (
-              <>
+            {/* The Design canvas stays mounted (hidden) once it has been opened, so coming back from Live Web finds its pictures, camera and selection as they were. */}
+            {(canvasMode === "frame" || designKept) && (
+              <div className="mode-keep" hidden={canvasMode !== "frame"}>
               <Canvas
                 ref={canvas}
+                active={canvasMode === "frame"}
+                menuExtras={(close) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="canvas-zoom-item"
+                    onClick={() => {
+                      refreshPictures();
+                      close();
+                    }}
+                  >
+                    <span>Refresh page pictures</span>
+                  </button>
+                )}
                 leftInset={24}
                 marqueeMode={designTool === "select"}
                 spacePanning={spacePanning}
@@ -1252,7 +1284,7 @@ export default function App() {
                   <>
                     <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
-                    <PageLayer items={designPlaced} htmls={preview.htmls} camera={camera} />
+                    <PageLayer items={designPlaced} htmls={preview.htmls} stamps={pageStamps} camera={camera} />
                     <FlowLayer edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageChrome
@@ -1574,8 +1606,9 @@ export default function App() {
                   if (page) canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
                 }}
               />
-              </>
-            ) : (
+              </div>
+            )}
+            {canvasMode !== "frame" && (
               <>
               <WebStudio
                 placed={placed}

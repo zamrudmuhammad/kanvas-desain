@@ -528,6 +528,8 @@ function DesignPage({ item, html, selected, panning, onSelect, onHover }: Design
 interface PageLayerProps {
   items: PlacedFrame[];
   htmls: Record<string, string>;
+  /** What each page's local files look like (see assetStamps.ts); a page is drawn once its stamp is known. */
+  stamps: Record<string, string>;
   camera: PageCamera;
 }
 
@@ -540,7 +542,7 @@ type Decision = { sig: string; drawable: boolean };
  *   so what the Design canvas shows always matches what the live page shows.
  * The two engines each own a canvas; the canvases are stacked.
  */
-export function PageLayer({ items, htmls, camera }: PageLayerProps) {
+export function PageLayer({ items, htmls, stamps, camera }: PageLayerProps) {
   const mode = pagesMode();
   const canvas = useRef<HTMLCanvasElement>(null);
   const engines = useRef<{ snap: PageEngine | null; scene: SceneEngine | null }>({ snap: null, scene: null });
@@ -636,14 +638,16 @@ export function PageLayer({ items, htmls, camera }: PageLayerProps) {
   useEffect(() => {
     specs.current = items.map((item) => ({
       key: item.key,
-      html: item.page === undefined ? undefined : htmls[item.page],
+      // A page waits for its stamp (what its local files look like) before it is photographed.
+      html: item.page === undefined || stamps[item.key] === undefined ? undefined : htmls[item.page],
+      stamp: stamps[item.key],
       x: item.x,
       y: item.y,
       width: item.width,
       height: item.height,
     }));
     applyRef.current();
-  }, [items, htmls]);
+  }, [items, htmls, stamps]);
 
   return (
     <>
