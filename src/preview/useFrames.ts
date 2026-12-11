@@ -63,6 +63,46 @@ export function useFrames(projectDir: string | null) {
     [update],
   );
 
+  /** Keeps where sections start, so a section does not move when others are added. */
+  const setSectionOrigins = useCallback(
+    (origins: Record<string, { x: number; y: number }>) => {
+      update((prev) => ({ ...prev, sections: { ...prev.sections, ...origins } }));
+    },
+    [update],
+  );
+
+  /** Moves a section as a whole: where it starts, and every page of it the user had placed by hand. */
+  const moveSection = useCallback(
+    (id: string, origin: { x: number; y: number }, dx: number, dy: number, keys: string[]) => {
+      update((prev) => {
+        const design = { ...prev.design };
+        for (const key of keys) {
+          const box = design[key];
+          if (box?.x !== undefined && box?.y !== undefined) design[key] = { ...box, x: Math.round(box.x + dx), y: Math.round(box.y + dy) };
+        }
+        return { ...prev, design, sections: { ...prev.sections, [id]: { x: Math.round(origin.x + dx), y: Math.round(origin.y + dy) } } };
+      });
+    },
+    [update],
+  );
+
+  /** Lets a section lay its pages out again: none of them stays where it was put by hand. */
+  const arrangeSection = useCallback(
+    (keys: string[]) => {
+      update((prev) => {
+        const design = { ...prev.design };
+        for (const key of keys) {
+          const box = design[key];
+          if (!box) continue;
+          const { x: _x, y: _y, ...rest } = box;
+          design[key] = rest;
+        }
+        return { ...prev, design };
+      });
+    },
+    [update],
+  );
+
   /** Adds an empty live URL frame and returns its id. */
   const addUrl = useCallback(() => {
     const id = crypto.randomUUID();
@@ -73,5 +113,5 @@ export function useFrames(projectDir: string | null) {
     return id;
   }, [update]);
 
-  return { store, setPreset, setUrl, removeUrl, addUrl, setDesignBox };
+  return { store, setPreset, setUrl, removeUrl, addUrl, setDesignBox, setSectionOrigins, moveSection, arrangeSection };
 }

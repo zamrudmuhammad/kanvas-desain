@@ -25,10 +25,13 @@ import { useWorkspace } from "./workspace/useWorkspace";
 import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
-import { applyDesignBoxes, autoPlace, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
+import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
+import { buildEdges, checkFlow, describeProject } from "./flow/graph";
+import { DESIGN_RULES } from "./flow/instructions";
+import { buildSections, exactSizes, layoutSections } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
-import { usePageHeights } from "./preview/pageHeights";
+import { knownMeasure, usePageHeights } from "./preview/pageHeights";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
 import { DesignDock } from "./design/DesignDock";
@@ -503,29 +506,77 @@ export default function App() {
   const [contextDismissed, setContextDismissed] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const placed = useMemo(() => layoutFrames(preview.pages, frames.store), [preview.pages, frames.store]);
-  /** HTML pages as laid out on the Design canvas, with the position and size the user gave them. Live URLs stay in Live Web. */
-  const designWidths = useMemo(
+  /** The HTML pages: what the Design canvas shows (Live URLs stay in Live Web). */
+  const designItems = useMemo(() => placed.filter((item) => item.kind === "design"), [placed]);
+  const pageFiles = useMemo(
+    () => designItems.map((item) => ({ key: item.key, file: item.page as string, html: preview.htmls[item.page as string] })),
+    [designItems, preview.htmls],
+  );
+  /** The designs in this project: pages grouped by what they say about themselves (kanvas:section, kind, order). */
+  const sections = useMemo(() => buildSections(pageFiles), [pageFiles]);
+  const exact = useMemo(() => exactSizes(pageFiles, sections), [pageFiles, sections]);
+  /** Pages with their size: a device width (the one they ask for, or the one the user picked), or the exact size of a slide or an ad. */
+  const designWidths = useMemo(() => {
+    const kindOf = new Map<string, string>();
+    for (const section of sections) for (const key of section.pages) kindOf.set(key, section.kind);
+    return applyDesignBoxes(
+      designItems.map((item) => {
+        // The page may ask for its device (an app with none means a phone); a size the user chose in the frame wins over it.
+        if (frames.store.design?.[item.key]?.width !== undefined) return item;
+        const asked = deviceWidthFromHtml(item.page ? preview.htmls[item.page] : undefined) ?? (kindOf.get(item.key) === "app" ? 440 : undefined);
+        return asked === undefined ? item : { ...item, width: asked };
+      }),
+      frames.store.design,
+      undefined,
+      exact,
+    );
+  }, [designItems, sections, exact, frames.store.design, preview.htmls]);
+  /** The height of each page is its own: its content at the width of its device, measured once (a slide or an ad has its own). */
+  const pageHeights = usePageHeights(
+    designWidths.map((item) => ({ ...item, fixedHeight: exact[item.key]?.height })),
+    preview.htmls,
+  );
+  /** Where everything goes: each section from its own start, its pages in order along rows that wrap, never on top of another. */
+  const sectionLayout = useMemo(
     () =>
-      applyDesignBoxes(
-        placed
-          .filter((item) => item.kind === "design")
-          .map((item) => {
-            // The page may ask for its device; a size the user chose in the frame wins over it.
-            const asked = frames.store.design?.[item.key]?.width === undefined ? deviceWidthFromHtml(item.page ? preview.htmls[item.page] : undefined) : undefined;
-            return asked === undefined ? item : { ...item, width: asked };
-          }),
-        frames.store.design,
+      layoutSections(
+        sections,
+        designWidths.map((item) => {
+          const box = frames.store.design?.[item.key];
+          return {
+            key: item.key,
+            width: item.width,
+            height: pageHeights[item.key] ?? item.height,
+            pinned: box?.x !== undefined && box?.y !== undefined ? { x: box.x, y: box.y } : undefined,
+          };
+        }),
+        frames.store.sections,
+        designScene.frames,
       ),
-    [placed, frames.store.design, preview.htmls],
+    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, designScene.frames],
   );
-  /** The height of each page is its own: its content at the width of its device, measured once. */
-  const pageHeights = usePageHeights(designWidths, preview.htmls);
-  /** The pages with their sizes, and where the ones nobody has moved go: beside everything else, never on top of it. */
-  const designLaid = useMemo(
-    () => autoPlace(applyDesignBoxes(designWidths, frames.store.design, pageHeights), frames.store.design, designScene.frames),
-    [designWidths, frames.store.design, pageHeights, designScene.frames],
-  );
-  const designPlaced = designLaid.items;
+  const designPlaced = useMemo(() => {
+    const at = new Map<string, { x: number; y: number }>();
+    for (const laid of sectionLayout.laid) for (const [key, position] of Object.entries(laid.positions)) at.set(key, position);
+    return designWidths.map((item) => ({ ...item, ...(at.get(item.key) ?? {}) }));
+  }, [designWidths, sectionLayout]);
+  // A section starts where it was first put and stays there, once every page is measured (the first guess would be off).
+  const everyPageMeasured = designWidths.every((item) => pageHeights[item.key] !== undefined);
+  const originsKey = Object.entries(sectionLayout.origins)
+    .filter(([id, origin]) => frames.store.sections?.[id]?.x !== origin.x || frames.store.sections?.[id]?.y !== origin.y)
+    .map(([id, origin]) => `${id}@${origin.x},${origin.y}`)
+    .join("|");
+  useEffect(() => {
+    if (!everyPageMeasured || originsKey === "") return;
+    const changed: Record<string, { x: number; y: number }> = {};
+    for (const [id, origin] of Object.entries(sectionLayout.origins)) {
+      const saved = frames.store.sections?.[id];
+      if (!saved || saved.x !== origin.x || saved.y !== origin.y) changed[id] = origin;
+    }
+    frames.setSectionOrigins(changed);
+    // `originsKey` says what was decided.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [originsKey, everyPageMeasured]);
   /** A small picture of each page for the rail, made once its height is known. */
   const thumbPages = useMemo(
     () =>
@@ -535,13 +586,25 @@ export default function App() {
     [designPlaced, pageHeights, preview.htmls],
   );
   const pageThumbs = usePageThumbs(thumbPages);
-  // A page is put somewhere once, and keeps it: adding another later does not move it.
-  const freshKey = designLaid.fresh.map((f) => `${f.key}@${f.x},${f.y}`).join("|");
-  useEffect(() => {
-    for (const f of designLaid.fresh) frames.setDesignBox(f.key, { x: f.x, y: f.y });
-    // `freshKey` says what was decided.
+  /** The prototype, read from the pages: which link or button leads where; and what is wrong with it. */
+  const flowPages = useMemo(
+    () =>
+      designPlaced.map((item) => ({
+        key: item.key,
+        file: item.page as string,
+        x: item.x,
+        y: item.y,
+        width: item.width,
+        height: item.height,
+        spots: (item.page && preview.htmls[item.page] !== undefined ? knownMeasure(preview.htmls[item.page], item.width, exact[item.key]?.height)?.spots : undefined) ?? [],
+      })),
+    // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [freshKey]);
+    [designPlaced, pageHeights, preview.htmls, exact],
+  );
+  const flowEdges = useMemo(() => buildEdges(flowPages, sections), [flowPages, sections]);
+  const flowIssues = useMemo(() => (everyPageMeasured ? checkFlow(flowPages, sections) : []), [flowPages, sections, everyPageMeasured]);
+  const projectMap = useMemo(() => describeProject(flowPages, sections, flowIssues), [flowPages, sections, flowIssues]);
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
   /** The page the pointer is over. Leaving is delayed a moment, so the pointer can go from the page to its move handle. */
   const [designHoverKey, setDesignHoverKey] = useState<string | null>(null);
@@ -605,14 +668,14 @@ export default function App() {
           kind: "design",
           label: effectiveLiveItem.page,
           meta: `${effectiveLiveItem.width}×${effectiveLiveItem.height}`,
-          promptInfo: `Kanvas aktif yang sedang dipilih user: ${effectiveLiveItem.page} (${effectiveLiveItem.width}×${effectiveLiveItem.height})`,
+          promptInfo: `The page the user is looking at in Live Web: ${effectiveLiveItem.page} (${effectiveLiveItem.width}×${effectiveLiveItem.height}).`,
         }
       : {
           key: effectiveLiveItem.key,
           kind: "url",
           label: effectiveLiveItem.url?.url || "URL frame",
           meta: `${effectiveLiveItem.width}×${effectiveLiveItem.height}`,
-          promptInfo: `URL frame aktif yang sedang dipilih user: ${effectiveLiveItem.url?.url || "(kosong)"} (${effectiveLiveItem.width}×${effectiveLiveItem.height})`,
+          promptInfo: `The live URL frame the user has selected: ${effectiveLiveItem.url?.url || "(empty)"} (${effectiveLiveItem.width}×${effectiveLiveItem.height}).`,
         }
       : selectedDesignChild && selectedDesignFrame
         ? {
@@ -623,7 +686,7 @@ export default function App() {
               canvasMode === "live"
                 ? `Design Frame · ${Math.round(selectedDesignChild.width)}×${Math.round(selectedDesignChild.height)}`
                 : `${Math.round(selectedDesignChild.width)}×${Math.round(selectedDesignChild.height)}`,
-            promptInfo: `Elemen di dalam Design Frame "${selectedDesignFrame.name}" (id="${selectedDesignFrame.id}") yang sedang ditunjuk user: ${selectedDesignChild.type} "${selectedDesignChild.name}" (${Math.round(selectedDesignChild.width)}×${Math.round(selectedDesignChild.height)}, x=${Math.round(selectedDesignChild.x)}, y=${Math.round(selectedDesignChild.y)}, fill ${selectedDesignChild.fill}${selectedDesignChild.type === "text" ? `, text: "${selectedDesignChild.text}"` : ""})`,
+            promptInfo: `An element inside the vector Design Frame "${selectedDesignFrame.name}" (id="${selectedDesignFrame.id}") that the user has selected: ${selectedDesignChild.type} "${selectedDesignChild.name}" (${Math.round(selectedDesignChild.width)}×${Math.round(selectedDesignChild.height)}, x=${Math.round(selectedDesignChild.x)}, y=${Math.round(selectedDesignChild.y)}, fill ${selectedDesignChild.fill}${selectedDesignChild.type === "text" ? `, text: "${selectedDesignChild.text}"` : ""})`,
           }
         : selectedDesignFrame
           ? {
@@ -634,7 +697,7 @@ export default function App() {
                 canvasMode === "live"
                   ? `Design Frame · ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}`
                   : `${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}`,
-              promptInfo: `Design Frame yang sedang ditunjuk user: "${selectedDesignFrame.name}" (id="${selectedDesignFrame.id}", ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}, fill ${selectedDesignFrame.fill}, ${selectedDesignFrame.children.length} elemen di dalamnya)`,
+              promptInfo: `The vector Design Frame the user has selected: "${selectedDesignFrame.name}" (id="${selectedDesignFrame.id}", ${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}, fill ${selectedDesignFrame.fill}, ${selectedDesignFrame.children.length} elements).`,
             }
         : selectedDesignPage
           ? {
@@ -642,7 +705,7 @@ export default function App() {
               kind: "design",
               label: selectedDesignPage.page ?? "",
               meta: `${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}`,
-              promptInfo: `Halaman HTML di kanvas Design yang sedang dipilih user: ${selectedDesignPage.page} (${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}). File itu ada di folder proyek.`,
+              promptInfo: `The HTML page the user has selected on the Design canvas: ${selectedDesignPage.page} (${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}). The file is in the project folder; when the user says "this page" or "this screen" they mean it.`,
             }
         : canvasMode === "frame"
           ? {
@@ -650,7 +713,7 @@ export default function App() {
               kind: "design",
               label: "Design Frame",
               meta: `${designScene.frames.length} frame`,
-              promptInfo: `Mode kanvas aktif: Design Frame (${designScene.frames.length} frame di kanvas.design.json).`,
+              promptInfo: `Active canvas mode: vector Design Frames (${designScene.frames.length} frames).`,
             }
           : null;
 
@@ -667,7 +730,7 @@ export default function App() {
               kind: "design" as const,
               label: frame.name,
               meta: canvasMode === "live" ? `Design Frame · ${size}` : size,
-              promptInfo: `Design Frame yang sedang ditunjuk user: "${frame.name}" (id="${frame.id}", ${size}, fill ${frame.fill}, ${frame.children.length} elemen di dalamnya)`,
+              promptInfo: `The vector Design Frame the user has selected: "${frame.name}" (id="${frame.id}", ${size}, fill ${frame.fill}, ${frame.children.length} elements).`,
             },
           ];
         })
@@ -879,30 +942,32 @@ export default function App() {
   const dispatchSendOrSteer = (mode: "send" | "steer", text: string, contextInfo?: string) => {
     if (!activeProject) return;
     const frameSummary =
-      canvasMode === "frame" && designScene.frames.length > 0
-        ? `Daftar frame saat ini: ${designScene.frames
-            .map((f) => `${f.id} ("${f.name}", ${Math.round(f.width)}×${Math.round(f.height)} @ ${Math.round(f.x)},${Math.round(f.y)}, ${f.children.length} elemen)`)
-            .join("; ")}. Gunakan tool MCP mcp__kanvas__* untuk membaca/menggambar ke kanvas secara realtime.`
+      designScene.frames.length > 0
+        ? `Vector frames on the canvas (older Design Frame tool): ${designScene.frames
+            .map((f) => `${f.id} ("${f.name}", ${Math.round(f.width)}×${Math.round(f.height)} @ ${Math.round(f.x)},${Math.round(f.y)}, ${f.children.length} elements)`)
+            .join("; ")}. Use the MCP tools mcp__kanvas__* to read or draw them.`
         : "";
-    const liveStatus =
-      canvasMode === "live"
-        ? [
-            placed.length === 0
-              ? "Status Live Web saat ini: belum ada halaman HTML atau Live URL yang dibuat."
-              : `Halaman/URL di Live Web saat ini: ${placed
-                  .map((p) => (p.kind === "design" ? p.page : p.url?.url || "URL frame"))
-                  .join(", ")}.`,
-            selectedDesignFrame
-              ? `User juga sedang menunjuk Design Frame dari mode Design Frame: id="${selectedDesignFrame.id}", name="${selectedDesignFrame.name}" (${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}). Jika perlu melihat atau memakai isi frame ini untuk membuat/mengubah halaman Live Web, panggil mcp__kanvas__canvas_get_frame.`
-              : "",
-          ]
-            .filter(Boolean)
-            .join("\n")
-        : "";
-    const modeNote =
+    const urlFrames = placed.filter((p) => p.kind === "url").map((p) => p.url?.url || "empty URL frame");
+    const liveStatus = [
+      urlFrames.length ? `Live URLs in Live Web: ${urlFrames.join(", ")}.` : "",
+      canvasMode === "live" && selectedDesignFrame
+        ? `The user is also pointing at a vector Design Frame: id="${selectedDesignFrame.id}", name="${selectedDesignFrame.name}" (${Math.round(selectedDesignFrame.width)}×${Math.round(selectedDesignFrame.height)}). To use its content for an HTML page, call mcp__kanvas__canvas_get_frame.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    const modeNote = [
       canvasMode === "frame"
-        ? `Mode kanvas aktif: Design. Desain BARU ditulis sebagai HTML di folder proyek, satu berkas .html per layar (mis. beranda.html, atmosfer.html), dengan CSS di dalam berkas dan tata letak flex/grid (jangan posisi absolut untuk tata letak utama). Setiap berkas otomatis tampil di kanvas Design sebagai gambar. Tentukan perangkatnya di <head> dengan <meta name="kanvas:device" content="mobile|tablet|laptop|desktop"> (mobile = 440 px, layar iPhone Pro Max; tablet = 834, iPad Pro 11", laptop = 1280, desktop = 1440); layar aplikasi HP harus "mobile" dan mengisi lebar penuh halaman, bukan kotak kecil di tengah halaman desktop. Tinggi halaman mengikuti isinya. Antar-layar disambungkan dengan tautan <a href> nyata. Frame vektor lama (tool MCP mcp__kanvas__*) hanya dipakai bila user minta mengubah frame vektor yang sudah ada; jangan Read/Write kanvas.design.json.${frameSummary ? `\n${frameSummary}` : ""}`
-        : `Mode kanvas aktif: Live URL / HTML (posisi user saat ini berada di tab Live Web). Halaman HTML yang ditujukan untuk HP, tablet, atau laptop harus menyebut perangkatnya di <head>: <meta name="kanvas:device" content="mobile|tablet|laptop|desktop">. Live Web dan Design memakainya sebagai ukuran awal (mobile = 440 px, iPhone Pro Max), dan halaman mobile harus mengisi lebar penuh, bukan kotak kecil di tengah.${liveStatus ? `\n${liveStatus}` : ""}`;
+        ? "Active canvas mode: Design (the project's HTML pages, grouped into sections, shown as pictures)."
+        : "Active canvas mode: Live Web (the user is on the Live Web tab, previewing HTML pages and live URLs).",
+      DESIGN_RULES,
+      projectMap,
+      canvasMode === "frame" ? "Vector Design Frames (MCP tools mcp__kanvas__*) are only for editing a vector frame that already exists, when the user asks. Do not read or write kanvas.design.json." : "",
+      canvasMode === "frame" ? frameSummary : "",
+      liveStatus,
+    ]
+      .filter(Boolean)
+      .join("\n");
     const combinedContext = contextInfo ? `${modeNote}\n${contextInfo}` : modeNote;
     if (activeProject.source === "folder" && !trustedDirs.includes(activeProject.dir)) {
       setPendingTrustSend({ dir: activeProject.dir, text, contextInfo: combinedContext });
@@ -922,7 +987,7 @@ export default function App() {
     }
     const annotateNote =
       annotateTags.length > 0
-        ? `Anotasi elemen: ${annotateTags.map((tag) => tag.label).join(", ")}`
+        ? `Annotated elements: ${annotateTags.map((tag) => tag.label).join(", ")}`
         : undefined;
     const contextParts = [...selectedFrames.map((frame) => frame.promptInfo), annotateNote].filter(Boolean);
     const message =
