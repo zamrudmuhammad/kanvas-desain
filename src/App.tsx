@@ -26,6 +26,7 @@ import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, layoutFrames } from "./preview/frames";
+import { usePageHeights } from "./preview/pageHeights";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
 import { DesignDock } from "./design/DesignDock";
@@ -501,13 +502,15 @@ export default function App() {
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const placed = useMemo(() => layoutFrames(preview.pages, frames.store), [preview.pages, frames.store]);
   /** HTML pages as laid out on the Design canvas, with the position and size the user gave them. Live URLs stay in Live Web. */
-  const designPlaced = useMemo(
-    () =>
-      applyDesignBoxes(
-        placed.filter((item) => item.kind === "design"),
-        frames.store.design,
-      ),
+  const designWidths = useMemo(
+    () => applyDesignBoxes(placed.filter((item) => item.kind === "design"), frames.store.design),
     [placed, frames.store.design],
+  );
+  /** The height of each page is its own: its content at the width of its device, measured once. */
+  const pageHeights = usePageHeights(designWidths, preview.htmls);
+  const designPlaced = useMemo(
+    () => applyDesignBoxes(designWidths, frames.store.design, pageHeights),
+    [designWidths, frames.store.design, pageHeights],
   );
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
 
@@ -967,7 +970,12 @@ export default function App() {
                 renderOverlay={(camera) => (
                   <>
                     <PageLayer items={designPlaced} htmls={preview.htmls} camera={camera} />
-                    <DesignPageChrome items={designPlaced} selectedKey={designPageKey} camera={camera} />
+                    <DesignPageChrome
+                      items={designPlaced}
+                      selectedKey={designPageKey}
+                      camera={camera}
+                      onWidth={(key, width) => frames.setDesignBox(key, { width })}
+                    />
                   </>
                 )}
                 renderBackdrop={(camera) => (

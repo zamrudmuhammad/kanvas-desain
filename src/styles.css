@@ -4416,6 +4416,8 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .frame.design-page {
   cursor: grab;
+  /* The world itself does not take pointer events; the page boxes in it do. */
+  pointer-events: auto;
 }
 
 /* A Design page in the world is only a transparent box (hit area and layout): painting, rounding and clipping of the
@@ -6181,4 +6183,60 @@ html[data-theme="dark"] .ws-stage-blur {
 body:has(.canvas.moving) .design-composer-tray {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+
+/* The device menu of the selected page: four fixed widths; the height is the page's own. */
+.dp-device {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.dp-device-menu {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 5;
+  min-width: 170px;
+  display: grid;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  pointer-events: auto;
+}
+
+.dp-device-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 7px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: #171717;
+  cursor: pointer;
+}
+
+.dp-device-menu button:hover {
+  background: #f1f1f1;
+}
+
+.dp-device-menu button.on {
+  font-weight: 600;
+}
+
+.dp-device-px {
+  color: #737373;
+  font-variant-numeric: tabular-nums;
 }

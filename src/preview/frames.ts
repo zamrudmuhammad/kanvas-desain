@@ -21,6 +21,28 @@ export const DESIGN_PRESETS: Preset[] = [
 
 const ALL_PRESETS = [...WEB_PRESETS, ...DESIGN_PRESETS];
 
+/**
+ * The widths an HTML page can have on the Design canvas: four devices, nothing in between. The height is never chosen: it is
+ * the page's own, measured at that width (see pageHeights.ts).
+ */
+export interface DesignDevice {
+  id: string;
+  label: string;
+  width: number;
+}
+
+export const DESIGN_DEVICES: DesignDevice[] = [
+  { id: "desktop", label: "Desktop", width: 1440 },
+  { id: "laptop", label: "MacBook", width: 1280 },
+  { id: "tablet", label: "Tablet", width: 768 },
+  { id: "mobile", label: "Mobile", width: 390 },
+];
+
+/** The device whose width is nearest to `width` (a page that was sized by hand before keeps its nearest device). */
+export function deviceOfWidth(width: number): DesignDevice {
+  return DESIGN_DEVICES.reduce((best, device) => (Math.abs(device.width - width) < Math.abs(best.width - width) ? device : best));
+}
+
 export function presetOf(id: string): Preset {
   return ALL_PRESETS.find((item) => item.id === id) ?? WEB_PRESETS[0];
 }
@@ -132,21 +154,24 @@ export function layoutFrames(pages: string[], store: FrameStore): PlacedFrame[] 
   });
 }
 
-/** Applies the Design-mode position and size the user gave each frame. */
+/**
+ * Applies the Design-mode position and device width the user gave each page. The height is the page's own (`heights`, measured
+ * at that width); until it is measured the preset's height stands in.
+ */
 export function applyDesignBoxes(
   items: PlacedFrame[],
   boxes: Record<string, DesignBox> | undefined,
+  heights?: Record<string, number>,
 ): PlacedFrame[] {
-  if (!boxes) return items;
   return items.map((item) => {
-    const box = boxes[item.key];
-    if (!box) return item;
+    const box = boxes?.[item.key];
+    const width = deviceOfWidth(box?.width ?? item.width).width;
     return {
       ...item,
-      x: box.x ?? item.x,
-      y: box.y ?? item.y,
-      width: box.width ?? item.width,
-      height: box.height ?? item.height,
+      x: box?.x ?? item.x,
+      y: box?.y ?? item.y,
+      width,
+      height: heights?.[item.key] ?? item.height,
     };
   });
 }

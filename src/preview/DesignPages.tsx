@@ -1,13 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent } from "react";
 import { Icon } from "../icons";
 import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
 import { PageStage } from "./pageStage";
 import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
+import { DESIGN_DEVICES, deviceOfWidth } from "./frames";
 import { SceneEngine, pageSignature } from "../scene/sceneEngine";
 import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
 import type { DesignBox, PlacedFrame } from "./frames";
-
-const MIN_SIZE = 160;
 
 /** Fired while a frame is dragged or resized, so the screen-space labels follow it. */
 const MOVE_EVENT = "design-page-move";
@@ -17,13 +16,16 @@ interface DesignPageChromeProps {
   items: PlacedFrame[];
   selectedKey: string | null;
   camera: PageCamera;
+  /** Picks the device (its width) of a page. */
+  onWidth: (key: string, width: number) => void;
 }
 
 /**
  * Labels and the selection ring of the pages. They live above the canvas, in screen pixels, instead of inside the scaled
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
-export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChromeProps) {
+export function DesignPageChrome({ items, selectedKey, camera, onWidth }: DesignPageChromeProps) {
+  const [menuKey, setMenuKey] = useState<string | null>(null);
   // Re-render when a page starts or finishes loading, to show or hide its indicator.
   useSyncExternalStore(subscribePageStatus, pageStatusVersion);
   const box = useRef<HTMLDivElement>(null);
@@ -154,11 +156,40 @@ export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChrom
                 </span>
               )}
               {selected && (
-                <span className="dp-dims">
-                  {Math.round(item.width)}×{Math.round(item.height)}
-                </span>
+                <button
+                  type="button"
+                  className="dp-dims dp-device"
+                  aria-haspopup="menu"
+                  aria-expanded={menuKey === item.key}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => setMenuKey(menuKey === item.key ? null : item.key)}
+                  title="Pilih perangkat (lebar). Tinggi mengikuti isi halaman."
+                >
+                  {deviceOfWidth(item.width).label} · {Math.round(item.width)}×{Math.round(item.height)}
+                  <Icon name="chevronDown" size={12} />
+                </button>
               )}
             </div>
+            {selected && menuKey === item.key && (
+              <div className="dp-device-menu" role="menu" onPointerDown={(event) => event.stopPropagation()}>
+                {DESIGN_DEVICES.map((device) => (
+                  <button
+                    key={device.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={device.width === item.width}
+                    className={device.width === item.width ? "on" : undefined}
+                    onClick={() => {
+                      setMenuKey(null);
+                      onWidth(item.key, device.width);
+                    }}
+                  >
+                    <span>{device.label}</span>
+                    <span className="dp-device-px">{device.width}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {selected && <div className="dp-ring" />}
             {selected && <div className="dp-corner" />}
           </div>
@@ -209,11 +240,9 @@ interface DesignPageProps {
   onBox: (key: string, box: DesignBox) => void;
 }
 
-type Gesture = "move" | "bottom" | "corner";
-
 function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPageProps) {
   const root = useRef<HTMLDivElement>(null);
-  const begin = (event: PointerEvent<HTMLElement>, gesture: Gesture) => {
+  const begin = (event: PointerEvent<HTMLElement>) => {
     const el = root.current;
     if (event.button !== 0 || panning || !el) return;
     event.stopPropagation();
@@ -234,20 +263,10 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       moved = true;
       const dx = (e.clientX - start.x) / scale;
       const dy = (e.clientY - start.y) / scale;
-      if (gesture === "move") {
-        next.x = start.box.x + dx;
-        next.y = start.box.y + dy;
-        el.style.setProperty("--fx", `${next.x}px`);
-        el.style.setProperty("--fy", `${next.y}px`);
-        window.dispatchEvent(new Event(MOVE_EVENT));
-        return;
-      }
-      if (gesture === "corner") {
-        next.w = Math.max(MIN_SIZE, start.box.w + dx);
-        el.style.setProperty("--fw", `${next.w}px`);
-      }
-      next.h = Math.max(MIN_SIZE, start.box.h + dy);
-      el.style.setProperty("--fh", `${next.h}px`);
+      next.x = start.box.x + dx;
+      next.y = start.box.y + dy;
+      el.style.setProperty("--fx", `${next.x}px`);
+      el.style.setProperty("--fy", `${next.y}px`);
       window.dispatchEvent(new Event(MOVE_EVENT));
     };
 
@@ -256,10 +275,7 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       target.removeEventListener("pointerup", end);
       target.removeEventListener("pointercancel", end);
       if (!moved) return;
-      if (gesture === "move") onBox(item.key, { x: Math.round(next.x), y: Math.round(next.y) });
-      else if (gesture === "corner") {
-        onBox(item.key, { width: Math.round(next.w), height: Math.round(next.h) });
-      } else onBox(item.key, { height: Math.round(next.h) });
+      onBox(item.key, { x: Math.round(next.x), y: Math.round(next.y) });
     };
 
     target.addEventListener("pointermove", onMove);
@@ -280,7 +296,7 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
       data-key={item.key}
       className={selected ? "frame design-page selected" : "frame design-page"}
       style={vars}
-      onPointerDown={(event) => begin(event, "move")}
+      onPointerDown={begin}
     >
       {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout. */}
       {html === undefined && (
@@ -288,8 +304,6 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
           <h3>Halaman tidak bisa dibaca</h3>
         </div>
       )}
-      <div className="frame-resize bottom" onPointerDown={(event) => begin(event, "bottom")} />
-      <div className="frame-resize corner" onPointerDown={(event) => begin(event, "corner")} />
     </div>
   );
 }
