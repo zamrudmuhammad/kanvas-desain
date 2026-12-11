@@ -6641,20 +6641,15 @@ body:has(.canvas.moving) .design-composer-tray {
   pointer-events: none;
 }
 
-.pm-dim {
-  position: absolute;
-  left: 0;
-  right: 0;
-  background: rgba(24, 24, 32, 0.3);
-  pointer-events: none;
-}
-
 .pm-window {
   position: absolute;
   left: 0;
   right: 0;
-  border: 2px solid rgba(70, 70, 80, 0.6);
+  /* Just an outline on the picture, in the same soft grey as the device's own, no dimming of the rest. A hairline of white
+     outside it keeps it visible on a dark part of the page. */
+  border: 2px solid #b9b9c1;
   border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
   box-sizing: border-box;
   pointer-events: none;
 }

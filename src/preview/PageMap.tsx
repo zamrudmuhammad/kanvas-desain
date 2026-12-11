@@ -127,8 +127,6 @@ export function PageMap({ frame, loaded, html, pageKey, stage, deviceHeight }: P
     >
       {/* Only a picture of this very page at this size fits the map: otherwise it would be squeezed. */}
       {picture && picture.width === width && Math.abs(picture.total - total) < 32 && <img src={picture.url} alt="" draggable={false} />}
-      <span className="pm-dim" style={{ top: 0, height: windowTop }} />
-      <span className="pm-dim" style={{ top: windowTop + windowHeight, bottom: 0 }} />
       <span className="pm-window" style={{ top: windowTop, height: windowHeight }} />
     </div>
   );
