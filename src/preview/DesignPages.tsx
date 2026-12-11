@@ -148,6 +148,28 @@ interface DesignPageChromeProps {
  */
 export function DesignPageChrome({ items, selectedKey, camera, onWidth }: DesignPageChromeProps) {
   const [menuKey, setMenuKey] = useState<string | null>(null);
+  // The device menu closes on a press anywhere outside it (and its button), on Escape, and when another page is picked.
+  useEffect(() => {
+    if (menuKey === null) return;
+    const onPress = (event: globalThis.PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest(".dp-device-menu, .dp-device")) return;
+      setMenuKey(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuKey(null);
+    };
+    // Capture: the canvas and the controls stop some presses from reaching the window in the bubbling phase.
+    window.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuKey]);
+  useEffect(() => {
+    setMenuKey((open) => (open !== null && open !== selectedKey ? null : open));
+  }, [selectedKey]);
   // Re-render when a page starts or finishes loading, to show or hide its indicator.
   useSyncExternalStore(subscribePageStatus, pageStatusVersion);
   const box = useRef<HTMLDivElement>(null);
