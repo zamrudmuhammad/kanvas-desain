@@ -205,9 +205,28 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
     }
   }
 
+  // Four or more pages that only this page opens (the tabs of an app) wrap into a grid, so the flow does not become a tower.
+  const grid = new Map<string, number>();
+  for (const [key, kids] of children) {
+    if (kids.length >= 4 && kids.every((kid) => !(children.get(kid)?.length))) grid.set(key, Math.ceil(kids.length / 3));
+  }
+
+  // The column of each page: one past its parent's (a grid spreads its pages over several).
+  const column = new Map<string, number>();
+  for (const root of roots) column.set(root, 0);
+  const walk = (key: string) => {
+    const kids = children.get(key) ?? [];
+    const wrap = grid.get(key);
+    kids.forEach((kid, i) => {
+      column.set(kid, (column.get(key) ?? 0) + 1 + (wrap ? i % wrap : 0));
+      walk(kid);
+    });
+  };
+  for (const root of roots) walk(root);
+
   // Each column is as wide as its widest page.
   const columnWidth: number[] = [];
-  for (const [key, d] of depth) columnWidth[d] = Math.max(columnWidth[d] ?? 0, frameW(key));
+  for (const [key, d] of column) columnWidth[d] = Math.max(columnWidth[d] ?? 0, frameW(key));
   const columnX: number[] = [];
   let x = origin.x;
   for (let d = 0; d < columnWidth.length; d++) {
@@ -215,11 +234,26 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
     x += (columnWidth[d] ?? 0) + TREE_COLUMN_GAP;
   }
 
+  /** The rows of a grid, each as tall as its tallest page. */
+  const gridRows = (key: string): string[][] => {
+    const kids = children.get(key) ?? [];
+    const wrap = grid.get(key) ?? 1;
+    const rows: string[][] = [];
+    kids.forEach((kid, i) => {
+      if (i % wrap === 0) rows.push([]);
+      rows[rows.length - 1].push(kid);
+    });
+    return rows;
+  };
+  const rowHeight = (row: string[]) => Math.max(...row.map(frameH));
+
   // A subtree is as tall as its children stacked, or as its own page if that is taller.
   const span = new Map<string, number>();
   const measure = (key: string): number => {
     const kids = children.get(key) ?? [];
-    const stacked = kids.reduce((sum, kid, i) => sum + measure(kid) + (i ? TREE_ROW_GAP : 0), 0);
+    let stacked: number;
+    if (grid.has(key)) stacked = gridRows(key).reduce((sum, row, i) => sum + rowHeight(row) + (i ? TREE_ROW_GAP : 0), 0);
+    else stacked = kids.reduce((sum, kid, i) => sum + measure(kid) + (i ? TREE_ROW_GAP : 0), 0);
     const height = Math.max(frameH(key), stacked);
     span.set(key, height);
     return height;
@@ -227,19 +261,31 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
 
   const positions: Record<string, { x: number; y: number }> = {};
   const frames: Rect[] = [];
-  const place = (key: string, top: number) => {
+  const put = (key: string, frameTop: number) => {
     const box = boxes.get(key) as LaidOutPage;
-    const own = frameH(key);
-    const height = span.get(key) ?? own;
-    const frameTop = top + (height - own) / 2;
-    const slotted = { x: columnX[depth.get(key) ?? 0] + FRAME_PAD, y: frameTop + FRAME_BAR + FRAME_PAD };
+    const slotted = { x: columnX[column.get(key) ?? 0] + FRAME_PAD, y: frameTop + FRAME_BAR + FRAME_PAD };
     const at = box.pinned ?? slotted;
     positions[key] = at;
     frames.push(frameRect(at.x, at.y, box.width, box.height));
-    let childTop = top;
+  };
+  const place = (key: string, top: number) => {
+    const own = frameH(key);
+    const height = span.get(key) ?? own;
+    put(key, top + (height - own) / 2);
     const kids = children.get(key) ?? [];
+    if (grid.has(key)) {
+      const rows = gridRows(key);
+      const stacked = rows.reduce((sum, row, i) => sum + rowHeight(row) + (i ? TREE_ROW_GAP : 0), 0);
+      let rowTop = top + (height - stacked) / 2;
+      for (const row of rows) {
+        const h = rowHeight(row);
+        for (const kid of row) put(kid, rowTop + (h - frameH(kid)) / 2);
+        rowTop += h + TREE_ROW_GAP;
+      }
+      return;
+    }
     const stacked = kids.reduce((sum, kid, i) => sum + (span.get(kid) ?? 0) + (i ? TREE_ROW_GAP : 0), 0);
-    childTop = top + (height - stacked) / 2;
+    let childTop = top + (height - stacked) / 2;
     for (const kid of kids) {
       place(kid, childTop);
       childTop += (span.get(kid) ?? 0) + TREE_ROW_GAP;
