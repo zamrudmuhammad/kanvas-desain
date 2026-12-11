@@ -395,7 +395,8 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
                   onPointerEnter={() => onHover(item.key)}
                   onPointerLeave={() => onHover(null)}
                 >
-                  <Icon name="move" size={18} />
+                  <Icon name="move" size={16} />
+                  <span>Move</span>
                 </button>
               </>
             )}

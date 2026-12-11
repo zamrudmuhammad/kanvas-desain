@@ -4360,7 +4360,8 @@ html[data-theme="dark"] .ws-stage-blur {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  /* Leaves room for the Move button at the right end of this row. */
+  max-width: calc(100% - 100px);
   min-width: 0;
   height: 22px;
   font-size: 13px;
@@ -6364,34 +6365,50 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .dp-move {
   position: absolute;
-  /* Centred on the frame's top-right corner, so the pointer can go from the page to it without leaving. */
-  right: -16px;
-  bottom: calc(100% + var(--zs, 1) * 62px - 16px);
-  width: 32px;
-  height: 32px;
+  /* In the label's row, at the right end above the frame, like the Preview button: the brand blue on its soft tint. */
+  right: 0;
+  bottom: calc(100% + var(--zs, 1) * 62px + 4px);
+  height: 30px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: linear-gradient(160deg, #6aa8ff, #3b7df0);
-  color: #ffffff;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: grab;
   pointer-events: auto;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.45);
   z-index: 4;
 }
 
 .dp-move:hover {
-  background: linear-gradient(160deg, #5a9cff, #2f6fe4);
+  background: color-mix(in srgb, var(--accent) 16%, var(--accent-soft));
 }
 
 .dp-move:active {
   cursor: grabbing;
 }
 
-/* A frame only a few pixels wide on screen has no room for it. */
+/* A frame that is narrow on screen keeps just the icon; one of a few pixels has no room for it. */
+@container (max-width: 190px) {
+  .dp-label {
+    max-width: calc(100% - 48px);
+  }
+
+  .dp-move span {
+    display: none;
+  }
+
+  .dp-move {
+    padding: 0 8px;
+  }
+}
+
 @container (max-width: 90px) {
   .dp-move,
   .dp-hover {
