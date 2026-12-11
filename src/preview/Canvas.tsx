@@ -21,7 +21,7 @@ export interface CanvasHandle {
 }
 
 const MIN_SCALE = 0.02;
-const MAX_SCALE = 8;
+const MAX_SCALE = 3;
 const INITIAL_VIEW: View = { x: 96, y: 72, scale: 0.6 };
 const MOVING_MS = 180;
 const FOCUS_MS = 260;
