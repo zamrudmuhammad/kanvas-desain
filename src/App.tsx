@@ -32,6 +32,7 @@ import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
 import { PRESENTABLE } from "./flow/meta";
+import { useComposerDock } from "./design/useComposerDock";
 import { buildNewPage } from "./flow/newPage";
 import { buildSections, exactSizes, layoutSections, type Links } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
@@ -169,6 +170,7 @@ export default function App() {
   const [designDrawerOpen, setDesignDrawerOpen] = useState(false);
   const [designSessionOpen, setDesignSessionOpen] = useState(false);
   const designFloatRef = useRef<HTMLDivElement>(null);
+  const composerDock = useComposerDock(designFloatRef);
   const designDrawerBodyRef = useRef<HTMLDivElement>(null);
   const designSessionRef = useRef<HTMLDivElement>(null);
   useDismiss(designDrawerOpen, designFloatRef, () => setDesignDrawerOpen(false));
@@ -1293,9 +1295,20 @@ export default function App() {
                       onDuplicateSelection={duplicateDesignSelection}
                       onDeleteSelection={deleteDesignSelection}
                     />
+                    {composerDock.ghost && (
+                      <div
+                        className="design-composer-float design-dock-ghost"
+                        data-h={composerDock.ghost.h}
+                        data-v={composerDock.ghost.v}
+                        style={{ height: composerDock.ghost.height }}
+                        aria-hidden="true"
+                      />
+                    )}
                     <div
                       ref={designFloatRef}
-                      className="design-composer-float"
+                      className={composerDock.dragging ? "design-composer-float dragging" : "design-composer-float"}
+                      data-h={composerDock.spot.h}
+                      data-v={composerDock.spot.v}
                       onPointerDown={(e) => e.stopPropagation()}
                     >
                       {!designDrawerOpen && (
@@ -1355,20 +1368,31 @@ export default function App() {
                               <span style={{ width: `${Math.round(toastProgress * 1000) / 10}%` }} />
                             </div>
                           )}
-                          <button
-                            type="button"
-                            className={
-                              designDrawerOpen ? "design-drawer-handle open" : "design-drawer-handle"
-                            }
-                            aria-expanded={designDrawerOpen}
-                            aria-label={
-                              designDrawerOpen ? "Collapse session chat" : "Expand session chat"
-                            }
-                            onClick={() => setDesignDrawerOpen((o) => !o)}
-                          >
-                            <span>Chat</span>
-                            <Icon name={designDrawerOpen ? "chevronDown" : "chevronUp"} size={12} />
-                          </button>
+                          <div className="design-card-tools">
+                            <button
+                              type="button"
+                              className="design-dock-grip"
+                              aria-label="Move the composer"
+                              title="Drag to move the composer"
+                              onPointerDown={composerDock.onGripDown}
+                            >
+                              <Icon name="move" size={14} />
+                            </button>
+    <button
+                                type="button"
+                                className={
+                                  designDrawerOpen ? "design-drawer-handle open" : "design-drawer-handle"
+                                }
+                                aria-expanded={designDrawerOpen}
+                                aria-label={
+                                  designDrawerOpen ? "Collapse session chat" : "Expand session chat"
+                                }
+                                onClick={() => setDesignDrawerOpen((o) => !o)}
+                              >
+                                <span>Chat</span>
+                                <Icon name={designDrawerOpen ? "chevronDown" : "chevronUp"} size={12} />
+                              </button>
+                          </div>
                           <Composer
                           value={composerDraft}
                           onChange={setComposerDraft}

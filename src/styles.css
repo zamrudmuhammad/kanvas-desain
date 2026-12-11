@@ -5059,10 +5059,6 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .design-composer-float {
   position: absolute;
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  bottom: 14px;
   z-index: 18;
   width: min(640px, calc(100% - 140px));
   display: flex;
@@ -5277,11 +5273,89 @@ html[data-theme="dark"] .ws-stage-blur {
   box-shadow: 0 1px 2px rgba(15, 15, 15, 0.06), 0 2px 8px rgba(15, 15, 15, 0.05);
 }
 
-.design-drawer-handle {
+.design-card-tools {
   position: absolute;
   top: 10px;
   right: 12px;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.design-dock-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.design-dock-grip:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.design-composer-float.dragging {
+  z-index: 30;
+  opacity: 0.94;
+}
+
+.design-composer-float.dragging .design-dock-grip {
+  cursor: grabbing;
+}
+
+/* Where the composer will land: an outline in the spot, same size. */
+.design-dock-ghost {
+  z-index: 17;
+  border-radius: 20px;
+  border: 1.5px dashed #b9b9c1;
+  background: rgba(201, 201, 206, 0.16);
+  pointer-events: none;
+}
+
+/* The eight spots: the horizontal and the vertical place are separate, so any pair is a spot. */
+.design-composer-float[data-h="center"] {
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+}
+.design-composer-float[data-h="left"] {
+  left: 72px;
+}
+.design-composer-float[data-h="right"] {
+  right: 14px;
+}
+.design-composer-float[data-v="bottom"] {
+  bottom: 14px;
+}
+.design-composer-float[data-v="top"] {
+  top: 14px;
+}
+.design-composer-float[data-v="middle"] {
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  height: fit-content;
+}
+/* The frame counter sits in the top-right corner, and the zoom control in the bottom-right one. */
+.design-composer-float[data-h="right"][data-v="top"] {
+  top: 52px;
+}
+.design-composer-float[data-h="right"][data-v="bottom"] {
+  bottom: 56px;
+}
+
+.design-drawer-handle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 4px;
