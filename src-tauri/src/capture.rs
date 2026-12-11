@@ -46,13 +46,20 @@ mod mac {
         ready: bool,
     }
 
-    /// Stops everything that moves in the page: CSS and Web animations, SVG animation, media, and the animation-frame loop.
+    /// Settles everything that moves in the page: CSS and Web animations (finished, or back to rest), SVG animation, media, and the animation-frame loop.
     const FREEZE: &str = r#"(function () {
   try {
     var style = document.createElement('style');
     style.textContent = '*,*::before,*::after{animation-play-state:paused!important;transition:none!important}';
     (document.head || document.documentElement).appendChild(style);
-    document.getAnimations().forEach(function (a) { try { a.pause(); } catch (e) {} });
+    // An entrance (a fade-up that starts at opacity 0) is photographed where it ends, not wherever it happens to be when the page
+    // has loaded; an endless one goes back to its resting style, so the same page always gives the same picture.
+    document.getAnimations().forEach(function (a) {
+      try {
+        var timing = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming() : null;
+        if (timing && timing.endTime === Infinity) a.cancel(); else a.finish();
+      } catch (e) { try { a.cancel(); } catch (e2) {} }
+    });
     document.querySelectorAll('svg').forEach(function (s) { try { s.pauseAnimations && s.pauseAnimations(); } catch (e) {} });
     document.querySelectorAll('video,audio').forEach(function (m) { try { m.pause(); } catch (e) {} });
     window.requestAnimationFrame = function () { return 0; };
@@ -481,7 +488,7 @@ fn version_of(name: &str) -> &str {
 /// - the whole cache keeps at most `max_bytes`.
 /// Returns what is left.
 #[tauri::command]
-pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64, page_bytes: Option<u64>) -> Result<u64, String> {
+pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64, page_bytes: Option<u64>, keep_prefix: Option<String>) -> Result<u64, String> {
     let dir = cache_dir(&app)?;
     let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = std::fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
@@ -491,6 +498,13 @@ pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64, page_bytes: Optio
             meta.is_file().then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), entry.path()))
         })
         .collect();
+    // Files made by an older way of photographing (another version prefix) are of no use: they go first.
+    if let Some(prefix) = keep_prefix.as_deref() {
+        files.retain(|(_, _, path)| {
+            let current = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(prefix));
+            current || std::fs::remove_file(path).is_err()
+        });
+    }
     files.sort_by_key(|f| f.0);
     let name_of = |path: &std::path::Path| path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
 

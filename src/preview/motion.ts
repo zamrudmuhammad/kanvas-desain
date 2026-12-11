@@ -119,9 +119,15 @@ const FRAME_SCRIPT = `(function () {
       var data = event.data;
       if (data && data.${MESSAGE_KEY} === true) setPaused(!!data.paused);
     });
+    // A page that opens while the app is not focused still plays its opening motion (an entrance that starts from opacity 0 would
+    // otherwise be frozen invisible); only once that has had time to finish does it pause, until the window is focused again.
     try {
       if (window.parent !== window && !window.parent.document.hasFocus()) {
-        document.addEventListener("DOMContentLoaded", function () { setPaused(true); });
+        window.addEventListener("load", function () {
+          setTimeout(function () {
+            try { if (!window.parent.document.hasFocus()) setPaused(true); } catch (e) {}
+          }, 2500);
+        });
       }
     } catch (e) {}
   } catch (e) {}
@@ -154,7 +160,6 @@ export function prepareFrameHtml(html: string): string {
 
 /** Pauses preview motion while the app window is unfocused or hidden. Call once at startup. */
 export function installMotionFocus(): void {
-  let last: boolean | null = null;
   const broadcast = (paused: boolean) => {
     document.querySelectorAll("iframe").forEach((frame) => {
       if (frame.getAttribute(MOTION_ATTR) === "paused") return;
@@ -166,8 +171,7 @@ export function installMotionFocus(): void {
     // focus, so let focus settle first and ask the document.
     window.setTimeout(() => {
       const paused = document.hidden || !document.hasFocus();
-      if (paused === last) return;
-      last = paused;
+      // Always told, even when nothing seems to have changed: a page that opened while unfocused paused itself, and must hear that it may play.
       broadcast(paused);
     }, 80);
   };

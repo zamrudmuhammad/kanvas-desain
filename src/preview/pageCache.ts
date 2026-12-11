@@ -7,7 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Changes when the way pages are photographed changes, so old files are never mistaken for new ones. */
-const VERSION = "v2";
+const VERSION = "v3";
 /** The most the cache may hold on disk. */
 export const CACHE_MAX_BYTES = 500 * 1048576;
 /** The most one version of one page may keep: past it, its detail tiles and small-scale pictures (photographed again when needed, least
@@ -61,6 +61,6 @@ let pruneTimer = 0;
 function schedulePrune() {
   window.clearTimeout(pruneTimer);
   pruneTimer = window.setTimeout(() => {
-    void invoke("page_cache_prune", { maxBytes: CACHE_MAX_BYTES, pageBytes: PAGE_MAX_BYTES }).catch(() => {});
+    void invoke("page_cache_prune", { maxBytes: CACHE_MAX_BYTES, pageBytes: PAGE_MAX_BYTES, keepPrefix: `${VERSION}-` }).catch(() => {});
   }, 5000);
 }
