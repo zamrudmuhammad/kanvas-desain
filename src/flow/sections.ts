@@ -25,6 +25,8 @@ export interface Section {
   implicit: boolean;
   /** Page keys in flow order. */
   pages: string[];
+  /** The page a page said everything leads from (`kanvas:role` home), which the layout puts in the middle. */
+  hub?: string;
 }
 
 const slug = (text: string) =>
@@ -94,7 +96,7 @@ export function buildSections(pages: { key: string; file: string; html: string |
     const counts = new Map<SectionKind, number>();
     for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
     const kind = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    return { id, name: group.name, kind, implicit: group.implicit, pages: ordered.map((page) => page.key) };
+    return { id, name: group.name, kind, implicit: group.implicit, pages: ordered.map((page) => page.key), hub: ordered.find((page) => page.meta.role === "home")?.key };
   });
 }
 
@@ -168,12 +170,12 @@ function union(rects: Rect[]): Rect {
 export type Links = Map<string, { to: string; nav: boolean }[]>;
 
 /** Space between the columns of a flow (room for the arrows) and between the pages in a column. */
-export /** A tree narrower than this many times its height is laid out in rows instead. */
+/** A tree narrower than this many times its height is laid out in rows instead. */
 const WIDE_ENOUGH = 1.25;
 /** The screen a section is judged against when it is arranged in rows: a wide monitor. */
 const SCREEN = { width: 1600, height: 900 };
 const GRID_COLUMN_GAP = 170;
-const TREE_COLUMN_GAP = 220;
+export const TREE_COLUMN_GAP = 220;
 export const TREE_ROW_GAP = 110;
 
 /**
@@ -304,12 +306,104 @@ function slotTree(section: Section, boxes: Map<string, LaidOutPage>, origin: { x
     top += (span.get(root) ?? 0) + ROW_GAP;
   }
 
+  // A flow with a home page: that page in the middle, the rest spread to its left and right.
+  const hub = hubOf(section, members, roots, links);
+  if (hub && members.size >= 4) return slotHub(hub, [...depth.keys()], boxes, origin, links, members);
+
   // A tree that came out as a tower (a screen reaching the next, which reaches the next) is no use on a wide monitor: lay the same
   // pages, in the order the flow reaches them, in rows instead.
   const box = frames.length > 0 ? union(frames) : undefined;
   if (box && members.size >= 4 && box.width < box.height * WIDE_ENOUGH) {
     return slotGridOrdered([...depth.keys()], boxes, origin);
   }
+  return { positions, frames };
+}
+
+/** The page a flow leads from: the one that said so, else the first page when it opens a few pages of its own or is named like a home. */
+function hubOf(section: Section, members: Set<string>, roots: string[], links: Links): string | undefined {
+  if (section.hub && members.has(section.hub)) return section.hub;
+  const first = roots[0];
+  if (!first) return undefined;
+  const own = new Set((links.get(first) ?? []).filter((link) => !link.nav && members.has(link.to) && link.to !== first).map((link) => link.to));
+  const named = /(^|[/:\-_])(index|home|beranda|dashboard|landing|main)(\b|[-_.])/i.test(first);
+  return own.size >= 2 || named ? first : undefined;
+}
+
+/** Most pages stacked in one column beside the home page. */
+const HUB_STACK = 2;
+const HUB_COLUMN_GAP = 200;
+
+/**
+ * The home page in the middle, every other page in the order the flow reaches it, handed alternately to the right and to the left
+ * of it; each side fills outwards in columns of two, every column centred on the home page's line. So the first things the home
+ * page opens sit right next to it, and the flow reads outwards both ways, like a map instead of a line.
+ */
+function slotHub(hub: string, order: string[], boxes: Map<string, LaidOutPage>, origin: { x: number; y: number }, links: Links, members: Set<string>) {
+  const frameH = (key: string) => (boxes.get(key)?.height ?? 0) + FRAME_BAR + FRAME_PAD * 2;
+  const frameW = (key: string) => (boxes.get(key)?.width ?? 0) + FRAME_PAD * 2;
+
+  // Reached from the home page first, so what it opens is nearest to it; whatever it cannot reach follows in flow order.
+  const reached: string[] = [];
+  const seen = new Set([hub]);
+  const queue = [hub];
+  for (let head = 0; head < queue.length; head++) {
+    const out = links.get(queue[head]) ?? [];
+    for (const link of [...out.filter((entry) => !entry.nav), ...out.filter((entry) => entry.nav)]) {
+      if (!members.has(link.to) || seen.has(link.to)) continue;
+      seen.add(link.to);
+      reached.push(link.to);
+      queue.push(link.to);
+    }
+  }
+  for (const key of order) if (!seen.has(key) && members.has(key)) reached.push(key);
+
+  const right: string[] = [];
+  const left: string[] = [];
+  reached.forEach((key, i) => (i % 2 === 0 ? right : left).push(key));
+  const columnsOf = (side: string[]) => {
+    const columns: string[][] = [];
+    side.forEach((key, i) => {
+      if (i % HUB_STACK === 0) columns.push([]);
+      columns[columns.length - 1].push(key);
+    });
+    return columns;
+  };
+  const rightColumns = columnsOf(right);
+  const leftColumns = columnsOf(left);
+  const columnWidth = (column: string[]) => Math.max(...column.map(frameW));
+  const stackHeight = (column: string[]) => column.reduce((sum, key, i) => sum + frameH(key) + (i ? ROW_GAP : 0), 0);
+
+  const height = Math.max(frameH(hub), ...[...rightColumns, ...leftColumns].map(stackHeight));
+  const middle = origin.y + height / 2;
+  const leftSpan = leftColumns.reduce((sum, column) => sum + columnWidth(column) + HUB_COLUMN_GAP, 0);
+  const hubX = origin.x + leftSpan;
+
+  const positions: Record<string, { x: number; y: number }> = {};
+  const frames: Rect[] = [];
+  const put = (key: string, frameLeft: number, frameTop: number) => {
+    const box = boxes.get(key) as LaidOutPage;
+    const at = box.pinned ?? { x: frameLeft + FRAME_PAD, y: frameTop + FRAME_BAR + FRAME_PAD };
+    positions[key] = at;
+    frames.push(frameRect(at.x, at.y, box.width, box.height));
+  };
+  put(hub, hubX, middle - frameH(hub) / 2);
+
+  const spread = (columns: string[][], direction: 1 | -1) => {
+    let edge = direction === 1 ? hubX + frameW(hub) + HUB_COLUMN_GAP : hubX - HUB_COLUMN_GAP;
+    for (const column of columns) {
+      const width = columnWidth(column);
+      const left = direction === 1 ? edge : edge - width;
+      let top = middle - stackHeight(column) / 2;
+      for (const key of column) {
+        // Pages narrower than their column sit in its middle.
+        put(key, left + (width - frameW(key)) / 2, top);
+        top += frameH(key) + ROW_GAP;
+      }
+      edge = direction === 1 ? edge + width + HUB_COLUMN_GAP : edge - width - HUB_COLUMN_GAP;
+    }
+  };
+  spread(rightColumns, 1);
+  spread(leftColumns, -1);
   return { positions, frames };
 }
 

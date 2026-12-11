@@ -6,6 +6,7 @@
  *   <meta name="kanvas:kind" content="app">                     app | web | slides | document | social | banner
  *   <meta name="kanvas:order" content="2">                      its place in the flow
  *   <meta name="kanvas:device" content="mobile">                mobile | tablet | laptop | desktop (apps and sites)
+ *   <meta name="kanvas:role" content="home">                    the page the flow revolves around (home, dashboard, landing): it sits in the middle, the rest around it
  *   <meta name="kanvas:size" content="a4">                      exact size (slides, documents, social, banners): a preset name (see presets.ts) or 1920x1080
  */
 
@@ -26,6 +27,8 @@ export interface PageMeta {
   section?: string;
   kind?: SectionKind;
   order?: number;
+  /** `home` marks the page everything else leads from. */
+  role?: "home";
   device?: DesignDevice;
   size?: { width: number; height: number };
   /** The preset the size named, when it named one: it says what the page is for. */
@@ -49,6 +52,7 @@ export function parsePageMeta(html: string | undefined): PageMeta {
   return {
     section: metaContent(html, "section"),
     kind: KINDS.find((item) => item === kind),
+    role: /^(home|hub|main)$/i.test(metaContent(html, "role") ?? "") ? "home" : undefined,
     order: Number.isFinite(order) && metaContent(html, "order") !== undefined ? order : undefined,
     device: DESIGN_DEVICES.find((item) => item.id === device),
     size: size ? { width: size.width, height: size.height } : undefined,

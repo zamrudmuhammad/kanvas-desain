@@ -5,6 +5,7 @@ export const DESIGN_RULES = `HOW DESIGN WORKS IN THIS APP (follow it on every tu
     <meta name="kanvas:section" content="Moon — mobile app">   the name of the design this page belongs to. Reuse the SAME name on every page of one design.
     <meta name="kanvas:kind" content="app">                     app | web | slides | document | social | banner
     <meta name="kanvas:order" content="2">                      its place in the flow: 1, 2, 3 … unique inside its section
+    <meta name="kanvas:role" content="home">                  app and web only, on ONE page per design: the home screen, dashboard or landing page that everything else leads from. The app puts that page in the middle of the section and spreads the others to its left and right; without the tag it guesses (the first page).
     <meta name="kanvas:device" content="mobile">                app and web only: mobile (440) | tablet (834) | laptop (1280) | desktop (1440). App screens fill the full width of the device, they are not a small box inside a desktop page.
     <meta name="kanvas:size" content="a4">                      slides, documents, social and banners only: the exact size, as a preset name or as WIDTHxHEIGHT (e.g. 1080x1350). Presets:
         slides:    slide-16-9 (1920x1080, the default for slides), slide-16-9-hd (1280x720), slide-4-3 (1024x768), slide-16-10 (1440x900)
