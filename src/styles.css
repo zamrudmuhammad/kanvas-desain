@@ -6971,8 +6971,9 @@ body:has(.canvas.moving) .design-composer-tray {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  width: 268px;
-  max-height: min(72vh, 640px);
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: min(82vh, 900px);
   overflow-y: auto;
   padding: 6px 8px 10px;
   border-radius: 14px;
@@ -7156,4 +7157,24 @@ body:has(.canvas.moving) .design-composer-tray {
 .sz-name {
   font-size: 11.5px;
   overflow-wrap: anywhere;
+}
+
+/* Two columns of groups, each group a card-width block with air between them. */
+.sz-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 20px;
+  align-items: start;
+}
+
+.sz-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sz-col .sz-group {
+  margin-top: 0;
+  padding-top: 12px;
 }

@@ -147,6 +147,44 @@ export function SizePicker({ onPick, current, devices = true }: SizePickerProps)
     </section>
   );
 
+  const groups: { rows: number; node: React.ReactNode }[] = [];
+  if (devices) {
+    groups.push({ rows: 1, node: group("devices", "Devices", DEVICES.map((device) => tile(device.name, device, device.name, `${device.width}×${device.height}`))) });
+  }
+  for (const entry of SIZE_GROUPS) {
+    const items: SizePreset[] = SIZE_PRESETS.filter((preset) => preset.group === entry.id);
+    if (items.length === 0) continue;
+    groups.push({
+      rows: Math.ceil(items.length / 3),
+      node: group(
+        entry.id,
+        entry.label,
+        items.map((preset) =>
+          tile(
+            preset.id,
+            { id: preset.id, name: preset.label, width: preset.width, height: preset.height },
+            preset.label,
+            // A tile named by its ratio says its size instead of saying the ratio twice.
+            preset.ratio && preset.ratio !== preset.label ? preset.ratio : `${preset.width}×${preset.height}`,
+          ),
+        ),
+      ),
+    });
+  }
+  // Two columns in reading order: cut where the two come out nearest to the same height (a group's head counts as a row too).
+  const heights = groups.map((entry) => entry.rows + 0.6);
+  const total = heights.reduce((sum, value) => sum + value, 0);
+  let cut = 0;
+  let acc = 0;
+  for (let i = 0; i < groups.length; i++) {
+    if (Math.abs(acc + heights[i] - total / 2) <= Math.abs(acc - total / 2)) {
+      acc += heights[i];
+      cut = i + 1;
+    } else break;
+  }
+  const left = groups.slice(0, cut).map((entry) => entry.node);
+  const right = groups.slice(cut).map((entry) => entry.node);
+
   return (
     <div className="sz-picker" role="menu" aria-label="Sizes" onPointerDown={(event) => event.stopPropagation()}>
       <form
@@ -165,24 +203,13 @@ export function SizePicker({ onPick, current, devices = true }: SizePickerProps)
           <Icon name="check" size={14} />
         </button>
       </form>
-      {devices && group("devices", "Devices", DEVICES.map((device) => tile(device.name, device, device.name, `${device.width}×${device.height}`)))}
-      {SIZE_GROUPS.map((entry) => {
-        const items: SizePreset[] = SIZE_PRESETS.filter((preset) => preset.group === entry.id);
-        if (items.length === 0) return null;
-        return group(
-          entry.id,
-          entry.label,
-          items.map((preset) =>
-            tile(
-              preset.id,
-              { id: preset.id, name: preset.label, width: preset.width, height: preset.height },
-              preset.label,
-              // A tile named by its ratio says its size instead of saying the ratio twice.
-              preset.ratio && preset.ratio !== preset.label ? preset.ratio : `${preset.width}×${preset.height}`,
-            ),
-          ),
-        );
-      })}
+      <div className="sz-cols">
+        {[left, right].map((column, index) => (
+          <div key={index} className="sz-col">
+            {column}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
