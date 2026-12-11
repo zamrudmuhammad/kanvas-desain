@@ -114,6 +114,8 @@ interface Page {
   /** The native photographs below the main picture's density, and the signature the list was made for. */
   smalls: Small[];
   smallsSig: string;
+  /** Whether the page has been drawn from the right photograph yet (until then it waits instead of showing a soft one). */
+  revealed: boolean;
   /** The whole-page photograph as taken, kept so the picture can be made again for another tier without asking native. */
   blob: Blob | null;
   blobSig: string;
@@ -223,6 +225,7 @@ export class PageEngine {
           picture: null,
           smalls: [],
           smallsSig: "",
+          revealed: false,
           blob: null,
           blobSig: "",
           captured: THUMB_DENSITY,
@@ -405,7 +408,7 @@ export class PageEngine {
       if (!this.visible(box)) continue;
       page.seen = now;
       const { picture } = page;
-      if (picture) {
+      if (picture && !this.holding(page, need)) {
         // The smallest version that still has at least the density the screen needs: nothing is magnified, and nothing is
         // shrunk by more than about 2x (a larger shrink through mip levels alone looks soft).
         let shownTex = picture.tex;
@@ -413,9 +416,11 @@ export class PageEngine {
           for (const small of page.smalls) {
             if (small.tex && small.tier >= need * 0.95) {
               shownTex = small.tex;
+              page.revealed = true;
               break;
             }
           }
+          if (shownTex === picture.tex && need * 0.95 > (page.smalls[page.smalls.length - 1]?.tier ?? 0)) page.revealed = true;
         }
         const at = { x: box.x, y: box.y, w: Math.round(picture.cssW * view.scale), h: Math.round(picture.cssH * view.scale) };
         this.painter.draw(shownTex, at, box, radius);
@@ -489,11 +494,28 @@ export class PageEngine {
   }
 
   /** What the loading indicator shows for a page. */
+  /**
+   * Whether the page waits for its native photographs: until every density it has is photographed, a zoom that would draw
+   * from one of them shows the loading state rather than the 2x picture shrunk by the GPU, which is soft. (A zoom past the
+   * highest of them draws from the 2x picture, which is the right one there.)
+   */
+  private holding(page: Page, need: number): boolean {
+    const picture = page.picture;
+    if (!picture || page.smallsSig !== picture.sig || page.smalls.length === 0) return false;
+    if (need * 0.95 > page.smalls[page.smalls.length - 1].tier) return false;
+    // Every density photographed, and (the first time) the one this zoom draws from on the GPU.
+    if (page.smalls.some((small) => !small.blob && !small.failed)) return true;
+    if (page.revealed) return false;
+    const wanted = page.smalls.find((small) => small.tier >= need * 0.95);
+    return !!wanted && !!wanted.blob && !wanted.tex && this.heldBytes() <= BUDGET;
+  }
+
   private updateStatus(page: Page) {
     if (page.sig === "" || page.failed === page.sig) return setPageStatus(page.spec.key, null);
     if (!page.picture) return setPageStatus(page.spec.key, "loading");
     // A page being photographed again keeps showing its old picture, with the small indicator.
     if (page.picture.sig !== page.sig) return setPageStatus(page.spec.key, "detail");
+    if (this.holding(page, this.camera.latest.current.scale * this.density)) return setPageStatus(page.spec.key, "loading");
     const baking = page.tiles.some((tile) => !tile.blob && !tile.failed);
     setPageStatus(page.spec.key, baking ? "detail" : "ready");
   }
@@ -592,11 +614,11 @@ export class PageEngine {
     {
       const need = view.scale * this.density;
       for (const { page, box } of entries.sort((x, y) => Number(this.visible(y.box)) - Number(this.visible(x.box)))) {
-        if (page.picture?.sig !== page.sig || page.smallsSig !== page.sig || !this.visible(box)) continue;
+        if (page.picture?.sig !== page.sig || page.smallsSig !== page.sig) continue;
         const order = [...page.smalls].sort((x, y) => Math.abs(Math.log(x.tier / need)) - Math.abs(Math.log(y.tier / need)));
         const toPhotograph = order.find((small) => !small.blob && !small.failed);
         if (toPhotograph) return { kind: "smallblob", page, small: toPhotograph };
-        if (this.rested) {
+        if (this.rested && this.visible(box)) {
           const around = this.smallsAround(page, need);
           const toLoad = around.find((small) => small.blob && !small.tex);
           if (toLoad && !over) return { kind: "smallres", page, small: toLoad };
@@ -751,7 +773,9 @@ export class PageEngine {
           bitmap.close();
           return;
         }
-        const tex = await this.painter.upload(bitmap, bitmap.width > MIPS_ABOVE, stale, () => !this.rested);
+        // Plain LINEAR, no mip chain: a native photograph is drawn at 1 to 1.25 texels per screen pixel, where mip blending
+        // would only soften it.
+        const tex = await this.painter.upload(bitmap, false, stale, () => !this.rested);
         bitmap.close();
         if (!tex) return;
         small.tex = tex;
@@ -820,6 +844,13 @@ export class PageEngine {
     if (!tex) return;
     const old = page.picture;
     page.picture = { tex, tier: Math.min(tier, held > 0 ? Math.round(held * 100) / 100 : tier), cssW: page.spec.width, cssH: page.spec.height, sig };
+    if (page.smallsSig !== sig) {
+      // In the same step as the picture, so no frame shows it before it knows what it has to wait for.
+      this.dropSmalls(page);
+      page.revealed = false;
+      page.smalls = NATIVE_TIERS.filter((t) => t < page.picture!.tier - 0.01 && t < page.captured).map((t) => ({ tier: t, blob: null, tex: null, failed: false }));
+      page.smallsSig = sig;
+    }
     if (old) this.painter.release(old.tex);
   }
 }
