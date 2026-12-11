@@ -4361,7 +4361,7 @@ html[data-theme="dark"] .ws-stage-blur {
   align-items: center;
   gap: 6px;
   /* Leaves room for the Move button at the right end of this row. */
-  max-width: calc(100% - 120px);
+  max-width: calc(100% - 52px);
   min-width: 0;
   height: 22px;
   font-size: 13px;
@@ -6376,7 +6376,9 @@ body:has(.canvas.moving) .design-composer-tray {
   gap: var(--control-gap);
   /* The top bar's sizes (it overrides the global tokens: 36, 10, 8). */
   height: 36px;
-  padding: 0 10px;
+  /* Icon only: a square. */
+  width: 36px;
+  padding: 0;
   border: 0;
   border-radius: 8px;
   background: linear-gradient(180deg, color-mix(in srgb, var(--tab-blue) 8%, transparent), color-mix(in srgb, var(--tab-blue) 20%, transparent));
@@ -6410,18 +6412,10 @@ body:has(.canvas.moving) .design-composer-tray {
   box-shadow: inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 28%, transparent);
 }
 
-/* A frame that is narrow on screen keeps just the icon; one of a few pixels has no room for it. */
+/* A frame of a few pixels on screen has no room for it. */
 @container (max-width: 190px) {
   .dp-label {
-    max-width: calc(100% - 64px);
-  }
-
-  .dp-move span {
-    display: none;
-  }
-
-  .dp-move {
-    padding: 0 10px;
+    max-width: calc(100% - 48px);
   }
 }
 

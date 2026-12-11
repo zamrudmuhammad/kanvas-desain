@@ -395,8 +395,10 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onMove, 
                   onPointerEnter={() => onHover(item.key)}
                   onPointerLeave={() => onHover(null)}
                 >
-                  <Icon name="move" size={16} />
-                  <span>Move</span>
+                  {/* Nine dots, three by three: the grip. */}
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    {[5, 12, 19].flatMap((cy) => [5, 12, 19].map((cx) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2" />))}
+                  </svg>
                 </button>
               </>
             )}
