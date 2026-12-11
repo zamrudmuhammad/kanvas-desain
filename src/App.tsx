@@ -40,6 +40,7 @@ import { buildSections, exactSizes, layoutSections, type Links } from "./flow/se
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
 import { knownMeasure, usePageHeights } from "./preview/pageHeights";
+import { setAssetRoot } from "./preview/assetInline";
 import { useAssetStamps } from "./preview/assetStamps";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
@@ -606,6 +607,7 @@ export default function App() {
     );
   }, [designItems, sections, exact, frames.store.design, pageHtmls]);
   /** What each page's local files look like, so a changed image or stylesheet re-photographs the page and an unchanged one never does. */
+  setAssetRoot(activeProject?.dir);
   const assets = useAssetStamps(activeProject?.dir, designItems, pageHtmls);
   const pageStamps = assets.stamps;
   const refreshPictures = assets.refresh;
@@ -1423,6 +1425,7 @@ export default function App() {
                             item={openQuestions}
                             onAnswer={w.answer}
                             onSubmit={w.submitAnswers}
+                            onSaveAssets={w.saveAssets}
                             onSkip={w.skipQuestions}
                           />
                         ) : null;
@@ -1754,6 +1757,7 @@ export default function App() {
                   onGenerateTitle={w.generateSessionTitle}
                   onAnswer={w.answer}
                   onSubmitAnswers={w.submitAnswers}
+                  onSaveAssets={w.saveAssets}
                   onSkip={w.skipQuestions}
                 />
               </>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../icons";
+import { useInlinedHtml } from "../preview/assetInline";
 import { prepareFrameHtml } from "../preview/motion";
 
 interface Slide {
@@ -46,6 +47,7 @@ export function Presentation({ name, slides, onClose }: PresentationProps) {
   }, [last, onClose]);
 
   const slide = slides[index];
+  const slideHtml = useInlinedHtml(slide?.html);
   if (!slide) return null;
   const scale = Math.min(view.width / slide.width, view.height / slide.height);
   return (
@@ -63,7 +65,7 @@ export function Presentation({ name, slides, onClose }: PresentationProps) {
         key={slide.key}
         title={slide.file}
         className="present-slide"
-        srcDoc={prepareFrameHtml(slide.html)}
+        srcDoc={prepareFrameHtml(slideHtml ?? "")}
         sandbox="allow-scripts allow-same-origin"
         style={{
           width: slide.width,

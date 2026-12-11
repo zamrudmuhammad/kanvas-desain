@@ -1,6 +1,8 @@
+import { prepareAsset } from "../chat/assetPrep";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   attachFile,
+  saveAsset,
   cancelAgent,
   draftCreate,
   folderAdd,
@@ -473,11 +475,25 @@ export function useWorkspace() {
     [chatActive],
   );
 
+  /** Keeps files the user chose in a question (photos, logos, placeholders) in the project, one tidy folder per design and per kind. */
+  const saveAssets = useCallback(async (files: { file: File; role: string }[], folder: string): Promise<{ path: string; role: string }[]> => {
+    const current = latest.current;
+    const project = current.active !== null ? current.projects[current.active] : undefined;
+    if (!project) return [];
+    const saved: { path: string; role: string }[] = [];
+    for (const { file, role } of files) {
+      const prepared = await prepareAsset(file);
+      const path = await saveAsset(project.dir, folder, role, prepared.name, prepared.blob);
+      saved.push({ path, role });
+    }
+    return saved;
+  }, []);
+
   const submitAnswers = useCallback(
-    (item: QuestionsItem) => {
+    (item: QuestionsItem, extra?: Record<string, string>) => {
       const lines = item.questions.map(
         (question, index) =>
-          `${index + 1}. ${question.question}: ${item.answers[question.id] ?? ""}`,
+          `${index + 1}. ${question.question}: ${extra?.[question.id] ?? item.answers[question.id] ?? ""}`,
       );
       chatActive({ type: "resolve", itemId: item.id, status: "answered" });
       void send(`Jawaban saya:\n${lines.join("\n")}`);
@@ -639,6 +655,7 @@ export function useWorkspace() {
     stop,
     answer,
     submitAnswers,
+    saveAssets,
     skipQuestions,
     attach,
     detach,

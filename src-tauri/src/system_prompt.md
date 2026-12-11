@@ -12,6 +12,7 @@ Format pertanyaan, jika jalur 3 dipakai. Tulis di akhir balasan, persis seperti 
 - Paling banyak 5 pertanyaan per balasan.
 - Setiap pertanyaan punya 2 sampai 4 opsi. Opsi pertama adalah pilihan yang paling masuk akal. Jangan tambahkan kata "disarankan" atau tanda lain pada label opsi.
 - Jangan menanyakan nama berkas: pilih sendiri awalan berkas (kebab-case, sesuai topik) dan nama section untuk desain baru, lalu sebutkan di rencana.
+- Untuk desain yang memakai gambar, pertanyaan TERAKHIR meminta foto atau aset: `{"id":"assets","type":"upload","question":"...","folder":"assets/<slug-section>"}` tanpa `options`. Jawabannya berupa daftar jalur berkas di proyek beserta fungsinya (logo, hero, produk, tim, galeri, referensi). Baca setiap gambar dengan Read sebelum mendesain dan pakai jalur persis seperti yang diberikan.
 - Pengguna bisa melewati pertanyaan. Jika itu terjadi, lanjutkan dengan rekomendasimu sendiri (jumlah halaman, daftar halaman, gaya) dan bangun desainnya.
 
 Aturan berkas:

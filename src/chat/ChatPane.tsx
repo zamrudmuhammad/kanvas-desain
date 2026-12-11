@@ -93,7 +93,8 @@ interface ChatPaneProps {
   onRenameSession?: (title: string) => void;
   onGenerateTitle?: () => Promise<void>;
   onAnswer: (itemId: string, questionId: string, value: string) => void;
-  onSubmitAnswers: (item: QuestionsItem) => void;
+  onSubmitAnswers: (item: QuestionsItem, extra?: Record<string, string>) => void;
+  onSaveAssets: (files: { file: File; role: string }[], folder: string) => Promise<{ path: string; role: string }[]>;
   onSkip: (itemId: string) => void;
 }
 
@@ -145,6 +146,7 @@ export function ChatPane(props: ChatPaneProps) {
     onGenerateTitle,
     onAnswer,
     onSubmitAnswers,
+    onSaveAssets,
     onSkip,
   } = props;
   const { tr } = useLang();
@@ -602,6 +604,7 @@ export function ChatPane(props: ChatPaneProps) {
             item={openQuestions}
             onAnswer={onAnswer}
             onSubmit={onSubmitAnswers}
+            onSaveAssets={onSaveAssets}
             onSkip={onSkip}
           />
         )}

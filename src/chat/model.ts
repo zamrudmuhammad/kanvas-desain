@@ -9,6 +9,10 @@ export interface Question {
   id: string;
   question: string;
   options: QuestionOption[];
+  /** `upload` asks for files (photos, logos, placeholders) instead of a choice. */
+  kind?: "choice" | "upload";
+  /** Where uploaded files are kept, inside the project (`assets/moon-app`). */
+  folder?: string;
 }
 
 export interface Step {
@@ -278,14 +282,20 @@ export function parseQuestions(raw: string): Question[] | null {
       typeof entry !== "object" ||
       entry === null ||
       !("id" in entry) ||
-      !("question" in entry) ||
-      !("options" in entry)
+      !("question" in entry)
     ) {
       return null;
     }
-    const { id, question, options } = entry;
+    const { id, question } = entry;
+    const options: unknown = "options" in entry ? entry.options : [];
+    const upload = "type" in entry && entry.type === "upload";
     if (typeof id !== "string" || typeof question !== "string" || !Array.isArray(options)) {
       return null;
+    }
+    if (upload) {
+      const folder = "folder" in entry && typeof entry.folder === "string" ? entry.folder : undefined;
+      questions.push({ id, question, options: [], kind: "upload", folder });
+      continue;
     }
     const choices: unknown[] = options;
     const parsed: QuestionOption[] = [];

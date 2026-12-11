@@ -492,6 +492,102 @@ pub fn project_asset_stamps(
         .collect())
 }
 
+/// A request header carrying text the page chose (percent-encoded on the way in).
+fn header_text(request: &tauri::ipc::Request<'_>, name: &str) -> String {
+    request
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            let bytes = value.as_bytes();
+            let mut out = Vec::with_capacity(bytes.len());
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i] == b'%' && i + 2 < bytes.len() + 0 {
+                    if let Ok(byte) = u8::from_str_radix(&value[i + 1..i + 3], 16) {
+                        out.push(byte);
+                        i += 3;
+                        continue;
+                    }
+                }
+                out.push(bytes[i]);
+                i += 1;
+            }
+            String::from_utf8_lossy(&out).to_string()
+        })
+        .unwrap_or_default()
+}
+
+/// A folder inside the project, as the agent and the user name it (`assets/moon-app`): only plain names, at most four deep.
+fn asset_folder(raw: &str) -> Result<std::path::PathBuf, String> {
+    let mut folder = std::path::PathBuf::new();
+    for part in raw.split(['/', '\\']).filter(|part| !part.trim().is_empty()) {
+        let clean = sanitize_name(part.trim()).trim_matches('.').to_string();
+        if clean.is_empty() {
+            return Err("Nama folder tidak valid".into());
+        }
+        folder.push(clean);
+    }
+    if folder.as_os_str().is_empty() || folder.components().count() > 4 {
+        return Err("Nama folder tidak valid".into());
+    }
+    Ok(folder)
+}
+
+/// Saves an uploaded asset (the body) under `<project>/<folder>/<role>/<name>`, so what a design uses is kept in one tidy place per
+/// design. The name is made safe and never overwrites; the path relative to the project is returned, which is how pages refer to it.
+#[tauri::command]
+pub fn project_asset_save(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    const MAX_BYTES: usize = 25 * 1024 * 1024;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected raw bytes".into()) };
+    if bytes.len() > MAX_BYTES {
+        return Err("Berkas lebih dari 25 MB".into());
+    }
+    let project_dir = header_text(&request, "x-project");
+    let folder = asset_folder(&header_text(&request, "x-folder"))?;
+    let role = header_text(&request, "x-role");
+    let name = header_text(&request, "x-name");
+    let base = Path::new(&name)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .map(sanitize_name)
+        .filter(|value| !value.is_empty() && !value.starts_with('.'))
+        .ok_or("Nama berkas tidak valid")?;
+    let mut relative = folder;
+    let role_clean = sanitize_name(role.trim()).trim_matches('.').to_lowercase();
+    if !role_clean.is_empty() {
+        relative.push(role_clean);
+    }
+    let root = workspace::allowed_dir(&app, &project_dir)?;
+    let dir = root.join(&relative);
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let mut candidate = base.clone();
+    let mut index = 2;
+    while dir.join(&candidate).exists() {
+        candidate = format!("{index}-{base}");
+        index += 1;
+    }
+    fs::write(dir.join(&candidate), bytes).map_err(|error| error.to_string())?;
+    Ok(relative.join(candidate).to_string_lossy().replace('\\', "/"))
+}
+
+/// The bytes of a file inside the project (an image a page refers to), so a page can be drawn with it. Empty when there is none.
+#[tauri::command]
+pub fn project_asset_read(app: AppHandle, project_dir: String, path: String) -> Result<tauri::ipc::Response, String> {
+    const MAX_BYTES: u64 = 25 * 1024 * 1024;
+    let root = workspace::allowed_dir(&app, &project_dir)?;
+    let clean = path.trim_start_matches('/');
+    let escapes = Path::new(clean).components().any(|part| !matches!(part, std::path::Component::Normal(_)));
+    if clean.is_empty() || escapes {
+        return Ok(tauri::ipc::Response::new(Vec::<u8>::new()));
+    }
+    let file = root.join(clean);
+    match fs::metadata(&file) {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_BYTES => Ok(tauri::ipc::Response::new(fs::read(file).map_err(|error| error.to_string())?)),
+        _ => Ok(tauri::ipc::Response::new(Vec::<u8>::new())),
+    }
+}
+
 #[tauri::command]
 pub fn project_attach(
     app: AppHandle,
@@ -531,4 +627,18 @@ fn sanitize_name(name: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod asset_tests {
+    use super::*;
+
+    #[test]
+    fn folders_are_plain_and_short() {
+        assert_eq!(asset_folder("assets/moon-app").unwrap(), std::path::PathBuf::from("assets/moon-app"));
+        assert_eq!(asset_folder("/assets//moon app/").unwrap(), std::path::PathBuf::from("assets/moon_app"));
+        assert!(asset_folder("../secret").is_err());
+        assert!(asset_folder("a/b/c/d/e").is_err());
+        assert!(asset_folder("").is_err());
+    }
 }

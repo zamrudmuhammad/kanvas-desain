@@ -7,6 +7,7 @@ import { deviceFromHtml, type PlacedFrame } from "./frames";
 import { PageMap } from "./PageMap";
 import { StylesPanel } from "../design-system";
 import { stateOfLink, withStateRuntime } from "../flow/states";
+import { useInlinedHtml } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
@@ -207,6 +208,8 @@ export function WebStudio({
   const fixedScale = fixedSize && stageBox.width > 0 ? Math.min(1, (stageBox.width - 48) / fixedSize.width, (stageBox.height - 48) / fixedSize.height) : 1;
 
   // A page that says which device it is for (`kanvas:device`) opens at that viewport; the user can still change it.
+  /** The page with its local images put in (undefined for a moment when it has some). */
+  const liveHtml = useInlinedHtml(activeHtml);
   const askedDevice = deviceFromHtml(activeHtml)?.id;
   useEffect(() => {
     // A page that does not say gets the desktop width, not the previous page's phone.
@@ -804,7 +807,7 @@ export function WebStudio({
                   </p>
                 </div>
               ) : active.kind === "design" ? (
-                activeHtml === undefined ? (
+                activeHtml === undefined || liveHtml === undefined ? (
                   <div className="empty">
                     <p>{tr("Loading page...", "Memuat halaman...")}</p>
                   </div>
@@ -813,7 +816,7 @@ export function WebStudio({
                     ref={iframeRef}
                     key={`${active.key}:${reloadNonce}`}
                     title={active.page ?? "Preview"}
-                    srcDoc={withStateRuntime(prepareFrameHtml(activeHtml))}
+                    srcDoc={withStateRuntime(prepareFrameHtml(liveHtml))}
                     sandbox="allow-scripts allow-same-origin"
                     className="ws-iframe"
                     style={fixedSize ? { width: fixedSize.width, height: fixedSize.height, flex: "none", transform: `scale(${fixedScale})`, transformOrigin: "0 0" } : undefined}

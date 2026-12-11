@@ -64,6 +64,8 @@ pub fn run() {
             claude::project_html,
             claude::project_write_html,
             claude::project_asset_stamps,
+            claude::project_asset_save,
+            claude::project_asset_read,
             claude::project_design_read,
             claude::project_design_write,
             claude::design_scene_read,

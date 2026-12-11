@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { inlineAssets } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -136,7 +137,7 @@ async function measure(html: string, width: number, fixedHeight?: number): Promi
   // On screen but invisible: WebKit does not lay out or load frames it thinks nobody can see.
   frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${fixedHeight ?? VIEWPORT}px;border:0;opacity:0;pointer-events:none;z-index:-1;`;
   frame.sandbox.add("allow-scripts", "allow-same-origin");
-  frame.srcdoc = prepareFrameHtml(html);
+  frame.srcdoc = await inlineAssets(prepareFrameHtml(html));
   const loaded = new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }));
   document.body.appendChild(frame);
   try {

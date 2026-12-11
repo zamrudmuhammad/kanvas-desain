@@ -10,6 +10,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { inlineAssets } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
 import { cacheForget, cacheGet, cachePut, contentKey } from "./pageCache";
 import { PageGL, type PageTexture, type Rect } from "./pageGL";
@@ -707,7 +708,7 @@ export class PageEngine {
     const { spec } = page;
     const buffer = await invoke<ArrayBuffer>("page_capture", {
       key: spec.key,
-      html: prepareFrameHtml(spec.html ?? ""),
+      html: await inlineAssets(prepareFrameHtml(spec.html ?? "")),
       width: spec.width,
       height: spec.height,
       scale,

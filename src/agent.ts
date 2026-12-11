@@ -278,6 +278,16 @@ export const attachFile = async (projectDir: string, name: string, data: number[
   return name;
 };
 
+const headerText = (value: string) => encodeURIComponent(value);
+
+/** Keeps an uploaded asset in the project, under `<folder>/<role>/`, and returns its path inside the project (how pages refer to it). */
+export const saveAsset = async (projectDir: string, folder: string, role: string, name: string, blob: Blob): Promise<string> => {
+  if (!isTauri()) throw new Error("Saving assets needs the desktop app");
+  return invoke<string>("project_asset_save", await blob.arrayBuffer(), {
+    headers: { "x-project": headerText(projectDir), "x-folder": headerText(folder), "x-role": headerText(role), "x-name": headerText(name) },
+  });
+};
+
 export const draftCreate = async (): Promise<string> => {
   if (isTauri()) return invoke<string>("draft_create");
   if (await hasServer()) return apiPost<string>("/api/draft_create", {});

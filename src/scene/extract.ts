@@ -9,6 +9,7 @@
  * masks, clip-path, conic and repeating gradients, ::before/::after, inset shadows, text-shadow, form control values.
  */
 
+import { inlineAssets } from "../preview/assetInline";
 import { prepareFrameHtml } from "../preview/motion";
 
 export type Rgba = [number, number, number, number];
@@ -927,7 +928,7 @@ export async function extractScene(html: string, width: number, height: number):
   // In the viewport but invisible: WebKit only runs a frame's observers and animations for frames it thinks are on screen.
   frame.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;border:0;opacity:0;pointer-events:none;z-index:-1;`;
   frame.sandbox.add("allow-scripts", "allow-same-origin");
-  frame.srcdoc = prepareFrameHtml(html);
+  frame.srcdoc = await inlineAssets(prepareFrameHtml(html));
   const loaded = new Promise<void>((resolve) => frame.addEventListener("load", () => resolve(), { once: true }));
   document.body.appendChild(frame);
   await loaded;

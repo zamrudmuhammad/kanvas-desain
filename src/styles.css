@@ -1306,6 +1306,113 @@ button:disabled {
   border-color: var(--accent);
 }
 
+/* The step that asks for photos and other assets */
+.grill-assets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grill-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 12px;
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.grill-drop:hover,
+.grill-drop.over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.grill-drop input {
+  display: none;
+}
+
+.grill-drop small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.grill-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  max-height: 200px;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.grill-files li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto 24px;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.grill-files img {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--surface-muted);
+}
+
+.grill-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.grill-files select {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: 12px var(--font);
+}
+
+.grill-files button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.grill-files button:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.grill-error {
+  margin: 0;
+  color: #b45309;
+  font-size: 12px;
+}
+
 .grill-foot {
   display: flex;
   align-items: center;

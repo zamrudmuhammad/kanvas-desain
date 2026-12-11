@@ -7,6 +7,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { inlineAssets } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
 import { cacheGet, cachePut, contentKey } from "./pageCache";
 
@@ -57,7 +58,7 @@ export async function thumbUrl(page: ThumbPage): Promise<string | null> {
       const scale = Math.max(0.1, Math.min(1, THUMB_PX / page.width));
       const buffer = await invoke<ArrayBuffer>("page_capture", {
         key: `thumb:${page.key}`,
-        html,
+        html: await inlineAssets(html),
         width: page.width,
         height: page.height,
         scale,
