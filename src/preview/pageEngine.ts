@@ -11,7 +11,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { prepareFrameHtml } from "./motion";
-import { cacheGet, cachePut, contentKey } from "./pageCache";
+import { cacheForget, cacheGet, cachePut, contentKey } from "./pageCache";
 import { PageGL, type PageTexture, type Rect } from "./pageGL";
 import type { PageStage } from "./pageStage";
 import { pageStats, setPageStatus } from "./paintTiming";
@@ -48,8 +48,13 @@ const MAX_PIXELS = 24_000_000;
 const TILE_CSS = 256;
 const TILE_SCALE = 4;
 const TILE_QUALITY = 0.9;
-/** A page taller than this many tiles is detailed from the top only; the rest stays at the whole-page picture. */
-const MAX_TILES = 160;
+/** The most tiles one page is planned with (a page 60,000 px tall at desktop width). Only the ones in view are ever photographed, and the cache keeps
+ * the ones used last, so a very long page stays sharp all the way down. */
+const MAX_TILES = 3000;
+/** Tiles are photographed where you are looking (this many screens beyond the view, each way) and, for every page, the first ones from the top,
+ * so a page's first screens are sharp at once; the rest of a long page is photographed when you get there. */
+const BAKE_AHEAD = 1;
+const PREBAKE = 48;
 /** Detail tiles are made resident from this share of the picture's density on, well before they are needed. */
 const PRELOAD_FROM = 0.8;
 /** A tile this much denser than the zoom needs is not drawn (it would shimmer without mip levels). */
@@ -243,6 +248,7 @@ export class PageEngine {
       if (sig !== page.sig) {
         page.sig = sig;
         page.failed = null;
+        const previousBase = page.base;
         page.base = null;
         // The old detail is for another page; the old picture stays until the new one is in.
         this.dropSmalls(page);
@@ -252,6 +258,8 @@ export class PageEngine {
           void contentKey(prepareFrameHtml(spec.html), spec.width, spec.height, spec.stamp).then((base) => {
             if (this.pages.get(spec.key) === page && page.sig === sig) {
               page.base = base;
+              // The version this page had before the edit is of no use now.
+              if (previousBase && previousBase !== base) cacheForget(previousBase);
               this.pump();
             }
           });
@@ -363,6 +371,12 @@ export class PageEngine {
   }
 
   /** The part of the page (CSS pixels) the screen shows, or null when none of it is in view. */
+  /** The tiles of a page worth photographing now: the first ones from the top, and the ones around what is on screen. */
+  private bakeable(page: Page, box: Rect, view: View): Tile[] {
+    const near = this.visible(box) ? this.inView(page, box, view, BAKE_AHEAD) : null;
+    return page.tiles.filter((tile, index) => !tile.blob && !tile.failed && (index < PREBAKE || (near !== null && touches(tile.rect, near))));
+  }
+
   private inView(page: Page, box: Rect, view: View, margin = 0): Rect | null {
     const mx = (margin * this.size.width) / view.scale;
     const my = (margin * this.size.height) / view.scale;
@@ -518,7 +532,8 @@ export class PageEngine {
     // A page being photographed again keeps showing its old picture, with the small indicator.
     if (page.picture.sig !== page.sig) return setPageStatus(page.spec.key, "detail");
     if (this.holding(page, this.camera.latest.current.scale * this.density)) return setPageStatus(page.spec.key, "loading");
-    const baking = page.tiles.some((tile) => !tile.blob && !tile.failed);
+    const view = this.camera.latest.current;
+    const baking = this.bakeable(page, this.place(page, view), view).length > 0;
     setPageStatus(page.spec.key, baking ? "detail" : "ready");
   }
 
@@ -647,16 +662,16 @@ export class PageEngine {
 
     // Baking: the nearest tile of the page in view first, then the pages in view, then the rest from the top. Only while idle.
     if (!this.idleNow()) {
-      if (entries.some(({ page }) => page.picture?.sig === page.sig && page.tiles.some((tile) => !tile.blob && !tile.failed))) this.wakeWhenIdle();
+      if (entries.some(({ page, box }) => page.picture?.sig === page.sig && this.bakeable(page, box, view).length > 0)) this.wakeWhenIdle();
       return null;
     }
     const baking = entries
-      .filter(({ page }) => page.picture?.sig === page.sig && page.tiles.some((tile) => !tile.blob && !tile.failed))
+      .filter(({ page, box }) => page.picture?.sig === page.sig && this.bakeable(page, box, view).length > 0)
       .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)));
     for (const { page, box } of baking) {
       const near = this.visible(box) ? this.inView(page, box, view) : null;
       const centre = near ? { x: near.x + near.w / 2, y: near.y + near.h / 2 } : { x: 0, y: 0 };
-      const open = page.tiles.filter((tile) => !tile.blob && !tile.failed);
+      const open = this.bakeable(page, box, view);
       open.sort((a, b) => Math.hypot(a.rect.x + a.rect.w / 2 - centre.x, a.rect.y + a.rect.h / 2 - centre.y) - Math.hypot(b.rect.x + b.rect.w / 2 - centre.x, b.rect.y + b.rect.h / 2 - centre.y));
       return { kind: "bake", page, tile: open[0] };
     }

@@ -84,6 +84,7 @@ pub fn run() {
             capture::page_cache_get,
             capture::page_cache_put,
             capture::page_cache_prune,
+            capture::page_cache_forget,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|error| {

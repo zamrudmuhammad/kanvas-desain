@@ -465,9 +465,23 @@ pub fn page_cache_put(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -
     std::fs::rename(&temp, &path).map_err(|e| e.to_string())
 }
 
-/// Deletes the least recently used files until the cache is at most `max_bytes`. Returns what is left.
+/// A page's whole-page picture and its thumbnail are what everything else is rebuilt from, so a page's budget never removes them.
+fn is_anchor(name: &str) -> bool {
+    name.ends_with("-p.png") || name.ends_with("-t.jpg")
+}
+
+/// The part of a cache name that identifies one version of a page (`v2-` and 32 hex digits).
+fn version_of(name: &str) -> &str {
+    name.get(..35).unwrap_or(name)
+}
+
+/// Keeps the cache within bounds, least recently used first:
+/// - no one version of a page keeps more than `page_bytes` (its detail tiles and small-scale pictures go first; they are photographed
+///   again when they are needed, the whole-page picture and the thumbnail stay), so one very long page cannot take the cache over;
+/// - the whole cache keeps at most `max_bytes`.
+/// Returns what is left.
 #[tauri::command]
-pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64) -> Result<u64, String> {
+pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64, page_bytes: Option<u64>) -> Result<u64, String> {
     let dir = cache_dir(&app)?;
     let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = std::fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
@@ -477,8 +491,29 @@ pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64) -> Result<u64, St
             meta.is_file().then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), entry.path()))
         })
         .collect();
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
     files.sort_by_key(|f| f.0);
+    let name_of = |path: &std::path::Path| path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+
+    if let Some(limit) = page_bytes {
+        let mut per_version: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        for (_, size, path) in &files {
+            *per_version.entry(version_of(&name_of(path)).to_string()).or_default() += size;
+        }
+        files.retain(|(_, size, path)| {
+            let name = name_of(path);
+            let version = version_of(&name).to_string();
+            let over = per_version.get(&version).copied().unwrap_or(0) > limit;
+            if over && !is_anchor(&name) && std::fs::remove_file(path).is_ok() {
+                if let Some(total) = per_version.get_mut(&version) {
+                    *total = total.saturating_sub(*size);
+                }
+                return false;
+            }
+            true
+        });
+    }
+
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
     for (_, size, path) in files {
         if total <= max_bytes {
             break;
@@ -488,4 +523,24 @@ pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64) -> Result<u64, St
         }
     }
     Ok(total)
+}
+
+/// Deletes everything cached for the given versions of pages (the page was edited, so they are of no use any more).
+#[tauri::command]
+pub fn page_cache_forget(app: tauri::AppHandle, versions: Vec<String>) -> Result<(), String> {
+    let dir = cache_dir(&app)?;
+    let wanted: std::collections::HashSet<String> = versions
+        .into_iter()
+        .filter(|v| v.len() == 35 && safe_name(v).is_ok())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.filter_map(|e| e.ok()) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if wanted.contains(version_of(&name)) && name.as_bytes().get(35) == Some(&b'-') {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
 }

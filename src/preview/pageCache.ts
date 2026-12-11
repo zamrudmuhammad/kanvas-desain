@@ -10,6 +10,10 @@ import { invoke } from "@tauri-apps/api/core";
 const VERSION = "v2";
 /** The most the cache may hold on disk. */
 export const CACHE_MAX_BYTES = 500 * 1048576;
+/** The most one version of one page may keep: past it, its detail tiles and small-scale pictures (photographed again when needed, least
+ * recently used first) are dropped; its whole-page picture and thumbnail stay. A very long page cannot take the cache over, and what you
+ * are looking at is the most recently used, so it is never what goes. */
+export const PAGE_MAX_BYTES = 24 * 1048576;
 
 const hex = (buffer: ArrayBuffer) =>
   Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -48,10 +52,15 @@ export async function cachePut(name: string, blob: Blob): Promise<void> {
   }
 }
 
+/** An edited page's old version is no use to anyone: its files go as soon as the new version has a name. */
+export function cacheForget(version: string): void {
+  void invoke("page_cache_forget", { versions: [version] }).catch(() => {});
+}
+
 let pruneTimer = 0;
 function schedulePrune() {
   window.clearTimeout(pruneTimer);
   pruneTimer = window.setTimeout(() => {
-    void invoke("page_cache_prune", { maxBytes: CACHE_MAX_BYTES }).catch(() => {});
+    void invoke("page_cache_prune", { maxBytes: CACHE_MAX_BYTES, pageBytes: PAGE_MAX_BYTES }).catch(() => {});
   }, 5000);
 }
