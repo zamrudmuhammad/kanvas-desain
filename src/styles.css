@@ -4361,7 +4361,7 @@ html[data-theme="dark"] .ws-stage-blur {
   align-items: center;
   gap: 6px;
   /* Leaves room for the Move button at the right end of this row. */
-  max-width: calc(100% - 100px);
+  max-width: calc(100% - 120px);
   min-width: 0;
   height: 22px;
   font-size: 13px;
@@ -6365,39 +6365,54 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .dp-move {
   position: absolute;
-  /* In the label's row, at the right end above the frame, like the Preview button: the brand blue on its soft tint. */
+  /* In the label's row, at the right end above the frame. Its look is the Preview button's (.ws-view-btn.active with its
+     .ws-view-indicator): same size, radius, type, colours, gradient and shadow, from the same tokens. */
   right: 0;
   bottom: calc(100% + var(--zs, 1) * 62px + 4px);
-  height: 30px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  justify-content: center;
+  gap: var(--control-gap);
+  /* The top bar's sizes (it overrides the global tokens: 36, 10, 8). */
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tab-blue) 8%, transparent), color-mix(in srgb, var(--tab-blue) 20%, transparent));
+  box-shadow:
+    0 1px 4px color-mix(in srgb, var(--tab-blue) 24%, transparent),
+    inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 0%, transparent);
+  color: var(--tab-blue-ink);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--control-font);
   font-weight: 600;
   white-space: nowrap;
   cursor: grab;
   pointer-events: auto;
   z-index: 4;
+  transition: background-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.dp-move svg {
+  color: var(--tab-blue);
 }
 
 .dp-move:hover {
-  background: color-mix(in srgb, var(--accent) 16%, var(--accent-soft));
+  box-shadow:
+    0 1px 6px color-mix(in srgb, var(--tab-blue) 34%, transparent),
+    inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 0%, transparent);
 }
 
 .dp-move:active {
   cursor: grabbing;
+  background: color-mix(in srgb, var(--tab-blue) 12%, transparent);
+  box-shadow: inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 28%, transparent);
 }
 
 /* A frame that is narrow on screen keeps just the icon; one of a few pixels has no room for it. */
 @container (max-width: 190px) {
   .dp-label {
-    max-width: calc(100% - 48px);
+    max-width: calc(100% - 64px);
   }
 
   .dp-move span {
@@ -6405,7 +6420,7 @@ body:has(.canvas.moving) .design-composer-tray {
   }
 
   .dp-move {
-    padding: 0 8px;
+    padding: 0 10px;
   }
 }
 
