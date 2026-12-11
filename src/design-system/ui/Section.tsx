@@ -11,11 +11,13 @@ interface SectionShellProps {
   /** Markdown copied by the section's Copy button. */
   markdown: string;
   ctx: PanelContext;
+  /** Controls shown in the header, just before Copy. */
+  actions?: ReactNode;
   children: ReactNode;
 }
 
 /** Shared frame: icon, title, optional meta text and a Copy button. */
-export function SectionShell({ id, icon, title, meta, markdown, ctx, children }: SectionShellProps) {
+export function SectionShell({ id, icon, title, meta, markdown, ctx, actions, children }: SectionShellProps) {
   const { tr } = useLang();
   const key = `section:${id}`;
   return (
@@ -26,6 +28,7 @@ export function SectionShell({ id, icon, title, meta, markdown, ctx, children }:
         </span>
         <h3 id={`ds-${id}`}>{title}</h3>
         {meta && <span className="ds-meta">{meta}</span>}
+        {actions && <div className="ds-section-actions">{actions}</div>}
         <button type="button" className="ds-copy" onClick={() => ctx.copy(key, markdown)}>
           {ctx.copied === key ? tr("Copied", "Disalin") : tr("Copy", "Salin")}
         </button>

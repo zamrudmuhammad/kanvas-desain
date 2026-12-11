@@ -49,6 +49,37 @@ function drawRoundedRect(
   ctx.roundRect(x, y, w, h, radius);
 }
 
+/** Wrapped lines per text, font and width: measuring every word on every frame made panning stutter. */
+const wrapCache = new Map<string, string[]>();
+
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, limit: number): string[] {
+  const key = `${ctx.font}|${limit}|${text}`;
+  const hit = wrapCache.get(key);
+  if (hit) return hit;
+  const lines: string[] = [];
+  for (const paragraph of text.split("\n")) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push("");
+      continue;
+    }
+    let line = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const candidate = `${line} ${words[i]}`;
+      if (ctx.measureText(candidate).width <= limit) {
+        line = candidate;
+      } else {
+        lines.push(line);
+        line = words[i];
+      }
+    }
+    lines.push(line);
+  }
+  if (wrapCache.size > 400) wrapCache.clear();
+  wrapCache.set(key, lines);
+  return lines;
+}
+
 function drawWrappedText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -59,24 +90,8 @@ function drawWrappedText(
 ) {
   const limit = Math.max(20, maxWidth);
   let cursorY = y;
-  for (const paragraph of text.split("\n")) {
-    const words = paragraph.split(/\s+/).filter(Boolean);
-    if (words.length === 0) {
-      cursorY += lineHeight;
-      continue;
-    }
-    let line = words[0];
-    for (let i = 1; i < words.length; i++) {
-      const candidate = `${line} ${words[i]}`;
-      if (ctx.measureText(candidate).width <= limit) {
-        line = candidate;
-      } else {
-        ctx.fillText(line, x, cursorY);
-        line = words[i];
-        cursorY += lineHeight;
-      }
-    }
-    ctx.fillText(line, x, cursorY);
+  for (const line of wrapLines(ctx, text, limit)) {
+    if (line !== "") ctx.fillText(line, x, cursorY);
     cursorY += lineHeight;
   }
 }
@@ -183,7 +198,21 @@ export function DesignCanvasLayer({
     );
 
     const currentScene = sceneRef.current;
+    // Only what is on screen gets drawn: the scene is redrawn on every frame of a pan.
+    const left = -view.x / view.scale;
+    const top = -view.y / view.scale;
+    const right = (width - view.x) / view.scale;
+    const bottom = (height - view.y) / view.scale;
     for (const frame of currentScene.frames) {
+      const labelRoom = 28 / view.scale;
+      if (
+        frame.x > right ||
+        frame.x + frame.width < left ||
+        frame.y - labelRoom > bottom ||
+        frame.y + frame.height < top
+      ) {
+        continue;
+      }
       const labelFont = Math.max(10, 12 / view.scale);
       const screenW = frame.width * view.scale;
       const labelText =
@@ -214,6 +243,7 @@ export function DesignCanvasLayer({
       for (const child of frame.children) {
         const cx = frame.x + child.x;
         const cy = frame.y + child.y;
+        if (cx > right || cx + child.width < left || cy > bottom || cy + child.height < top) continue;
         if (child.type === "rect") {
           drawRoundedRect(ctx, cx, cy, child.width, child.height, child.radius);
           ctx.fillStyle = child.fill;
@@ -224,6 +254,8 @@ export function DesignCanvasLayer({
             ctx.stroke();
           }
         } else if (child.type === "text") {
+          // Text too small to read is not worth measuring and drawing.
+          if (child.fontSize * view.scale < 2.5) continue;
           ctx.font = `${child.fontWeight} ${child.fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
           ctx.fillStyle = child.fill;
           ctx.textBaseline = "top";

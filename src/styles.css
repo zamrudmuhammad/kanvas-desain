@@ -85,7 +85,8 @@ body {
   font-size: 14px;
   color: var(--text);
   background: color-mix(in srgb, var(--app-bg) 30%, transparent);
-  -webkit-font-smoothing: antialiased;
+  /* macOS default smoothing: `antialiased` thins text and looks washed out on a 1x monitor. */
+  -webkit-font-smoothing: auto;
 }
 
 button,
@@ -245,7 +246,7 @@ button:disabled {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--text);
+  color: color-mix(in srgb, var(--text) 50%, transparent);
   cursor: pointer;
 }
 
@@ -263,8 +264,8 @@ button:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--text) 55%, transparent);
 }
 
 .tabstrip-sep {
@@ -301,19 +302,30 @@ button:disabled {
   color: var(--text);
 }
 
-.side-mode {
-  margin-bottom: 8px;
+/* Mode switch leads the preview column; the Live Web toolbar is portaled into the slot after it. */
+.tabstrip-tools {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-/* Live Web toolbar is portaled here and fills the preview column. */
-.tabstrip-tools {
+.tabstrip-mode {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.tabstrip-slot {
   flex: 1;
   align-self: stretch;
   min-width: 0;
   display: flex;
 }
 
-.tabstrip-tools > .ws-topbar {
+.tabstrip-slot > .ws-topbar {
   flex: 1;
   min-width: 0;
   height: 100%;
@@ -322,8 +334,9 @@ button:disabled {
   background: transparent;
 }
 
-.chat-title-btn .dot-grid {
-  margin-right: 8px;
+/* Activity dots sit at the right end of the project column in the header. */
+.tabstrip-left .dot-grid {
+  margin: 0 8px 0 auto;
 }
 
 .dot-grid {
@@ -606,8 +619,10 @@ button:disabled {
 .chat-timeline {
   position: absolute;
   left: 6px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  height: fit-content;
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -2074,7 +2089,8 @@ button:disabled {
 
 .sidebar-rail-wrap {
   position: absolute;
-  top: 44px;
+  /* Same offset as .sidebar-top so the rail starts level with the panels. */
+  top: 64px;
   left: 0;
   bottom: 0;
   width: var(--rail-w);
@@ -2132,6 +2148,21 @@ button:disabled {
 .sidebar-logo {
   display: block;
   flex-shrink: 0;
+}
+
+.sidebar-brand-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Figtree", Inter, -apple-system, system-ui, sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: color-mix(in srgb, var(--text) 64%, transparent);
+  user-select: none;
 }
 
 .sidebar-rail {
@@ -2249,65 +2280,6 @@ button:disabled {
   flex-direction: column;
   gap: 8px;
   padding: 8px 10px 12px;
-}
-
-.sidebar-promo-card {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 52px;
-  padding: 9px 0 9px 12px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  border-radius: 14px;
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  overflow: hidden;
-  cursor: pointer;
-  transition: border-color 140ms ease, transform 140ms ease;
-}
-
-.sidebar-promo-card:hover {
-  border-color: rgba(0, 0, 0, 0.16);
-}
-
-[data-theme="dark"] .sidebar-promo-card {
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-.sidebar-promo-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding-right: 4px;
-  z-index: 1;
-}
-
-.sidebar-promo-text strong {
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--text);
-}
-
-.sidebar-promo-text span {
-  font-size: 11px;
-  line-height: 1.25;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sidebar-promo-art {
-  flex-shrink: 0;
-  display: flex;
-  align-items: stretch;
-  margin-top: -9px;
-  margin-bottom: -9px;
 }
 
 .sidebar-profile-row {
@@ -2618,6 +2590,54 @@ button:disabled {
   color: var(--text);
 }
 
+/* Press feedback for sidebar rows and buttons. */
+.side-item,
+.side-btn,
+.rail-btn,
+.rail-item,
+.side-del {
+  transition: background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease, transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.side-item:active:not(:disabled),
+.side-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+  background-color: color-mix(in srgb, var(--text) 7%, var(--surface));
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 8%, transparent),
+    inset 0 2px 4px color-mix(in srgb, var(--text) 14%, transparent);
+  transition-duration: 0.1s;
+}
+
+.rail-btn:active:not(:disabled),
+.rail-item:active:not(:disabled) {
+  transform: translateY(1px) scale(0.94);
+  background-color: color-mix(in srgb, var(--text) 8%, var(--surface));
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 8%, transparent),
+    inset 0 2px 4px color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text);
+  transition-duration: 0.1s;
+}
+
+.side-del:active {
+  transform: scale(0.88);
+  background-color: color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--text) 18%, transparent);
+  transition-duration: 0.1s;
+}
+
+.icon-btn:not(.small) {
+  transition: background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease, transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.icon-btn:not(.small):active:not(:disabled) {
+  transform: translateY(1px) scale(0.93);
+  background-color: color-mix(in srgb, var(--text) 8%, var(--surface));
+  box-shadow: inset 0 2px 4px color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text);
+}
+
 .side-row.confirming .side-item {
   padding-right: 108px;
 }
@@ -2671,6 +2691,47 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.side-label-row .icon-btn.small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-sizing: border-box;
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    var(--surface) 0%,
+    color-mix(in srgb, var(--text) 6%, var(--surface)) 100%
+  );
+  color: var(--text-muted);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 8%, transparent),
+    inset 0 -1px 2px color-mix(in srgb, var(--text) 5%, transparent),
+    0 1px 2px color-mix(in srgb, var(--text) 8%, transparent),
+    0 2px 4px color-mix(in srgb, var(--text) 6%, transparent);
+  transition: box-shadow 0.22s ease, color 0.22s ease, transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.side-label-row .icon-btn.small:hover:not(:disabled) {
+  color: var(--text);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 12%, transparent),
+    inset 0 1px 0 var(--surface),
+    inset 0 -2px 3px color-mix(in srgb, var(--text) 11%, transparent),
+    0 1px 2px color-mix(in srgb, var(--text) 12%, transparent),
+    0 3px 7px color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.side-label-row .icon-btn.small:active:not(:disabled) {
+  transform: translateY(1px) scale(0.94);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent),
+    inset 0 2px 5px color-mix(in srgb, var(--text) 22%, transparent),
+    inset 0 0 0 20px color-mix(in srgb, var(--text) 4%, transparent),
+    0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
+  transition-duration: 0.1s;
 }
 
 .side-create {
@@ -2972,10 +3033,6 @@ button:disabled {
   cursor: grabbing;
 }
 
-.canvas.moving .canvas-world {
-  will-change: transform;
-}
-
 .canvas.moving iframe {
   pointer-events: none;
 }
@@ -2983,6 +3040,14 @@ button:disabled {
 .canvas.moving .artboard-frame {
   box-shadow: none;
   border-radius: 0;
+}
+
+/* Design pages keep their rounded corners while panning: their edge is drawn rounded in screen space, and a square white
+   corner would stick out of it. clip-path also clips the page's GPU layer, which overflow + border-radius alone does not. */
+.canvas.moving .frame.design-page .artboard-frame,
+.frame.design-page .artboard-frame {
+  border-radius: var(--radius-control);
+  clip-path: inset(0 round var(--radius-control));
 }
 
 .canvas-world {
@@ -3026,9 +3091,12 @@ button:disabled {
 
 .design-toolbar {
   position: absolute;
-  top: 50%;
+  /* Centered without a transform: a transformed layer is not snapped to whole pixels, so its icons turn soft on a 1x screen. */
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  height: fit-content;
   left: 8px;
-  transform: translateY(-50%);
   z-index: 18;
   display: flex;
   flex-direction: column;
@@ -3242,6 +3310,12 @@ button:disabled {
   padding: 0 16px;
 }
 
+/* The first tab's icon lines up with the icons of the rows below (10px from the row edge:
+   3px slider padding + 7px). */
+.canvas-mode-slider.full .canvas-mode-tab:first-of-type {
+  padding: 0 13px 0 7px;
+}
+
 .canvas-mode-slider.rail {
   flex-direction: column;
   width: 40px;
@@ -3255,8 +3329,9 @@ button:disabled {
   left: 3px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--text) 6%, transparent);
+  box-shadow: inset 0 2px 4px color-mix(in srgb, var(--text) 0%, transparent);
   transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), width 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    height 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    height 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
   pointer-events: none;
 }
 
@@ -3277,7 +3352,7 @@ button:disabled {
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 160ms ease;
+  transition: background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease, transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 .canvas-mode-slider.rail .canvas-mode-tab {
@@ -3298,6 +3373,22 @@ button:disabled {
 
 .canvas-mode-slider.rail .canvas-mode-indicator {
   background: var(--surface);
+}
+
+/* Press feedback: pressed-in, with motion. */
+.canvas-mode-tab:not(.active):active:not(:disabled) {
+  transform: translateY(1px) scale(0.95);
+  transition-duration: 0.1s;
+  background-color: color-mix(in srgb, var(--text) 6%, var(--surface));
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent),
+    inset 0 2px 4px color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text);
+}
+
+/* Active tab pressed: the indicator itself sinks in, edge to edge. */
+.canvas-mode-slider:has(.canvas-mode-tab.active:active) .canvas-mode-indicator {
+  box-shadow: inset 0 2px 5px color-mix(in srgb, var(--text) 22%, transparent);
 }
 
 /* WebStudio: 1:1 Neuform-style web preview + Styles/Design/Code inspector */
@@ -3640,9 +3731,11 @@ button:disabled {
   box-sizing: border-box;
   border-radius: var(--control-radius);
   border: 0;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--tab-blue) 6%, transparent), color-mix(in srgb, var(--tab-blue) 15%, transparent));
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--tab-blue) 32%, transparent);
-  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), width 200ms cubic-bezier(0.16, 1, 0.3, 1), height 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tab-blue) 8%, transparent), color-mix(in srgb, var(--tab-blue) 20%, transparent));
+  box-shadow:
+    0 1px 4px color-mix(in srgb, var(--tab-blue) 24%, transparent),
+    inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 0%, transparent);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), width 200ms cubic-bezier(0.16, 1, 0.3, 1), height 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
   pointer-events: none;
 }
 
@@ -3791,6 +3884,56 @@ button:disabled {
   }
 }
 
+/* Press feedback for the toolbar controls. */
+.ws-nav-btn,
+.ws-view-btn,
+.ws-page-pill,
+.ws-vp-btn,
+.ws-tab-btn,
+.ws-icon-btn {
+  transition: background-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease, transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.ws-nav-btn:active:not(:disabled),
+.ws-view-btn:active:not(:disabled),
+.ws-page-pill:active:not(:disabled),
+.ws-vp-btn:active:not(:disabled),
+.ws-tab-btn:active:not(:disabled),
+.ws-icon-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.95);
+  transition-duration: 0.1s;
+}
+
+/* Pressed-in look: tinted fill, inner shadow, no drop shadow. */
+.ws-nav-btn:active:not(:disabled),
+.ws-page-pill:active:not(:disabled),
+.ws-vp-btn:not(.active):active:not(:disabled),
+.ws-tab-btn:not(.active):active:not(:disabled),
+.ws-icon-btn:not(.ws-annotate-btn.active):active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 6%, var(--surface));
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent),
+    inset 0 2px 4px color-mix(in srgb, var(--text) 16%, transparent);
+  color: var(--text);
+}
+
+.ws-view-btn:not(.active):active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--tab-blue) 8%, transparent);
+  box-shadow: inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 28%, transparent);
+  color: var(--tab-blue-ink);
+}
+
+/* Active tab pressed: the indicator itself sinks in, edge to edge. */
+.ws-view-btn.active:active:not(:disabled) {
+  transform: none;
+}
+
+.ws-view-tabs:has(.ws-view-btn.active:active) .ws-view-indicator {
+  box-shadow:
+    0 1px 4px color-mix(in srgb, var(--tab-blue) 0%, transparent),
+    inset 0 2px 5px color-mix(in srgb, var(--tab-blue) 34%, transparent);
+}
+
 .ws-stage {
   position: relative;
   flex: 1;
@@ -3880,6 +4023,12 @@ html[data-theme="dark"] .ws-stage-blur {
   max-width: 720px;
   margin: 0 auto;
   padding: 20px 24px;
+}
+
+/* Design system page: follows the full width of the panel. */
+.ws-fullpage-wide {
+  max-width: none;
+  padding: 20px;
 }
 
 .ws-fullpage-code {
@@ -4122,7 +4271,7 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .frame {
   position: absolute;
-  top: 0;
+  top: var(--fy, 0px);
   left: var(--fx);
   width: var(--fw);
   height: var(--fh);
@@ -4141,6 +4290,134 @@ html[data-theme="dark"] .ws-stage-blur {
   pointer-events: none !important;
 }
 
+/* Resize handles: bottom edge (height) and bottom-right corner (width and height), constant size on screen. */
+.frame-resize {
+  position: absolute;
+  z-index: 2;
+}
+
+.frame-resize.bottom {
+  left: 0;
+  right: 0;
+  bottom: calc(-6px * var(--inv));
+  height: calc(12px * var(--inv));
+  cursor: ns-resize;
+}
+
+.frame-resize.corner {
+  right: calc(-8px * var(--inv));
+  bottom: calc(-8px * var(--inv));
+  width: calc(16px * var(--inv));
+  height: calc(16px * var(--inv));
+  cursor: nwse-resize;
+  z-index: 3;
+}
+
+/* The edge, selection ring and corner dot are drawn in screen space (DesignPageChrome); in the world they would be stretched. */
+.frame.design-page .artboard-frame {
+  outline: none;
+  box-shadow: none;
+}
+
+.canvas-chrome {
+  user-select: none;
+  -webkit-user-select: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dp-chrome-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.dp-chrome {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw, 0);
+  height: var(--ch, 0);
+}
+
+.dp-label {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  height: 22px;
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dp-label svg {
+  flex-shrink: 0;
+}
+
+.dp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.dp-dims {
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.dp-chrome.selected .dp-label {
+  color: var(--text);
+}
+
+.dp-edge {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  /* Same corner radius as the page's frame, at the current zoom. */
+  border-radius: calc(var(--radius-control) * var(--zs, 1));
+  box-shadow: 0 0 0 1px rgba(15, 15, 15, 0.1);
+}
+
+.dp-ring {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid #a3a3a3;
+  /* Page corner radius at the current zoom, plus the 3px the ring sits outside it. */
+  border-radius: calc(var(--radius-control) * var(--zs, 1) + 3px);
+}
+
+.dp-corner {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.5px solid #a3a3a3;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.frame.design-page {
+  cursor: grab;
+}
+
+.design-page-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+
+
 .frame-head {
   position: absolute;
   top: calc(-36px * var(--inv));
@@ -4155,8 +4432,7 @@ html[data-theme="dark"] .ws-stage-blur {
   white-space: nowrap;
   font-size: 13px;
   color: var(--text);
-  will-change: transform;
-  transform: translateZ(0) scale(var(--inv));
+  transform: scale(var(--inv));
   transform-origin: 0 0;
 }
 
@@ -4762,9 +5038,10 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .design-composer-float {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   bottom: 14px;
-  transform: translateX(-50%);
   z-index: 18;
   width: min(640px, calc(100% - 140px));
   display: flex;
@@ -5731,4 +6008,81 @@ html[data-theme="dark"] .ws-stage-blur {
 .composer-context-clear:hover {
   background: rgba(0, 0, 0, 0.08);
   color: var(--text);
+}
+
+/* Canvas debug panel: live FPS and a copyable log of every pan and zoom. */
+.canvas-debug {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: 460px;
+  max-width: calc(100% - 24px);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: 0 0 0 1px rgba(15, 15, 15, 0.08), 0 8px 24px rgba(15, 15, 15, 0.12);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.canvas-debug.collapsed {
+  width: auto;
+}
+
+.canvas-debug-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+}
+
+.canvas-debug-fps {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 70px;
+}
+
+.canvas-debug-mode {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 15, 15, 0.06);
+  color: var(--text-muted);
+}
+
+.canvas-debug-mode.active {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.canvas-debug-spacer {
+  flex: 1;
+}
+
+.canvas-debug-head button {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(15, 15, 15, 0.06);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvas-debug-head button:hover {
+  background: rgba(15, 15, 15, 0.12);
+}
+
+.canvas-debug-log {
+  height: 220px;
+  overflow: auto;
+  padding: 6px 12px 10px;
+  border-top: 1px solid rgba(15, 15, 15, 0.08);
+  line-height: 1.5;
+  white-space: pre;
 }

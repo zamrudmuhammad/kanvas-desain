@@ -8,6 +8,7 @@
  */
 export { extractDesignSystem } from "./extract";
 export { applyFontPairingToHtml, FONT_PAIRINGS, replaceHexColorInHtml, type FontPairing } from "./edit";
-export { sectionMarkdown, toDesignMarkdown } from "./markdown";
+export { sectionMarkdown, toDesignMarkdown, toSpecMarkdown } from "./markdown";
+export { BUTTON_SPECS, buildTokens, buttonCss, previewHead, tokensCss, type TokenGroup } from "./tokens";
 export { StylesPanel } from "./ui/StylesPanel";
 export * from "./types";

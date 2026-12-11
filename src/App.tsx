@@ -13,18 +13,19 @@ import { ThinkingStrip } from "./chat/ThinkingStrip";
 import { useDismiss } from "./chat/useDismiss";
 import { Icon } from "./icons";
 import { Canvas, type CanvasHandle } from "./preview/Canvas";
+import { DesignPageChrome, DesignPages } from "./preview/DesignPages";
 import { usePreview } from "./preview/usePreview";
 import { AddProjectDialog } from "./shell/AddProjectDialog";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
 import { Sidebar, type SidebarItem } from "./shell/Sidebar";
 import { TabStrip } from "./shell/TabStrip";
-import type { CanvasMode } from "./shell/CanvasModeSwitch";
+import { CanvasModeSwitch, type CanvasMode } from "./shell/CanvasModeSwitch";
 import { projectIsRunning, sessionsOf, type Workspace } from "./workspace/store";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
-import { layoutFrames } from "./preview/frames";
+import { applyDesignBoxes, layoutFrames } from "./preview/frames";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
 import { DesignDock } from "./design/DesignDock";
@@ -499,12 +500,24 @@ export default function App() {
   const [contextDismissed, setContextDismissed] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const placed = useMemo(() => layoutFrames(preview.pages, frames.store), [preview.pages, frames.store]);
+  /** HTML pages as laid out on the Design canvas, with the position and size the user gave them. Live URLs stay in Live Web. */
+  const designPlaced = useMemo(
+    () =>
+      applyDesignBoxes(
+        placed.filter((item) => item.kind === "design"),
+        frames.store.design,
+      ),
+    [placed, frames.store.design],
+  );
+  const [designPageKey, setDesignPageKey] = useState<string | null>(null);
 
   useEffect(() => {
-    if (placed.length === 0 || designScene.frames.length === 0) return;
-    const htmlBottom = placed.reduce((max, item) => Math.max(max, item.height), 900);
+    // Only pages still at their default spot push design frames away; a page the user placed stays where it is.
+    const untouched = placed.filter((item) => item.kind === "design" && !frames.store.design?.[item.key]);
+    if (untouched.length === 0 || designScene.frames.length === 0) return;
+    const htmlBottom = untouched.reduce((max, item) => Math.max(max, item.height), 900);
     const overlapsHtml = (f: { x: number; y: number; width: number; height: number }) =>
-      placed.some(
+      untouched.some(
         (item) =>
           f.x < item.x + item.width + 20 &&
           f.x + f.width + 20 > item.x &&
@@ -515,7 +528,7 @@ export default function App() {
     setDesignScene((prev) => ({
       frames: prev.frames.map((f) => (overlapsHtml(f) ? { ...f, y: htmlBottom + 160 } : f)),
     }));
-  }, [placed, designScene.frames]);
+  }, [placed, designScene.frames, frames.store.design]);
   const currentKey = placed.some((item) => item.key === activeKey) ? activeKey : null;
   const selectedItem = placed.find((item) => item.key === currentKey) ?? null;
   const firstDesignSel = designSelection[0] ?? null;
@@ -637,15 +650,24 @@ export default function App() {
         return;
       }
     }
+    const page = canvasMode === "frame" ? designPlaced.find((item) => item.key === designPageKey) : undefined;
+    if (page) {
+      canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
+      return;
+    }
     fitAll();
   };
 
   const fitAll = () => {
-    if (canvasMode === "frame" && designScene.frames.length > 0) {
-      const minX = Math.min(...designScene.frames.map((f) => f.x));
-      const minY = Math.min(...designScene.frames.map((f) => f.y));
-      const maxX = Math.max(...designScene.frames.map((f) => f.x + f.width));
-      const maxY = Math.max(...designScene.frames.map((f) => f.y + f.height));
+    if (canvasMode === "frame" && designScene.frames.length + designPlaced.length > 0) {
+      const boxes = [
+        ...designScene.frames,
+        ...designPlaced.map((item) => ({ x: item.x, y: item.y, width: item.width, height: item.height })),
+      ];
+      const minX = Math.min(...boxes.map((f) => f.x));
+      const minY = Math.min(...boxes.map((f) => f.y));
+      const maxX = Math.max(...boxes.map((f) => f.x + f.width));
+      const maxY = Math.max(...boxes.map((f) => f.y + f.height));
       canvas.current?.focus({ x: minX, y: minY, width: maxX - minX, height: maxY - minY });
       return;
     }
@@ -902,8 +924,14 @@ export default function App() {
             if (activeProject) projectReveal(activeProject.dir, "").catch((error) => window.alert(String(error)));
           }}
           toolsRef={setToolbarSlot}
+          modeSwitch={
+            activeProject && activeSession ? (
+              <CanvasModeSwitch mode={canvasMode} onChange={setCanvasMode} />
+            ) : null
+          }
           chatWidth={activeProject && activeSession && canvasMode !== "frame" ? chatWidth : null}
           chatSide={chatSide}
+          running={w.running}
         />
         {activeProject && activeSession ? (
           <div
@@ -921,8 +949,12 @@ export default function App() {
                 onZoomSelection={zoomSelection}
                 onBackgroundClick={() => {
                   setActiveKey(null);
+                  setDesignPageKey(null);
                   setDesignSelection([]);
                 }}
+                renderOverlay={(camera) => (
+                  <DesignPageChrome items={designPlaced} selectedKey={designPageKey} camera={camera} />
+                )}
                 renderBackdrop={(camera) => (
                   <DesignCanvasLayer
                     scene={designScene ?? EMPTY_SCENE}
@@ -935,7 +967,10 @@ export default function App() {
                     onChangeScene={setDesignScene}
                     onSelect={(target) => {
                       setDesignSelection(target);
-                      if (target.length > 0) setActiveKey(null);
+                      if (target.length > 0) {
+                        setActiveKey(null);
+                        setDesignPageKey(null);
+                      }
                     }}
                     onToolChange={setDesignTool}
                   />
@@ -1176,7 +1211,17 @@ export default function App() {
                   />
                 )}
               >
-                {null}
+                <DesignPages
+                  items={designPlaced}
+                  htmls={preview.htmls}
+                  selectedKey={designPageKey}
+                  panning={spacePanning}
+                  onSelect={(key) => {
+                    setDesignPageKey(key);
+                    setDesignSelection([]);
+                  }}
+                  onBox={frames.setDesignBox}
+                />
               </Canvas>
             ) : (
               <WebStudio

@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { projectReveal, proxyUrl } from "../agent";
 import { Icon } from "../icons";
+import { prepareFrameHtml } from "./motion";
 import {
   DESIGN_PRESETS,
   WEB_PRESETS,
@@ -223,7 +224,7 @@ function FrameCard({ item, html, projectDir, selected, onSelect, onPreset, onUrl
             <iframe
               key={reloadKey}
               title={`Pratinjau ${name}`}
-              srcDoc={html}
+              srcDoc={prepareFrameHtml(html)}
               sandbox="allow-scripts allow-same-origin"
               className="artboard-iframe"
               style={{ pointerEvents: pointer }}

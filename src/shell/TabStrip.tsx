@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { Icon } from "../icons";
+import { ActivityDots } from "./ActivityDots";
 
 interface TabStripProps {
   /** Name of the open project. */
@@ -10,9 +12,13 @@ interface TabStripProps {
   /** Opens the work folder in the system file manager. */
   onOpenFolder: () => void;
   toolsRef: (el: HTMLDivElement | null) => void;
+  /** Canvas mode switch, shown at the start of the tools slot so it stays visible in Design too. */
+  modeSwitch?: ReactNode;
   /** Width of the chat column under this strip; null when no chat column is shown. */
   chatWidth: number | null;
   chatSide: "left" | "right";
+  /** True while the agent is working on this project. */
+  running: boolean;
 }
 
 /**
@@ -25,8 +31,10 @@ export function TabStrip({
   onOpenProject,
   onOpenFolder,
   toolsRef,
+  modeSwitch,
   chatWidth,
   chatSide,
+  running,
 }: TabStripProps) {
   const chatRight = chatWidth !== null && chatSide === "right";
   return (
@@ -66,8 +74,12 @@ export function TabStrip({
             <span className="tabstrip-folder-text">{folder}</span>
           </button>
         )}
+        {title && <ActivityDots running={running} />}
       </div>
-      <div className="tabstrip-tools" ref={toolsRef} />
+      <div className="tabstrip-tools">
+        {modeSwitch && <div className="tabstrip-mode">{modeSwitch}</div>}
+        <div className="tabstrip-slot" ref={toolsRef} />
+      </div>
     </header>
   );
 }

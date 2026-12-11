@@ -131,6 +131,7 @@ export interface DesignSystem {
 export const SECTION_IDS = [
   "typography",
   "colors",
+  "tokens",
   "overview",
   "buttons",
   "icons",

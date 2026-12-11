@@ -23,6 +23,58 @@ const ANNOTATE_BRIDGE_SCRIPT: &str = r##"<script>
     return cls.length > 0 ? tag + "." + cls.join(".") : tag;
   }
 
+  // Pause/resume handler: the app pauses frames on the Design canvas and while its window is unfocused.
+  let paused = false;
+  let styleEl = null;
+  let heldAnimations = [];
+  let heldMedia = [];
+  let heldFrames = [];
+  let fakeId = 1000000000;
+  const nativeRaf = window.requestAnimationFrame && window.requestAnimationFrame.bind(window);
+  const nativeCancelRaf = window.cancelAnimationFrame && window.cancelAnimationFrame.bind(window);
+  if (nativeRaf) {
+    window.requestAnimationFrame = (cb) => {
+      if (!paused) return nativeRaf(cb);
+      heldFrames.push({ id: ++fakeId, cb });
+      return fakeId;
+    };
+    window.cancelAnimationFrame = (id) => {
+      heldFrames = heldFrames.filter((f) => f.id !== id);
+      if (nativeCancelRaf) nativeCancelRaf(id);
+    };
+  }
+  function setPaused(next) {
+    if (next === paused) return;
+    paused = next;
+    if (next) {
+      styleEl = document.createElement("style");
+      styleEl.textContent = "*, *::before, *::after { animation-play-state: paused !important; }";
+      (document.head || document.documentElement).appendChild(styleEl);
+      if (document.getAnimations) {
+        document.getAnimations().forEach((a) => {
+          const css = (window.CSSAnimation && a instanceof CSSAnimation) || (window.CSSTransition && a instanceof CSSTransition);
+          if (!css && a.playState === "running") { a.pause(); heldAnimations.push(a); }
+        });
+      }
+      document.querySelectorAll("video, audio").forEach((m) => {
+        if (!m.paused) { m.pause(); heldMedia.push(m); }
+      });
+    } else {
+      if (styleEl) { styleEl.remove(); styleEl = null; }
+      heldAnimations.forEach((a) => { try { a.play(); } catch (e) {} });
+      heldMedia.forEach((m) => { try { m.play(); } catch (e) {} });
+      heldAnimations = [];
+      heldMedia = [];
+      const queued = heldFrames;
+      heldFrames = [];
+      queued.forEach((f) => nativeRaf(f.cb));
+    }
+  }
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (data && data.__agenera_motion === true) setPaused(!!data.paused);
+  });
+
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (!data || data.type !== "kanvas-annotate-query") return;
@@ -54,21 +106,19 @@ const ANNOTATE_BRIDGE_SCRIPT: &str = r##"<script>
 </script>"##;
 
 fn inject_bridge(html: &str) -> String {
-    if let Some(pos) = html.to_ascii_lowercase().rfind("</body>") {
-        let mut out = String::with_capacity(html.len() + ANNOTATE_BRIDGE_SCRIPT.len());
-        out.push_str(&html[..pos]);
-        out.push_str(ANNOTATE_BRIDGE_SCRIPT);
-        out.push_str(&html[pos..]);
-        return out;
+    let script = ANNOTATE_BRIDGE_SCRIPT;
+    let lower = html.to_ascii_lowercase();
+    let pos = lower.rfind("</body>").or_else(|| lower.rfind("</head>"));
+    match pos {
+        Some(pos) => {
+            let mut out = String::with_capacity(html.len() + script.len());
+            out.push_str(&html[..pos]);
+            out.push_str(&script);
+            out.push_str(&html[pos..]);
+            out
+        }
+        None => format!("{html}{script}"),
     }
-    if let Some(pos) = html.to_ascii_lowercase().rfind("</head>") {
-        let mut out = String::with_capacity(html.len() + ANNOTATE_BRIDGE_SCRIPT.len());
-        out.push_str(&html[..pos]);
-        out.push_str(ANNOTATE_BRIDGE_SCRIPT);
-        out.push_str(&html[pos..]);
-        return out;
-    }
-    format!("{html}{ANNOTATE_BRIDGE_SCRIPT}")
 }
 
 fn should_strip_header(name: &str) -> bool {

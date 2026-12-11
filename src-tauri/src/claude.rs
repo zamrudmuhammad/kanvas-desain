@@ -11,6 +11,10 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
+/// The locked design system of a project: the spec agents must follow, and the same tokens as plain CSS.
+const DESIGN_FILE: &str = "DESIGN.md";
+const TOKENS_FILE: &str = "design-tokens.css";
+const DESIGN_PROMPT_CHARS: usize = 24_000;
 const TOOLS: &str = "Read,Write,Edit,Glob,Grep";
 const MAX_TURNS: &str = "12";
 const STDERR_TAIL_BYTES: usize = 2000;
@@ -293,7 +297,7 @@ pub fn agent_run(
             "--include-partial-messages",
         ])
         .args(["--model", model])
-        .args(["--append-system-prompt", SYSTEM_PROMPT])
+        .args(["--append-system-prompt", &system_prompt_for(&dir)])
         .args(["--tools", TOOLS, "--permission-mode", permission])
         .args(["--allowedTools", allowed_mcp])
         .args(["--setting-sources", "project", "--strict-mcp-config"])
@@ -383,6 +387,46 @@ pub fn design_scene_write(
 ) -> Result<(), String> {
     let path = workspace::allowed_dir(&app, &project_dir)?.join("kanvas.design.json");
     fs::write(path, json).map_err(|error| error.to_string())
+}
+
+/// The base prompt, plus the project's `DESIGN.md` when one has been locked in, so the agent
+/// follows it without having to remember to open the file.
+fn system_prompt_for(dir: &Path) -> String {
+    match fs::read_to_string(dir.join(DESIGN_FILE)) {
+        Ok(design) if !design.trim().is_empty() => {
+            let design: String = design.chars().take(DESIGN_PROMPT_CHARS).collect();
+            format!(
+                "{SYSTEM_PROMPT}\n\n# Design system proyek (WAJIB DIPATUHI)\n\nIsi `{DESIGN_FILE}` di bawah adalah acuan tetap untuk semua UI di proyek ini. Patuhi aturan, token, dan komponennya persis. Jangan menambah warna, font, radius, atau spasi di luar token.\n\n{design}"
+            )
+        }
+        _ => SYSTEM_PROMPT.to_string(),
+    }
+}
+
+/// Read the locked design system of a project, if there is one.
+#[tauri::command]
+pub fn project_design_read(app: AppHandle, project_dir: String) -> Result<Option<String>, String> {
+    let path = workspace::allowed_dir(&app, &project_dir)?.join(DESIGN_FILE);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+/// Lock the design system into the project: the spec for agents and the tokens as CSS.
+#[tauri::command]
+pub fn project_design_write(
+    app: AppHandle,
+    project_dir: String,
+    markdown: String,
+    css: String,
+) -> Result<(), String> {
+    let dir = workspace::allowed_dir(&app, &project_dir)?;
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    fs::write(dir.join(DESIGN_FILE), markdown).map_err(|error| error.to_string())?;
+    fs::write(dir.join(TOKENS_FILE), css).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

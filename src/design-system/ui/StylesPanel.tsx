@@ -1,7 +1,9 @@
-import { useMemo, type ComponentType } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
+import { readProjectDesign, writeProjectDesign } from "../../agent";
 import { useLang } from "../../i18n";
 import { extractDesignSystem } from "../extract";
-import { toDesignMarkdown } from "../markdown";
+import { toSpecMarkdown } from "../markdown";
+import { buildTokens, previewHead, tokensCss } from "../tokens";
 import { SECTION_IDS, type SectionId } from "../types";
 import type { PanelContext, SectionProps } from "./context";
 import "./design-system.css";
@@ -12,6 +14,7 @@ import { IconsSection } from "./sections/IconsSection";
 import { MotionSection } from "./sections/MotionSection";
 import { OverviewSection } from "./sections/OverviewSection";
 import { RulesSection } from "./sections/RulesSection";
+import { TokensSection } from "./sections/TokensSection";
 import { ShapesSection } from "./sections/ShapesSection";
 import { SpacingSection } from "./sections/SpacingSection";
 import { TypographySection } from "./sections/TypographySection";
@@ -21,6 +24,7 @@ import { useCopy } from "./useCopy";
 const SECTIONS: Record<SectionId, ComponentType<SectionProps>> = {
   typography: TypographySection,
   colors: ColorsSection,
+  tokens: TokensSection,
   overview: OverviewSection,
   buttons: ButtonsSection,
   icons: IconsSection,
@@ -37,12 +41,47 @@ interface StylesPanelProps {
   /** True when the page is an editable design (font pairings and color edits are enabled). */
   canEdit: boolean;
   onChangeHtml: (html: string) => void;
+  /** Project folder the design system is locked into. Locking is unavailable without it. */
+  projectDir?: string;
 }
 
-export function StylesPanel({ html, canEdit, onChangeHtml }: StylesPanelProps) {
+export function StylesPanel({ html, canEdit, onChangeHtml, projectDir }: StylesPanelProps) {
   const { tr } = useLang();
   const { copied, copy } = useCopy();
   const ds = useMemo(() => extractDesignSystem(html), [html]);
+  const groups = useMemo(() => (ds ? buildTokens(ds) : []), [ds]);
+  const spec = useMemo(() => (ds ? toSpecMarkdown(ds) : ""), [ds]);
+  const standardHead = useMemo(
+    () => ({ html: ds ? previewHead(ds, groups) : "", htmlClass: "", bodyClass: "", bodyStyle: "" }),
+    [ds, groups],
+  );
+
+  // The locked copy on disk, so the panel can tell whether the page still matches it.
+  const [locked, setLocked] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setLocked(null);
+    if (projectDir) {
+      void readProjectDesign(projectDir)
+        .then((text) => !cancelled && setLocked(text))
+        .catch(() => undefined);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [projectDir]);
+
+  const lock = useCallback(async () => {
+    if (!projectDir || !ds) return;
+    setSaving(true);
+    try {
+      await writeProjectDesign(projectDir, spec, tokensCss(groups));
+      setLocked(spec);
+    } finally {
+      setSaving(false);
+    }
+  }, [projectDir, ds, spec, groups]);
 
   if (!ds || html === undefined) {
     return (
@@ -52,14 +91,31 @@ export function StylesPanel({ html, canEdit, onChangeHtml }: StylesPanelProps) {
     );
   }
 
-  const ctx: PanelContext = { canEdit, html, applyHtml: onChangeHtml, copied, copy };
+  const ctx: PanelContext = { canEdit, html, applyHtml: onChangeHtml, copied, copy, standardHead };
+  const state = locked === null ? "none" : locked === spec ? "locked" : "stale";
   return (
     <div className="ws-panel ds-panel">
       <header className="ds-toolbar">
         <strong>DESIGN.md</strong>
-        <button type="button" className="ds-copy primary" onClick={() => copy("all", toDesignMarkdown(ds, SECTION_IDS))}>
-          {copied === "all" ? tr("Copied", "Disalin") : tr("Copy all", "Salin semua")}
-        </button>
+        <div className="ds-lock">
+          {projectDir && (
+            <span className={`ds-lock-status ${state}`}>
+              {state === "locked"
+                ? tr("Locked for agents", "Terkunci untuk agen")
+                : state === "stale"
+                  ? tr("Differs from the locked version", "Berbeda dari versi terkunci")
+                  : tr("Not locked yet", "Belum dikunci")}
+            </span>
+          )}
+          {projectDir && (
+            <button type="button" className="ds-copy" disabled={saving || state === "locked"} onClick={() => void lock()}>
+              {state === "stale" ? tr("Update lock", "Perbarui kunci") : tr("Lock as agent reference", "Kunci sebagai acuan agen")}
+            </button>
+          )}
+          <button type="button" className="ds-copy primary" onClick={() => copy("all", spec)}>
+            {copied === "all" ? tr("Copied", "Disalin") : tr("Copy all", "Salin semua")}
+          </button>
+        </div>
       </header>
       {SECTION_IDS.map((id) => {
         const Section = SECTIONS[id];

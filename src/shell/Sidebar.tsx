@@ -3,6 +3,9 @@ import { useLang } from "../i18n";
 import { BrandLogo, Icon, type IconName } from "../icons";
 import { CanvasModeSwitch, type CanvasMode } from "./CanvasModeSwitch";
 
+/** Product name shown next to the logo. */
+const APP_NAME = "Agenera";
+
 export interface SidebarItem {
   id: string;
   title: string;
@@ -173,22 +176,22 @@ export function Sidebar({
           <button
             type="button"
             className="rail-btn"
-            data-tooltip={tr("New draft", "Draft baru")}
-            aria-label={tr("New draft", "Draft baru")}
-            tabIndex={collapsed ? 0 : -1}
-            onClick={onNewDraft}
-          >
-            <Icon name="plus" size={16} />
-          </button>
-          <button
-            type="button"
-            className="rail-btn"
             data-tooltip={tr("Search projects", "Cari proyek")}
             aria-label={tr("Search projects", "Cari proyek")}
             tabIndex={collapsed ? 0 : -1}
             onClick={onExpand}
           >
             <Icon name="search" size={16} />
+          </button>
+          <button
+            type="button"
+            className="rail-btn"
+            data-tooltip={tr("New draft", "Draft baru")}
+            aria-label={tr("New draft", "Draft baru")}
+            tabIndex={collapsed ? 0 : -1}
+            onClick={onNewDraft}
+          >
+            <Icon name="plus" size={16} />
           </button>
           {canvasMode && onCanvasMode && (
             <CanvasModeSwitch
@@ -255,6 +258,7 @@ export function Sidebar({
             >
               <BrandLogo className="sidebar-logo" size={28} />
             </button>
+            <span className="sidebar-brand-name">{APP_NAME}</span>
             <button
               type="button"
               className="icon-btn"
@@ -267,19 +271,6 @@ export function Sidebar({
               <Icon name="panel" size={16} />
             </button>
           </div>
-          {canvasMode && onCanvasMode && (
-            <div className="side-mode">
-              <CanvasModeSwitch
-                mode={canvasMode}
-                onChange={onCanvasMode}
-                tabIndex={collapsed ? -1 : 0}
-              />
-            </div>
-          )}
-          <button type="button" className="side-btn" tabIndex={collapsed ? -1 : 0} onClick={onNewDraft}>
-            <Icon name="plus" size={15} />
-            {tr("New draft", "Draft baru")}
-          </button>
           <label className="side-search">
             <Icon name="search" size={15} />
             <input
@@ -295,7 +286,20 @@ export function Sidebar({
             <kbd>{SEARCH_SHORTCUT}</kbd>
           </label>
 
-          <div className="side-label">{tr("Drafts", "Draft")}</div>
+          <div className="side-label side-label-row">
+            <span>{tr("Drafts", "Draft")}</span>
+            <button
+              type="button"
+              className="icon-btn small"
+              aria-label={tr("New draft", "Draft baru")}
+              data-tooltip={tr("New draft", "Draft baru")}
+              data-tooltip-align="right"
+              tabIndex={collapsed ? -1 : 0}
+              onClick={onNewDraft}
+            >
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
           <ul className="side-list">
             {visibleDrafts.map((item) => row(item, "file"))}
             {visibleDrafts.length === 0 && (
@@ -325,38 +329,6 @@ export function Sidebar({
           </ul>
         </div>
         <div className="sidebar-foot">
-          <button
-            type="button"
-            className="sidebar-promo-card"
-            tabIndex={collapsed ? -1 : 0}
-            onClick={onSettings}
-          >
-            <div className="sidebar-promo-text">
-              <strong>{tr("Share Kanvas", "Bagikan Kanvas")}</strong>
-              <span>{tr("Realtime AI design studio", "Studio desain AI realtime")}</span>
-            </div>
-            <div className="sidebar-promo-art" aria-hidden="true">
-              <svg viewBox="0 0 64 56" width="58" height="50" fill="none">
-                <defs>
-                  <linearGradient id="kanvasPromoGrad" x1="0" y1="56" x2="64" y2="0" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#93c5fd" />
-                    <stop offset="50%" stopColor="#c084fc" />
-                    <stop offset="100%" stopColor="#fb7185" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M22 6c-6 0-11 4.5-11 10.5 0 2 .6 3.9 1.6 5.5C7.8 23.6 4.5 28 4.5 33.2c0 5.8 4.2 10.6 9.8 11.4-.4 1.3-.6 2.7-.6 4.1 0 3.2.9 5.3 2.5 7.3H64V6H22z"
-                  fill="url(#kanvasPromoGrad)"
-                />
-                <path
-                  d="M42 18l2.2 6.8L51 27l-6.8 2.2L42 36l-2.2-6.8L33 27l6.8-2.2L42 18z"
-                  fill="#ffffff"
-                  fillOpacity="0.95"
-                />
-              </svg>
-            </div>
-          </button>
-
           <div className="sidebar-profile-row">
             <button
               type="button"

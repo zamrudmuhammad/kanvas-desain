@@ -1,4 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { CanvasDebug } from "./CanvasDebug";
+import { paintTiming } from "./paintTiming";
 
 interface View {
   x: number;
@@ -62,6 +64,11 @@ interface CanvasProps {
   onZoomSelection?: () => void;
   onBackgroundClick?: () => void;
   overlay?: ReactNode;
+  /** Screen-space layer above the world (not scaled by the zoom), fed the same camera as the backdrop. */
+  renderOverlay?: (camera: {
+    latest: React.MutableRefObject<View>;
+    subscribe: (listener: (view: View) => void) => () => void;
+  }) => ReactNode;
   renderBottom?: () => ReactNode;
   renderBackdrop?: (camera: {
     latest: React.MutableRefObject<View>;
@@ -86,6 +93,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     onZoomSelection,
     onBackgroundClick,
     overlay,
+    renderOverlay,
     renderBottom,
     renderBackdrop,
   },
@@ -126,14 +134,24 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     const view = latest.current;
     const element = world.current;
     if (element) {
-      element.style.transform = `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`;
+      // Only a zoom needs the world on its own GPU layer. A pan keeps the plain 2D transform: switching to a GPU layer and
+      // back makes WebKit rebuild every page layer, which is a visible hitch at the start and end of each pan.
+      const zooming = lastVarScale.current !== null && view.scale !== lastVarScale.current;
+      element.style.transform = zooming
+        ? `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`
+        : `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
       if (lastVarScale.current === null) syncScaleVars(view.scale);
     }
     if (lastHudScale.current !== view.scale) {
       lastHudScale.current = view.scale;
       if (label.current) label.current.textContent = `${Math.round(view.scale * 100)}%`;
     }
+    const started = performance.now();
     cameraListeners.current.forEach((listener) => listener(view));
+    const spent = performance.now() - started;
+    paintTiming.sum += spent;
+    paintTiming.count += 1;
+    if (spent > paintTiming.max) paintTiming.max = spent;
   }, [syncScaleVars]);
 
   const commit = useCallback(() => {
@@ -150,8 +168,9 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       element.classList.remove("moving");
       moving.current = null;
       syncScaleVars(latest.current.scale);
+      commit();
     }, MOVING_MS);
-  }, [syncScaleVars]);
+  }, [syncScaleVars, commit]);
 
   const stopTween = useCallback(() => {
     if (tween.current !== null) {
@@ -267,7 +286,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     const element = root.current;
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
-      if ((event.target as HTMLElement).closest(".design-chat-drawer, .design-turn-agent-body")) {
+      if ((event.target as HTMLElement).closest(".design-chat-drawer, .design-turn-agent-body, .canvas-debug")) {
         return;
       }
       event.preventDefault();
@@ -290,7 +309,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const onEmpty = !(event.target as HTMLElement).closest(
-      ".artboard, .chat, .canvas-zoom, .design-composer-float",
+      ".artboard, .chat, .canvas-zoom, .design-composer-float, .canvas-debug",
     );
     const canPanLeft = event.button === 0 && (spacePanning || (onEmpty && !marqueeMode));
     if (!(event.button === 1 || canPanLeft)) return;
@@ -530,7 +549,11 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       <div ref={world} className="canvas-world">
         {children}
       </div>
+      {renderOverlay && (
+        <div className="canvas-chrome">{renderOverlay({ latest, subscribe: subscribeCamera })}</div>
+      )}
       {SHOW_FPS && <span ref={fps} className="fps-hud" aria-hidden="true" />}
+      <CanvasDebug latest={latest} />
       {overlay}
       {zoomControl}
     </div>

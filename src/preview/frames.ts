@@ -35,6 +35,15 @@ export interface UrlFrame {
 export interface FrameStore {
   urls: UrlFrame[];
   presets: Record<string, string>;
+  /** Position and size a frame has in Design mode, keyed by frame key. Live Web ignores it. */
+  design?: Record<string, DesignBox>;
+}
+
+export interface DesignBox {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
 }
 
 export const EMPTY_STORE: FrameStore = { urls: [], presets: {} };
@@ -73,6 +82,7 @@ export interface PlacedFrame {
   url?: UrlFrame;
   preset: Preset;
   x: number;
+  y: number;
   width: number;
   height: number;
 }
@@ -113,10 +123,30 @@ export function layoutFrames(pages: string[], store: FrameStore): PlacedFrame[] 
       url: entry.url,
       preset,
       x,
+      y: 0,
       width: preset.width,
       height: preset.height,
     };
     x += preset.width + GAP;
     return placed;
+  });
+}
+
+/** Applies the Design-mode position and size the user gave each frame. */
+export function applyDesignBoxes(
+  items: PlacedFrame[],
+  boxes: Record<string, DesignBox> | undefined,
+): PlacedFrame[] {
+  if (!boxes) return items;
+  return items.map((item) => {
+    const box = boxes[item.key];
+    if (!box) return item;
+    return {
+      ...item,
+      x: box.x ?? item.x,
+      y: box.y ?? item.y,
+      width: box.width ?? item.width,
+      height: box.height ?? item.height,
+    };
   });
 }

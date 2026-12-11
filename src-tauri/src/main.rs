@@ -9,6 +9,30 @@ use mcp::McpState;
 use proxy::ProxyState;
 use watch::WatchState;
 
+/// macOS opens the window on whichever screen it likes, which is usually the laptop's, and at its default size. When an
+/// external monitor is connected the window fills its work area instead (below the menu bar, above the Dock), so a rebuild
+/// during development always comes back full-size on that monitor.
+fn fill_external_monitor(window: &tauri::WebviewWindow) {
+    let Ok(monitors) = window.available_monitors() else {
+        return;
+    };
+    let is_builtin = |monitor: &tauri::Monitor| {
+        monitor
+            .name()
+            .map(|name| {
+                let name = name.to_lowercase();
+                name.contains("built-in") || name.contains("color lcd")
+            })
+            .unwrap_or(false)
+    };
+    let Some(target) = monitors.iter().find(|monitor| !is_builtin(monitor)) else {
+        return;
+    };
+    let area = target.work_area();
+    let _ = window.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
+    let _ = window.set_size(tauri::PhysicalSize::new(area.size.width, area.size.height));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -23,6 +47,13 @@ pub fn run() {
         .manage(McpState::default())
         .manage(WatchState::default())
         .manage(ProxyState::default())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                fill_external_monitor(&window);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             claude::claude_status,
             claude::claude_set_path,
@@ -31,6 +62,8 @@ pub fn run() {
             claude::agent_cancel,
             claude::project_html,
             claude::project_write_html,
+            claude::project_design_read,
+            claude::project_design_write,
             claude::design_scene_read,
             claude::design_scene_write,
             claude::project_attach,

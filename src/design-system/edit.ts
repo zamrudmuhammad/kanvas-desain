@@ -39,6 +39,18 @@ export const FONT_PAIRINGS: FontPairing[] = [
     body: "Inter",
     googleQuery: "Playfair+Display:wght@500;600;700&family=Inter:wght@400;500",
   },
+  {
+    id: "figtree",
+    heading: "Figtree",
+    body: "Figtree",
+    googleQuery: "Figtree:wght@400;500;600;700",
+  },
+  {
+    id: "geist",
+    heading: "Geist",
+    body: "Geist",
+    googleQuery: "Geist:wght@400;500;600;700",
+  },
 ];
 
 export function applyFontPairingToHtml(html: string, pairing: FontPairing): string {

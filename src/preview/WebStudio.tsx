@@ -5,6 +5,7 @@ import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import type { PlacedFrame } from "./frames";
 import { StylesPanel } from "../design-system";
+import { prepareFrameHtml } from "./motion";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 type StudioView = "preview" | "pages" | "styles" | "code";
@@ -405,6 +406,7 @@ export function WebStudio({
           html={activeHtml}
           canEdit={active?.kind === "design" && activeHtml !== undefined}
           onChangeHtml={(next) => void commitHtmlUpdate(next)}
+          projectDir={projectDir}
         />
       );
     }
@@ -776,7 +778,7 @@ export function WebStudio({
                     ref={iframeRef}
                     key={`${active.key}:${reloadNonce}`}
                     title={active.page ?? "Preview"}
-                    srcDoc={activeHtml}
+                    srcDoc={prepareFrameHtml(activeHtml)}
                     sandbox="allow-scripts allow-same-origin"
                     className="ws-iframe"
                     onLoad={() => {
@@ -835,7 +837,15 @@ export function WebStudio({
           </div>
         ) : (
           <div className="ws-fullpage">
-            <div className={view === "code" ? "ws-fullpage-inner ws-fullpage-code" : "ws-fullpage-inner"}>
+            <div
+              className={
+                view === "code"
+                  ? "ws-fullpage-inner ws-fullpage-code"
+                  : view === "styles"
+                    ? "ws-fullpage-inner ws-fullpage-wide"
+                    : "ws-fullpage-inner"
+              }
+            >
               {renderInspectorContent(view)}
             </div>
           </div>

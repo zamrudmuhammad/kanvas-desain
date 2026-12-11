@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { EMPTY_STORE, loadFrames, saveFrames, type FrameStore } from "./frames";
+import { EMPTY_STORE, loadFrames, saveFrames, type DesignBox, type FrameStore } from "./frames";
 
 /** Canvas state of the active project. Every change is saved at once. */
 export function useFrames(projectDir: string | null) {
@@ -53,6 +53,16 @@ export function useFrames(projectDir: string | null) {
     [update],
   );
 
+  const setDesignBox = useCallback(
+    (key: string, box: DesignBox) => {
+      update((prev) => ({
+        ...prev,
+        design: { ...prev.design, [key]: { ...prev.design?.[key], ...box } },
+      }));
+    },
+    [update],
+  );
+
   /** Adds an empty live URL frame and returns its id. */
   const addUrl = useCallback(() => {
     const id = crypto.randomUUID();
@@ -63,5 +73,5 @@ export function useFrames(projectDir: string | null) {
     return id;
   }, [update]);
 
-  return { store, setPreset, setUrl, removeUrl, addUrl };
+  return { store, setPreset, setUrl, removeUrl, addUrl, setDesignBox };
 }

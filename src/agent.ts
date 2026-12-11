@@ -241,6 +241,17 @@ export const writeProjectHtml = async (
   browserPages.set(projectDir, { ...prev, [page]: html });
 };
 
+/** The project's locked design system (DESIGN.md), or null when none has been saved yet. */
+export const readProjectDesign = async (projectDir: string): Promise<string | null> => {
+  if (isTauri()) return invoke<string | null>("project_design_read", { projectDir });
+  return null;
+};
+
+/** Locks the design system into the project: DESIGN.md for agents, design-tokens.css for pages. */
+export const writeProjectDesign = async (projectDir: string, markdown: string, css: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("project_design_write", { projectDir, markdown, css });
+};
+
 export const readDesignSceneFile = async (projectDir: string): Promise<string | null> => {
   if (isTauri()) return invoke<string | null>("design_scene_read", { projectDir });
   return null;
