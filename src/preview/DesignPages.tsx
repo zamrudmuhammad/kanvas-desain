@@ -4,7 +4,8 @@ import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
 import { PageStage } from "./pageStage";
 import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
 import { DESIGN_DEVICES, deviceOfWidth, FRAME_BAR, FRAME_PAD } from "./frames";
-import { presetOfSize, SIZE_GROUPS, SIZE_PRESETS } from "../flow/presets";
+import { presetOfSize } from "../flow/presets";
+import { SizePicker } from "../flow/SizePicker";
 import { SceneEngine, pageSignature } from "../scene/sceneEngine";
 import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
 import type { PlacedFrame } from "./frames";
@@ -338,33 +339,15 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
           <Icon name="chevronDown" size={16} />
         </button>
         {menuKey === item.key && (
-          <div className="dp-device-menu dp-size-menu" role="menu" onPointerDown={(event) => event.stopPropagation()}>
-            {SIZE_GROUPS.map((group) => (
-              <div key={group.id} className="dp-size-group">
-                <span className="dp-size-head">{group.label}</span>
-                {SIZE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => {
-                  const on = preset.width === item.width && preset.height === item.height;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={on}
-                      className={on ? "on" : undefined}
-                      onClick={() => {
-                        setMenuKey(null);
-                        onSize(item.key, { width: preset.width, height: preset.height });
-                      }}
-                    >
-                      <span>{preset.label}</span>
-                      <span className="dp-device-px">
-                        {preset.width}×{preset.height}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+          <div className="dp-device-menu dp-size-menu sz-pop">
+            <SizePicker
+              devices={false}
+              current={{ width: item.width, height: item.height }}
+              onPick={(size) => {
+                setMenuKey(null);
+                onSize(item.key, { width: size.width, height: size.height });
+              }}
+            />
           </div>
         )}
       </>

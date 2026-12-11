@@ -1,29 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { SIZE_GROUPS, SIZE_PRESETS } from "../flow/presets";
+import { SizePicker } from "../flow/SizePicker";
 import { useLang } from "../i18n";
 import type { DesignScene, DesignSelection, DesignTool } from "./scene";
 
 export interface FramePreset {
+  /** The size preset it came from, if it is one. */
+  id?: string;
   name: string;
   width: number;
   height: number;
 }
-
-/** The sizes to start a frame from: the devices, then every named size (presentation, document, social, ads) with its numbers. */
-export const FRAME_PRESET_GROUPS: { category: string; items: FramePreset[] }[] = [
-  {
-    category: "Web",
-    items: [
-      { name: "Desktop", width: 1440, height: 900 },
-      { name: "Tablet", width: 834, height: 1194 },
-      { name: "Mobile", width: 440, height: 956 },
-    ],
-  },
-  ...SIZE_GROUPS.map((group) => ({
-    category: group.label,
-    items: SIZE_PRESETS.filter((preset) => preset.group === group.id).map((preset) => ({ name: preset.label, width: preset.width, height: preset.height })),
-  })),
-];
 
 interface DesignToolbarProps {
   tool: DesignTool;
@@ -159,27 +145,13 @@ export function DesignToolbar({
           </button>
         ))}
         {frameMenuOpen && (
-          <div className="design-frame-popover" role="menu" aria-label={tr("Frame templates", "Template frame")}>
-            {FRAME_PRESET_GROUPS.map((group) => (
-              <div key={group.category} className="design-frame-group">
-                <div className="design-frame-cat">{group.category}</div>
-                {group.items.map((preset) => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    role="menuitem"
-                    className="design-frame-item"
-                    onClick={() => {
-                      onQuickAddFrame(preset);
-                      setFrameMenuOpen(false);
-                    }}
-                  >
-                    <span>{preset.name}</span>
-                    <small>{`${preset.width}×${preset.height}`}</small>
-                  </button>
-                ))}
-              </div>
-            ))}
+          <div className="design-frame-popover sz-pop">
+            <SizePicker
+              onPick={(preset) => {
+                onQuickAddFrame(preset);
+                setFrameMenuOpen(false);
+              }}
+            />
           </div>
         )}
         <span className="design-toolbar-sep" />

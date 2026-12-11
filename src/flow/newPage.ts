@@ -5,10 +5,12 @@
 
 import { DESIGN_DEVICES } from "../preview/frames";
 import { parsePageMeta, type SectionKind } from "./meta";
-import { groupOfSize, presetOfSize } from "./presets";
+import { kindOfSize, presetById, presetOfSize } from "./presets";
 import type { Section } from "./sections";
 
 export interface SizeChoice {
+  /** The preset it came from, if it is one. */
+  id?: string;
   name: string;
   width: number;
   height: number;
@@ -26,8 +28,7 @@ export interface NewPage {
 export function kindOfChoice(choice: SizeChoice): SectionKind {
   if (choice.name === "Mobile" || choice.name === "Tablet") return "app";
   if (choice.name === "Desktop") return "web";
-  const group = groupOfSize(choice.width, choice.height);
-  return group === "presentation" ? "slides" : group === "document" ? "document" : group === "social" ? "social" : "banner";
+  return presetById(choice.id)?.kind ?? kindOfSize(choice.width, choice.height);
 }
 
 const KIND_NOUN: Record<SectionKind, string> = { app: "app", web: "site", slides: "deck", document: "document", social: "posts", banner: "banners" };
@@ -75,7 +76,7 @@ export function buildNewPage(
 
   const fixed = kind !== "app" && kind !== "web";
   const device = choice.name === "Mobile" ? "mobile" : choice.name === "Tablet" ? "tablet" : DESIGN_DEVICES.find((item) => item.width === choice.width)?.id ?? "desktop";
-  const size = presetOfSize(choice.width, choice.height)?.id ?? `${choice.width}x${choice.height}`;
+  const size = (presetById(choice.id) ?? presetOfSize(choice.width, choice.height))?.id ?? `${choice.width}x${choice.height}`;
   const label = `${choice.name} · ${choice.width}×${choice.height}`;
   const sizing = fixed
     ? `html, body { width: ${choice.width}px; height: ${choice.height}px; overflow: hidden; }`

@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { useDismiss } from "../chat/useDismiss";
 import { useLang } from "../i18n";
 import { Icon } from "../icons";
-import { FRAME_PRESET_GROUPS, type FramePreset } from "./DesignToolbar";
+import { SizePicker } from "../flow/SizePicker";
+import type { FramePreset } from "./DesignToolbar";
 import type { DesignFrameNode, DesignSelection } from "./scene";
 
 interface DesignDockProps {
@@ -30,31 +31,13 @@ export function DesignDock({
 
   const renderPresetMenu = () =>
     menuOpen && (
-      <div
-        className="design-frame-popover design-dock-frame-popover"
-        role="menu"
-        aria-label={tr("Frame templates", "Template frame")}
-      >
-        {FRAME_PRESET_GROUPS.map((group) => (
-          <div key={group.category} className="design-frame-group">
-            <span className="design-frame-cat">{group.category}</span>
-            {group.items.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                role="menuitem"
-                className="design-frame-item"
-                onClick={() => {
-                  onAddFrame(preset);
-                  setMenuOpen(false);
-                }}
-              >
-                <span>{preset.name}</span>
-                <small>{`${preset.width}×${preset.height}`}</small>
-              </button>
-            ))}
-          </div>
-        ))}
+      <div className="design-frame-popover design-dock-frame-popover sz-pop">
+        <SizePicker
+          onPick={(preset) => {
+            onAddFrame(preset);
+            setMenuOpen(false);
+          }}
+        />
       </div>
     );
 

@@ -10,7 +10,7 @@
  */
 
 import { DESIGN_DEVICES, type DesignDevice } from "../preview/frames";
-import { groupOfSize, resolveSize } from "./presets";
+import { kindOfSize, resolveSize } from "./presets";
 
 export type SectionKind = "app" | "web" | "slides" | "document" | "social" | "banner";
 
@@ -28,6 +28,8 @@ export interface PageMeta {
   order?: number;
   device?: DesignDevice;
   size?: { width: number; height: number };
+  /** The preset the size named, when it named one: it says what the page is for. */
+  presetKind?: SectionKind;
 }
 
 /** The content of `<meta name="kanvas:NAME" content="...">`, whichever order its attributes come in. */
@@ -50,6 +52,7 @@ export function parsePageMeta(html: string | undefined): PageMeta {
     order: Number.isFinite(order) && metaContent(html, "order") !== undefined ? order : undefined,
     device: DESIGN_DEVICES.find((item) => item.id === device),
     size: size ? { width: size.width, height: size.height } : undefined,
+    presetKind: size?.preset?.kind,
   };
 }
 
@@ -64,10 +67,7 @@ export const KIND_DEFAULT_SIZE: Partial<Record<SectionKind, { width: number; hei
 /** The kind of a page: what it says, else what its size and name suggest. */
 export function inferKind(meta: PageMeta, file: string, width?: number): SectionKind {
   if (meta.kind) return meta.kind;
-  if (meta.size) {
-    const group = groupOfSize(meta.size.width, meta.size.height);
-    return group === "presentation" ? "slides" : group === "document" ? "document" : group === "social" ? "social" : "banner";
-  }
+  if (meta.size) return meta.presetKind ?? kindOfSize(meta.size.width, meta.size.height);
   if (meta.device && (meta.device.id === "mobile" || meta.device.id === "tablet")) return "app";
   // No device said: a page the user already sized for a phone or a tablet is an app screen.
   if (!meta.device && width !== undefined && width <= 834) return "app";
