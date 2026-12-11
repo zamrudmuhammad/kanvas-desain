@@ -22,8 +22,10 @@ const VIEWPORT = 900;
 
 /** Something on a page that goes to another page when it is pressed. */
 export interface Hotspot {
-  /** The file it goes to, as written (a path relative to the project, with no query or hash). */
+  /** The file it goes to, as written (a path relative to the project, with no query or hash); empty when it only changes the state of this page. */
   file: string;
+  /** The state it asks for (a data-set-state, or the hash of a link: `orders.html#empty`). */
+  state?: string;
   /** What it says. */
   label: string;
   /** Where it is on the page, in the page's own pixels. */
@@ -41,7 +43,7 @@ interface Measured {
 }
 
 /** What was measured is kept between runs too: measuring is a hidden page load per page, and an unchanged page measures the same. */
-const STORE = "kanvas.measured.v1";
+const STORE = "kanvas.measured.v2";
 const STORE_MAX = 400;
 const measured = new Map<string, Measured>(
   (() => {
@@ -83,27 +85,45 @@ function inNavigation(element: Element, view: Window): boolean {
   return false;
 }
 
-/** Every link and button on the page that leads to another page, with where it is. */
+/** Every link and button on the page that leads to another page or to another state of this one, with where it is. */
 function findSpots(doc: Document): Hotspot[] {
   const view = doc.defaultView;
   if (!view) return [];
   const spots: Hotspot[] = [];
   const seen = new Set<Element>();
-  const candidates = Array.from(doc.querySelectorAll("a[href], [data-go], [data-href], [onclick]"));
+  const candidates = Array.from(doc.querySelectorAll("a[href], [data-go], [data-href], [onclick], [data-set-state], [data-toggle-state]"));
   for (const element of candidates) {
+    if (seen.has(element)) continue;
     const onclick = element.getAttribute("onclick") ?? "";
+    const own = element.getAttribute("data-set-state") ?? element.getAttribute("data-toggle-state");
     const raw =
       element.getAttribute("data-go") ??
       element.getAttribute("data-href") ??
       (element.tagName === "A" ? element.getAttribute("href") : null) ??
       /(?:location(?:\.href)?\s*=|location\.assign\(|window\.open\()\s*['"]([^'"]+)['"]/.exec(onclick)?.[1];
-    const file = targetFile(raw);
-    if (!file || seen.has(element)) continue;
+    let file: string | null;
+    let state: string | undefined;
+    if (own !== null) {
+      // data-set-state / data-toggle-state: the same page, in that state.
+      file = "";
+      state = own.trim() || "default";
+    } else if (raw?.trim().startsWith("#")) {
+      // A hash that is no element's id is a state (see states.ts); one that is, is just an anchor.
+      const id = decodeURIComponent(raw.trim().slice(1));
+      if (!id || doc.getElementById(id)) continue;
+      file = "";
+      state = id;
+    } else {
+      file = targetFile(raw);
+      const hash = raw?.includes("#") ? raw.slice(raw.indexOf("#") + 1).trim() : "";
+      state = hash ? decodeURIComponent(hash) : undefined;
+    }
+    if (file === null) continue;
     seen.add(element);
     const box = element.getBoundingClientRect();
     if (box.width < 2 || box.height < 2) continue;
     const label = (element.getAttribute("aria-label") || element.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60);
-    spots.push({ file, label, x: box.left, y: box.top, width: box.width, height: box.height, nav: inNavigation(element, view) });
+    spots.push({ file, state, label, x: box.left, y: box.top, width: box.width, height: box.height, nav: inNavigation(element, view) });
   }
   return spots;
 }

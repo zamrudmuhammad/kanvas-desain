@@ -6,6 +6,7 @@
 
 import type { Hotspot } from "../preview/pageHeights";
 import { FIXED_KINDS } from "./meta";
+import { isVariant, parentFile, stateOfFile } from "./variants";
 import type { Section } from "./sections";
 
 export interface FlowPage {
@@ -44,22 +45,38 @@ export interface FlowIssue {
 
 const baseOf = (file: string) => file.split("/").pop() ?? file;
 
-/** Finds the page a link names: by its whole path first, then by its file name alone. */
-function resolver(pages: FlowPage[]) {
+/**
+ * Finds what a link or button leads to: the page it names (by its whole path first, then by its file name alone) and, when it asks for a
+ * state (`orders.html#empty`, or data-set-state on this page), that state's picture. A state the page does not draw falls back to the
+ * page itself, and says so, so the check can tell the agent about it.
+ */
+export function spotResolver<T extends { key: string; file: string }>(pages: T[]) {
   const whole = new Map(pages.map((page) => [page.file, page]));
-  const byName = new Map<string, FlowPage>();
-  for (const page of pages) if (!byName.has(baseOf(page.file))) byName.set(baseOf(page.file), page);
-  return (target: string) => whole.get(target) ?? byName.get(baseOf(target));
+  const byName = new Map<string, T>();
+  for (const page of pages) if (!isVariant(page.file) && !byName.has(baseOf(page.file))) byName.set(baseOf(page.file), page);
+  return (spot: { file: string; state?: string }, ownFile: string): { target: T | undefined; missingState?: string } => {
+    const file = spot.file === "" ? parentFile(ownFile) : spot.file;
+    const page = whole.get(file) ?? byName.get(baseOf(file));
+    if (!page) return { target: undefined };
+    if (spot.state && spot.state.toLowerCase() !== "default") {
+      const variant = whole.get(`${page.file}#${spot.state}`);
+      return variant ? { target: variant } : { target: page, missingState: spot.state };
+    }
+    return { target: page };
+  };
 }
 
+/** What a page's links count for: a state's picture only draws the links that change the state, the page's own links are drawn once, from the page. */
+const spotsOf = (page: FlowPage) => (isVariant(page.file) ? page.spots.filter((spot) => spot.file === "" || spot.state !== undefined) : page.spots);
+
 export function buildEdges(pages: FlowPage[], sections: Section[]): FlowEdge[] {
-  const find = resolver(pages);
+  const find = spotResolver(pages);
   const sectionOf = new Map<string, string>();
   for (const section of sections) for (const key of section.pages) sectionOf.set(key, section.id);
   const edges: FlowEdge[] = [];
   for (const page of pages) {
-    page.spots.forEach((spot, index) => {
-      const target = find(spot.file);
+    spotsOf(page).forEach((spot, index) => {
+      const { target } = find(spot, page.file);
       if (!target || target.key === page.key) return;
       edges.push({
         id: `${page.key}>${target.key}#${index}`,
@@ -77,32 +94,48 @@ export function buildEdges(pages: FlowPage[], sections: Section[]): FlowEdge[] {
 
 /** What is wrong with the flow: links to pages that do not exist, pages nothing leads to, pages that lead nowhere. */
 export function checkFlow(pages: FlowPage[], sections: Section[]): FlowIssue[] {
-  const find = resolver(pages);
+  const find = spotResolver(pages);
   const byKey = new Map(pages.map((page) => [page.key, page]));
   const issues: FlowIssue[] = [];
   const inbound = new Set<string>();
   const outbound = new Set<string>();
   for (const page of pages) {
-    for (const spot of page.spots) {
-      const target = find(spot.file);
+    const section = () => sections.find((item) => item.pages.includes(page.key));
+    for (const spot of spotsOf(page)) {
+      const { target, missingState } = find(spot, page.file);
       if (!target) {
-        const section = sections.find((item) => item.pages.includes(page.key));
-        issues.push({ kind: "broken", sectionId: section?.id ?? "", file: page.file, detail: `${spot.label ? `"${spot.label}" ` : ""}links to ${spot.file}, which does not exist` });
-      } else if (target.key !== page.key) {
+        issues.push({ kind: "broken", sectionId: section()?.id ?? "", file: page.file, detail: `${spot.label ? `"${spot.label}" ` : ""}links to ${spot.file}, which does not exist` });
+      } else {
+        if (missingState) {
+          issues.push({ kind: "broken", sectionId: section()?.id ?? "", file: page.file, detail: `${spot.label ? `"${spot.label}" ` : ""}opens the state "${missingState}" of ${target.file}, which does not list it in kanvas:states` });
+        }
+        if (target.key === page.key) continue;
         inbound.add(target.key);
-        outbound.add(page.key);
+        // Changing the state of its own page does not lead anywhere else.
+        if (!isVariant(target.file) || parentFile(target.file) !== parentFile(page.file)) outbound.add(page.key);
       }
     }
   }
   for (const section of sections) {
     // Slides, documents, posts and banners are not walked by links: their order is the flow.
     if (FIXED_KINDS.includes(section.kind) || section.pages.length < 2) continue;
-    section.pages.forEach((key, index) => {
+    const real = section.pages.filter((key) => !isVariant(byKey.get(key)?.file));
+    // A design with one page has no other page to lead to or from.
+    if (real.length >= 2) {
+      real.forEach((key, index) => {
       const page = byKey.get(key);
       if (!page) return;
       if (index > 0 && !inbound.has(key)) issues.push({ kind: "orphan", sectionId: section.id, file: page.file, detail: "no page links to it" });
       if (!outbound.has(key)) issues.push({ kind: "dead-end", sectionId: section.id, file: page.file, detail: "it links to no other page" });
-    });
+      });
+    }
+    // A state that is drawn but that nothing in the prototype opens.
+    for (const key of section.pages) {
+      const page = byKey.get(key);
+      if (page && isVariant(page.file) && !inbound.has(key)) {
+        issues.push({ kind: "orphan", sectionId: section.id, file: parentFile(page.file), detail: `the state "${stateOfFile(page.file)}" is listed but nothing opens it: add a button with data-set-state="${stateOfFile(page.file)}" or a link to #${stateOfFile(page.file)}` });
+      }
+    }
   }
   return issues;
 }
@@ -113,18 +146,20 @@ export function checkFlow(pages: FlowPage[], sections: Section[]): FlowIssue[] {
  */
 export function describeProject(pages: FlowPage[], sections: Section[], issues: FlowIssue[]): string {
   if (sections.length === 0) return "PROJECT MAP: no pages yet.";
-  const find = resolver(pages);
+  const find = spotResolver(pages);
   const byKey = new Map(pages.map((page) => [page.key, page]));
   const lines = ["PROJECT MAP (every design in this project, as sections on the Design canvas):"];
   sections.forEach((section, index) => {
-    lines.push(`${index + 1}. "${section.name}" [${section.kind}] ${section.implicit ? "(grouped by file name: it has no kanvas:section tag yet) " : ""}- ${section.pages.length} page${section.pages.length === 1 ? "" : "s"}, in flow order:`);
-    section.pages.forEach((key, position) => {
+    // The pictures of a page's states are not pages of their own: they show up as the states the page lists.
+    const real = section.pages.filter((key) => !isVariant(byKey.get(key)?.file));
+    lines.push(`${index + 1}. "${section.name}" [${section.kind}] ${section.implicit ? "(grouped by file name: it has no kanvas:section tag yet) " : ""}- ${real.length} page${real.length === 1 ? "" : "s"}, in flow order:`);
+    real.forEach((key, position) => {
       const page = byKey.get(key);
       if (!page) return;
       const own: string[] = [];
       const nav = new Set<string>();
       for (const spot of page.spots) {
-        const target = find(spot.file);
+        const { target } = find(spot, page.file);
         if (!target || target.key === page.key) continue;
         if (spot.nav) nav.add(baseOf(target.file));
         else if (!own.some((entry) => entry.startsWith(baseOf(target.file)))) own.push(`${baseOf(target.file)}${spot.label ? ` ("${spot.label}")` : ""}`);

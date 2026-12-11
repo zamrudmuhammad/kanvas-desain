@@ -37,7 +37,7 @@ const slug = (text: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-const baseName = (file: string) => file.replace(/\.html?$/i, "");
+const baseName = (file: string) => file.replace(/#.*$/, "").replace(/\.html?$/i, "");
 const tokens = (file: string) => baseName(file).split(/[-_ ]+/).filter(Boolean);
 const titleCase = (text: string) => text.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const natural = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });

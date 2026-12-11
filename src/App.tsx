@@ -26,12 +26,13 @@ import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
-import { buildEdges, checkFlow, describeProject } from "./flow/graph";
+import { buildEdges, checkFlow, describeProject, spotResolver } from "./flow/graph";
 import { DESIGN_RULES, QUICK_ACTIONS, rebuildPrompt } from "./flow/instructions";
 import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
 import { parsePageMeta, PRESENTABLE } from "./flow/meta";
+import { isVariant, parentFile, stateOfFile, variantFrames, withVariantHtml } from "./flow/variants";
 import { useComposerDock } from "./design/useComposerDock";
 import { buildNewPage } from "./flow/newPage";
 import { buildSections, exactSizes, layoutSections, type Links } from "./flow/sections";
@@ -498,7 +499,7 @@ export default function App() {
             section: selectedSection,
             files: selectedSection.pages.flatMap((key) => {
               const item = designItems.find((entry) => entry.key === key);
-              return item?.page ? [{ file: item.page, html: preview.htmls[item.page] }] : [];
+              return item?.page && !isVariant(item.page) ? [{ file: item.page, html: preview.htmls[item.page] }] : [];
             }),
           }
         : undefined;
@@ -541,11 +542,40 @@ export default function App() {
   const [contextDismissed, setContextDismissed] = useState(false);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const placed = useMemo(() => layoutFrames(preview.pages, frames.store), [preview.pages, frames.store]);
-  /** The HTML pages: what the Design canvas shows (Live URLs stay in Live Web). */
-  const designItems = useMemo(() => placed.filter((item) => item.kind === "design"), [placed]);
+  /** Whether the states a page lists are drawn as pictures next to it (they are always there in Live Web). */
+  const [showStates, setShowStates] = useState(() => {
+    try {
+      return localStorage.getItem("kanvas.states.hidden") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const toggleStates = () =>
+    setShowStates((on) => {
+      try {
+        localStorage.setItem("kanvas.states.hidden", on ? "1" : "0");
+      } catch {
+        /* it just will not be remembered */
+      }
+      return !on;
+    });
+  const stateFrames = useMemo(() => (showStates ? variantFrames(placed, preview.htmls) : []), [showStates, placed, preview.htmls]);
+  /** The html of every page, and of every state of a page under its virtual name (`orders.html#empty`). */
+  const pageHtmls = useMemo(() => withVariantHtml(preview.htmls, stateFrames), [preview.htmls, stateFrames]);
+  /** The HTML pages: what the Design canvas shows (Live URLs stay in Live Web), each followed by its states. */
+  const designItems = useMemo(() => {
+    const pages = placed.filter((item) => item.kind === "design");
+    if (stateFrames.length === 0) return pages;
+    const out: typeof pages = [];
+    for (const page of pages) {
+      out.push(page);
+      out.push(...stateFrames.filter((frame) => parentFile(frame.page as string) === page.page));
+    }
+    return out;
+  }, [placed, stateFrames]);
   const pageFiles = useMemo(
-    () => designItems.map((item) => ({ key: item.key, file: item.page as string, html: preview.htmls[item.page as string], width: frames.store.design?.[item.key]?.width })),
-    [designItems, preview.htmls, frames.store.design],
+    () => designItems.map((item) => ({ key: item.key, file: item.page as string, html: pageHtmls[item.page as string], width: frames.store.design?.[item.key]?.width })),
+    [designItems, pageHtmls, frames.store.design],
   );
   /** The designs in this project: pages grouped by what they say about themselves (kanvas:section, kind, order). */
   const sections = useMemo(() => buildSections(pageFiles), [pageFiles]);
@@ -566,43 +596,39 @@ export default function App() {
       designItems.map((item) => {
         // The page may ask for its device (an app with none means a phone); a size the user chose in the frame wins over it.
         if (frames.store.design?.[item.key]?.width !== undefined) return item;
-        const asked = deviceWidthFromHtml(item.page ? preview.htmls[item.page] : undefined) ?? (kindOf.get(item.key) === "app" ? 440 : undefined);
+        const asked = deviceWidthFromHtml(item.page ? pageHtmls[item.page] : undefined) ?? (kindOf.get(item.key) === "app" ? 440 : undefined);
         return asked === undefined ? item : { ...item, width: asked };
       }),
       frames.store.design,
       undefined,
       exact,
     );
-  }, [designItems, sections, exact, frames.store.design, preview.htmls]);
+  }, [designItems, sections, exact, frames.store.design, pageHtmls]);
   /** What each page's local files look like, so a changed image or stylesheet re-photographs the page and an unchanged one never does. */
-  const assets = useAssetStamps(activeProject?.dir, designItems, preview.htmls);
+  const assets = useAssetStamps(activeProject?.dir, designItems, pageHtmls);
   const pageStamps = assets.stamps;
   const refreshPictures = assets.refresh;
   const recheckAssets = assets.recheck;
   /** The height of each page is its own: its content at the width of its device, measured once (a slide or an ad has its own). */
   const pageHeights = usePageHeights(
     designWidths.map((item) => ({ ...item, fixedHeight: exact[item.key]?.height, stamp: pageStamps[item.key] })),
-    preview.htmls,
+    pageHtmls,
   );
   /** Where each page leads (what its links open), read from the pages: the flow of an app or a site is laid out along it. */
   const pageLinks = useMemo(() => {
-    const byFile = new Map<string, string>();
-    const byName = new Map<string, string>();
-    for (const item of designItems) {
-      byFile.set(item.page as string, item.key);
-      const name = (item.page as string).split("/").pop() as string;
-      if (!byName.has(name)) byName.set(name, item.key);
-    }
+    const find = spotResolver(designItems.map((item) => ({ key: item.key, file: item.page as string })));
     const links: Links = new Map();
     for (const item of designWidths) {
-      const html = item.page ? preview.htmls[item.page] : undefined;
+      const html = item.page ? pageHtmls[item.page] : undefined;
       const spots = html === undefined ? undefined : knownMeasure(html, item.width, exact[item.key]?.height, pageStamps[item.key])?.spots;
       if (!spots) continue;
       const seen = new Set<string>();
       const out: { to: string; nav: boolean }[] = [];
-      // In reading order: top to bottom, then left to right.
+      // In reading order: top to bottom, then left to right. A state's picture only keeps the links that change the state.
+      const own = isVariant(item.page);
       for (const spot of [...spots].sort((a, b) => a.y - b.y || a.x - b.x)) {
-        const to = byFile.get(spot.file) ?? byName.get(spot.file.split("/").pop() as string);
+        if (own && spot.file !== "" && spot.state === undefined) continue;
+        const to = find(spot, item.page as string).target?.key;
         if (!to || to === item.key || seen.has(`${to}|${spot.nav}`)) continue;
         seen.add(`${to}|${spot.nav}`);
         out.push({ to, nav: spot.nav });
@@ -612,7 +638,7 @@ export default function App() {
     return links;
     // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [designItems, designWidths, pageHeights, preview.htmls, exact]);
+  }, [designItems, designWidths, pageHeights, pageHtmls, exact]);
   /** Where everything goes: each section from its own start, its pages in order along rows that wrap, never on top of another. */
   const sectionLayout = useMemo(
     () =>
@@ -660,9 +686,9 @@ export default function App() {
   const thumbPages = useMemo(
     () =>
       designPlaced
-        .filter((item) => item.page !== undefined && pageHeights[item.key] !== undefined && pageStamps[item.key] !== undefined)
-        .map((item) => ({ key: item.key, html: preview.htmls[item.page as string], width: item.width, height: item.height, stamp: pageStamps[item.key] })),
-    [designPlaced, pageHeights, preview.htmls, pageStamps],
+        .filter((item) => item.page !== undefined && !isVariant(item.page) && pageHeights[item.key] !== undefined && pageStamps[item.key] !== undefined)
+        .map((item) => ({ key: item.key, html: pageHtmls[item.page as string], width: item.width, height: item.height, stamp: pageStamps[item.key] })),
+    [designPlaced, pageHeights, pageHtmls, pageStamps],
   );
   const pageThumbs = usePageThumbs(thumbPages);
   /** The prototype, read from the pages: which link or button leads where; and what is wrong with it. */
@@ -675,12 +701,12 @@ export default function App() {
         y: item.y,
         width: item.width,
         height: item.height,
-        states: item.page ? parsePageMeta(preview.htmls[item.page]).states : undefined,
-        spots: (item.page && preview.htmls[item.page] !== undefined ? knownMeasure(preview.htmls[item.page], item.width, exact[item.key]?.height, pageStamps[item.key])?.spots : undefined) ?? [],
+        states: item.page ? parsePageMeta(pageHtmls[item.page]).states : undefined,
+        spots: (item.page && pageHtmls[item.page] !== undefined ? knownMeasure(pageHtmls[item.page], item.width, exact[item.key]?.height, pageStamps[item.key])?.spots : undefined) ?? [],
       })),
     // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [designPlaced, pageHeights, preview.htmls, exact],
+    [designPlaced, pageHeights, pageHtmls, exact],
   );
   const flowEdges = useMemo(() => buildEdges(flowPages, sections), [flowPages, sections]);
   const flowIssues = useMemo(() => (everyPageMeasured ? checkFlow(flowPages, sections) : []), [flowPages, sections, everyPageMeasured]);
@@ -821,9 +847,11 @@ export default function App() {
           ? {
               key: `design-page:${selectedDesignPage.key}`,
               kind: "design",
-              label: selectedDesignPage.page ?? "",
+              label: isVariant(selectedDesignPage.page) ? `${parentFile(selectedDesignPage.page as string)} · ${stateOfFile(selectedDesignPage.page as string)}` : (selectedDesignPage.page ?? ""),
               meta: `${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}`,
-              promptInfo: `The HTML page the user has selected on the Design canvas: ${selectedDesignPage.page} (${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}). The file is in the project folder; when the user says "this page" or "this screen" they mean it.`,
+              promptInfo: isVariant(selectedDesignPage.page)
+                ? `The user has selected, on the Design canvas, the state "${stateOfFile(selectedDesignPage.page as string)}" of the HTML page ${parentFile(selectedDesignPage.page as string)} (a picture of the page with data-state="${stateOfFile(selectedDesignPage.page as string)}" on its <body>; it is not a file of its own). Edit ${parentFile(selectedDesignPage.page as string)}: the css for body[data-state="${stateOfFile(selectedDesignPage.page as string)}"] and the markup it shows. When the user says "this state" or "this screen" they mean it.`
+                : `The HTML page the user has selected on the Design canvas: ${selectedDesignPage.page} (${Math.round(selectedDesignPage.width)}×${Math.round(selectedDesignPage.height)}). The file is in the project folder; when the user says "this page" or "this screen" they mean it.`,
             }
         : canvasMode === "frame"
           ? {
@@ -868,7 +896,7 @@ export default function App() {
     if (!item) return null;
     const slides = item.section.pages.flatMap((key) => {
       const page = designPlaced.find((entry) => entry.key === key);
-      const html = page?.page ? preview.htmls[page.page] : undefined;
+      const html = page?.page && !isVariant(page.page) ? preview.htmls[page.page] : undefined;
       return page && html !== undefined ? [{ key, file: page.page as string, html, width: page.width, height: page.height }] : [];
     });
     return { section: item.section, slides };
@@ -909,7 +937,7 @@ export default function App() {
       const pages = item.section.pages.flatMap((key) => {
         const placed = designPlaced.find((entry) => entry.key === key);
         const file = designItems.find((entry) => entry.key === key)?.page;
-        if (!placed || !file) return [];
+        if (!placed || !file || isVariant(file)) return [];
         const box = frames.store.design?.[key];
         const chosen = box?.size ? `${Math.round(box.size.width)}×${Math.round(box.size.height)}` : box?.width ? `${Math.round(box.width)} wide` : undefined;
         return [{ file, x: placed.x, y: placed.y, moved: box?.x !== undefined && box?.y !== undefined, chosen }];
@@ -1263,17 +1291,32 @@ export default function App() {
                 ref={canvas}
                 active={canvasMode === "frame"}
                 menuExtras={(close) => (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="canvas-zoom-item"
-                    onClick={() => {
-                      refreshPictures();
-                      close();
-                    }}
-                  >
-                    <span>Refresh page pictures</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={showStates}
+                      className="canvas-zoom-item"
+                      onClick={() => {
+                        toggleStates();
+                        close();
+                      }}
+                    >
+                      <span>Show page states</span>
+                      <kbd>{showStates ? "On" : "Off"}</kbd>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="canvas-zoom-item"
+                      onClick={() => {
+                        refreshPictures();
+                        close();
+                      }}
+                    >
+                      <span>Refresh page pictures</span>
+                    </button>
+                  </>
                 )}
                 leftInset={24}
                 marqueeMode={designTool === "select"}
@@ -1290,7 +1333,7 @@ export default function App() {
                   <>
                     <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
-                    <PageLayer items={designPlaced} htmls={preview.htmls} stamps={pageStamps} camera={camera} />
+                    <PageLayer items={designPlaced} htmls={pageHtmls} stamps={pageStamps} camera={camera} />
                     <FlowLayer edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} {...sectionHandlers} />
                     <DesignPageChrome
@@ -1601,7 +1644,7 @@ export default function App() {
                 />
               </Canvas>
               <PageRail
-                pages={designPlaced}
+                pages={designPlaced.filter((item) => !isVariant(item.page))}
                 sections={sections}
                 activeKey={designPageKey}
                 thumbs={pageThumbs}

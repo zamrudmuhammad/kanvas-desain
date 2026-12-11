@@ -128,7 +128,7 @@ export function DesignPageFrames({ items, selectedKey, camera }: DesignPageFrame
             <span className="dp-frame-btn">
               <Icon name="refresh" size={20} />
             </span>
-            <span className="dp-frame-path">/{item.page}</span>
+            <span className="dp-frame-path">/{item.page?.replace("#", " · ")}</span>
           </div>
         </div>
       ))}
@@ -407,7 +407,7 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
             )}
             <div className="dp-label">
               <Icon name="file" size={14} />
-              <span className="dp-name">{item.page}</span>
+              <span className="dp-name">{item.page?.replace("#", " · ")}</span>
               {status === "detail" && (
                 <span className="dp-busy" role="status" aria-label="Menyiapkan detail" title="Menyiapkan detail untuk zoom">
                   <i />
