@@ -21,12 +21,7 @@
         "focus": false,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 18, "y": 22 },
-        "transparent": true,
-        "windowEffects": {
-          "effects": ["sidebar"],
-          "state": "followsWindowActiveState"
-        }
+        "trafficLightPosition": { "x": 18, "y": 22 }
       }
     ],
     "security": {

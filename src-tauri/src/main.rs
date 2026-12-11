@@ -80,6 +80,10 @@ pub fn run() {
             workspace::project_page_create,
             proxy::proxy_url,
             capture::page_capture,
+            capture::js_log,
+            capture::page_cache_get,
+            capture::page_cache_put,
+            capture::page_cache_prune,
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|error| {

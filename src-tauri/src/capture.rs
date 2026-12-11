@@ -21,6 +21,7 @@ mod mac {
     };
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
     use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString};
+    use objc2_app_kit::NSImageCompressionFactor;
     use objc2_web_kit::{WKSnapshotConfiguration, WKWebView, WKWebViewConfiguration};
     use tauri::AppHandle;
     use tokio::sync::oneshot;
@@ -28,7 +29,7 @@ mod mac {
     /// Most pages kept loaded at once; the least recently used one goes first.
     const MAX_VIEWS: usize = 8;
     /// A page nobody asked about for this long is dropped.
-    const IDLE: Duration = Duration::from_secs(90);
+    const IDLE: Duration = Duration::from_secs(30);
     /// What WebKit can composite in one layer, and what a snapshot may cost to hold.
     const MAX_EDGE: f64 = 8192.0;
     const MAX_PIXELS: f64 = 24_000_000.0;
@@ -39,7 +40,25 @@ mod mac {
         view: Retained<WKWebView>,
         signature: u64,
         used: Instant,
+        /// Animations stopped: done once, before the first photograph, so every photograph shows the same moment.
+        frozen: bool,
+        /// Loaded and settled: later photographs of the same view skip the wait.
+        ready: bool,
     }
+
+    /// Stops everything that moves in the page: CSS and Web animations, SVG animation, media, and the animation-frame loop.
+    const FREEZE: &str = r#"(function () {
+  try {
+    var style = document.createElement('style');
+    style.textContent = '*,*::before,*::after{animation-play-state:paused!important;transition:none!important}';
+    (document.head || document.documentElement).appendChild(style);
+    document.getAnimations().forEach(function (a) { try { a.pause(); } catch (e) {} });
+    document.querySelectorAll('svg').forEach(function (s) { try { s.pauseAnimations && s.pauseAnimations(); } catch (e) {} });
+    document.querySelectorAll('video,audio').forEach(function (m) { try { m.pause(); } catch (e) {} });
+    window.requestAnimationFrame = function () { return 0; };
+  } catch (e) {}
+  return 'frozen';
+})()"#;
 
     impl Drop for Entry {
         /// A window that is only released stays on AppKit's list, so it has to be closed.
@@ -102,7 +121,7 @@ mod mac {
         window.orderBack(None);
         let source = NSString::from_str(html);
         unsafe { view.loadHTMLString_baseURL(&source, None) };
-        Entry { _window: window, view, signature: signature(html, width, height), used: Instant::now() }
+        Entry { _window: window, view, signature: signature(html, width, height), used: Instant::now(), frozen: false, ready: false }
     }
 
     fn eval_string(view: &WKWebView, js: &str, tx: oneshot::Sender<Option<String>>) {
@@ -150,6 +169,16 @@ mod mac {
     /// "ready" answer is not enough: it has to hold for a few checks in a row.
     async fn ready(app: &AppHandle, key: &str) -> Result<(), String> {
         const STEADY: u32 = 4;
+        let known = {
+            let key_owned = key.to_string();
+            on_main(app, move |_mtm, tx| {
+                let _ = tx.send(VIEWS.with(|views| views.borrow().get(&key_owned).is_some_and(|entry| entry.ready)));
+            })
+            .await?
+        };
+        if known {
+            return Ok(());
+        }
         let started = Instant::now();
         let mut steady = 0;
         loop {
@@ -170,6 +199,17 @@ mod mac {
             if state.as_deref() == Some("ready") {
                 steady += 1;
                 if steady >= STEADY {
+                    freeze(app, key).await?;
+                    let key_owned = key.to_string();
+                    on_main(app, move |_mtm, tx| {
+                        VIEWS.with(|views| {
+                            if let Some(entry) = views.borrow_mut().get_mut(&key_owned) {
+                                entry.ready = true;
+                            }
+                        });
+                        let _ = tx.send(());
+                    })
+                    .await?;
                     return Ok(());
                 }
             } else {
@@ -182,12 +222,71 @@ mod mac {
         }
     }
 
-    fn png_of(image: &NSImage) -> Result<Vec<u8>, String> {
+    /// Freezes the page's motion once, then lets the style change settle.
+    async fn freeze(app: &AppHandle, key: &str) -> Result<(), String> {
+        let key_owned = key.to_string();
+        let did = on_main(app, move |_mtm, tx| {
+            VIEWS.with(|views| {
+                let mut views = views.borrow_mut();
+                match views.get_mut(&key_owned) {
+                    Some(entry) if !entry.frozen => {
+                        entry.frozen = true;
+                        let (inner_tx, _rx) = oneshot::channel();
+                        eval_string(&entry.view, FREEZE, inner_tx);
+                        let _ = tx.send(true);
+                    }
+                    _ => {
+                        let _ = tx.send(false);
+                    }
+                }
+            });
+        })
+        .await?;
+        if did {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+        }
+        Ok(())
+    }
+
+    /// Puts the page's window on screen (invisibly) or takes it off. A window that is off screen is not painted, so a page
+    /// that nobody is photographing costs nothing. Returns true when the window had to be brought back.
+    async fn set_visible(app: &AppHandle, key: &str, visible: bool) -> Result<bool, String> {
+        let key_owned = key.to_string();
+        on_main(app, move |_mtm, tx| {
+            let brought = VIEWS.with(|views| match views.borrow().get(&key_owned) {
+                Some(entry) => {
+                    let was = entry._window.isVisible();
+                    if visible {
+                        entry._window.orderBack(None);
+                    } else {
+                        entry._window.orderOut(None);
+                    }
+                    visible && !was
+                }
+                None => false,
+            });
+            let _ = tx.send(brought);
+        })
+        .await
+    }
+
+    /// PNG, or JPEG when `quality` (0..1) is given: a baked detail tile is a quarter of the size as a JPEG.
+    fn encode_of(image: &NSImage, quality: Option<f64>) -> Result<Vec<u8>, String> {
         let tiff = image.TIFFRepresentation().ok_or("no tiff")?;
         let rep = NSBitmapImageRep::imageRepWithData(&tiff).ok_or("no bitmap rep")?;
-        let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }
-            .ok_or("no png")?;
-        Ok(png.to_vec())
+        let data = unsafe {
+            match quality {
+                Some(q) => {
+                    let factor = NSNumber::new_f64(q);
+                    let props: Retained<NSDictionary<objc2_foundation::NSString, AnyObject>> =
+                        NSDictionary::from_slices(&[NSImageCompressionFactor], &[&*factor as &AnyObject]);
+                    rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props)
+                }
+                None => rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()),
+            }
+        }
+        .ok_or("no encoded image")?;
+        Ok(data.to_vec())
     }
 
     pub async fn capture(
@@ -198,10 +297,15 @@ mod mac {
         height: f64,
         scale: f64,
         rect: Option<[f64; 4]>,
+        quality: Option<f64>,
     ) -> Result<Vec<u8>, String> {
         let _turn = BUSY.lock().await;
         ensure(&app, &key, html, width, height).await?;
         ready(&app, &key).await?;
+        if set_visible(&app, &key, true).await? {
+            // Painting starts again when the window returns; give it a moment before the photograph.
+            tokio::time::sleep(Duration::from_millis(180)).await;
+        }
 
         let [x, y, w, h] = rect.unwrap_or([0.0, 0.0, width, height]);
         let mut scale = scale.max(0.1);
@@ -228,7 +332,7 @@ mod mac {
                 let slot = RefCell::new(Some(tx));
                 let block = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
                     let bytes = match unsafe { image.as_ref() } {
-                        Some(image) => png_of(image),
+                        Some(image) => encode_of(image, quality),
                         None => Err(unsafe { _error.as_ref() }
                             .map(|e| e.localizedDescription().to_string())
                             .unwrap_or_else(|| "no image".into())),
@@ -241,7 +345,54 @@ mod mac {
             });
         })
         .await?;
+        // The window stays on (invisibly) a moment, so a run of photographs of one page does not take it off and on each time.
+        touch(&app, &key);
+        hide_later(&app, &key);
+        sweep_later(&app);
         png
+    }
+
+    fn touch(app: &AppHandle, key: &str) {
+        let key = key.to_string();
+        let _ = app.run_on_main_thread(move || {
+            VIEWS.with(|views| {
+                if let Some(entry) = views.borrow_mut().get_mut(&key) {
+                    entry.used = Instant::now();
+                }
+            });
+        });
+    }
+
+    /// Takes the window off screen once nobody has asked for a photograph of it for a moment.
+    fn hide_later(app: &AppHandle, key: &str) {
+        let app = app.clone();
+        let key = key.to_string();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let _ = app.run_on_main_thread(move || {
+                VIEWS.with(|views| {
+                    if let Some(entry) = views.borrow_mut().get_mut(&key) {
+                        if entry.used.elapsed() >= Duration::from_millis(1400) {
+                            entry._window.orderOut(None);
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    /// Drops pages nobody has asked about for a while, even when no new photograph comes along to trigger it.
+    fn sweep_later(app: &AppHandle) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(IDLE + Duration::from_secs(1)).await;
+            let _ = app.run_on_main_thread(|| {
+                VIEWS.with(|views| {
+                    let now = Instant::now();
+                    views.borrow_mut().retain(|_, entry| now.duration_since(entry.used) < IDLE);
+                });
+            });
+        });
     }
 }
 
@@ -254,15 +405,93 @@ pub async fn page_capture(
     height: f64,
     scale: f64,
     rect: Option<[f64; 4]>,
+    quality: Option<f64>,
 ) -> Result<tauri::ipc::Response, String> {
     #[cfg(target_os = "macos")]
     {
-        let bytes = mac::capture(app, key, html, width, height, scale, rect).await?;
+        let bytes = mac::capture(app, key, html, width, height, scale, rect, quality).await?;
         Ok(tauri::ipc::Response::new(bytes))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, key, html, width, height, scale, rect);
+        let _ = (app, key, html, width, height, scale, rect, quality);
         Err("page snapshots are only available on macOS".into())
     }
+}
+
+/// Development aid: the page layer reports here, since the app has no visible console.
+#[tauri::command]
+pub fn js_log(message: String) {
+    eprintln!("[js] {message}");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Disk cache of baked pages. Content-addressed (the name carries a hash of the page), so an unchanged page is never
+// photographed twice; bounded, so it never grows past what `page_cache_prune` is given.
+
+fn cache_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("pages");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn safe_name(name: &str) -> Result<&str, String> {
+    if !name.is_empty() && name.len() < 160 && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) && !name.starts_with('.') {
+        Ok(name)
+    } else {
+        Err("bad cache name".into())
+    }
+}
+
+/// The cached bytes, or an empty response when there are none. Reading counts as use (it freshens the file for pruning).
+#[tauri::command]
+pub fn page_cache_get(app: tauri::AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    let path = cache_dir(&app)?.join(safe_name(&name)?);
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            if let Ok(file) = std::fs::OpenOptions::new().write(true).open(&path) {
+                let _ = file.set_modified(std::time::SystemTime::now());
+            }
+            Ok(tauri::ipc::Response::new(bytes))
+        }
+        Err(_) => Ok(tauri::ipc::Response::new(Vec::<u8>::new())),
+    }
+}
+
+/// Stores the request body under the name in the `x-name` header, atomically.
+#[tauri::command]
+pub fn page_cache_put(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).ok_or("no name")?.to_string();
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected raw bytes".into()) };
+    let dir = cache_dir(&app)?;
+    let path = dir.join(safe_name(&name)?);
+    let temp = dir.join(format!(".{name}.tmp"));
+    std::fs::write(&temp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&temp, &path).map_err(|e| e.to_string())
+}
+
+/// Deletes the least recently used files until the cache is at most `max_bytes`. Returns what is left.
+#[tauri::command]
+pub fn page_cache_prune(app: tauri::AppHandle, max_bytes: u64) -> Result<u64, String> {
+    let dir = cache_dir(&app)?;
+    let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            meta.is_file().then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), entry.path()))
+        })
+        .collect();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    files.sort_by_key(|f| f.0);
+    for (_, size, path) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+    Ok(total)
 }

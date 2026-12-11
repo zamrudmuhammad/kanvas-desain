@@ -101,6 +101,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
 ) {
   const root = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
+  const spotlight = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const zoomWrapRef = useRef<HTMLDivElement>(null);
   const fps = useRef<HTMLSpanElement>(null);
@@ -327,11 +328,14 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    // The spotlight follows the pointer: its variables are set on the spotlight itself (on the root they would make the
+    // browser recompute the style of everything in the canvas on every move), and not while the canvas is moving.
     const el = root.current;
-    if (el) {
+    const light = spotlight.current;
+    if (el && light && !el.classList.contains("moving")) {
       const rect = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${event.clientX - rect.left}px`);
-      el.style.setProperty("--my", `${event.clientY - rect.top}px`);
+      light.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+      light.style.setProperty("--my", `${event.clientY - rect.top}px`);
     }
     const origin = drag.current;
     if (!origin) return;
@@ -535,16 +539,16 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
-        const el = root.current;
-        if (el) {
-          el.style.setProperty("--mx", "-999px");
-          el.style.setProperty("--my", "-999px");
+        const light = spotlight.current;
+        if (light) {
+          light.style.setProperty("--mx", "-999px");
+          light.style.setProperty("--my", "-999px");
         }
       }}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <div className="canvas-dot-spotlight" aria-hidden="true" />
+      <div ref={spotlight} className="canvas-dot-spotlight" aria-hidden="true" />
       {renderBackdrop?.({ latest, subscribe: subscribeCamera })}
       <div ref={world} className="canvas-world">
         {children}

@@ -1,16 +1,20 @@
 /**
  * Draws the pages of the Design canvas as pictures, the way brijr/gui's board does, instead of running them.
  *
- * - Each page is photographed once by a hidden native web view (`page_capture` in src-tauri/src/capture.rs) at 2x.
+ * - Each page is photographed once by a hidden native web view (`page_capture` in src-tauri/src/capture.rs): a whole-page
+ *   picture at 2x, then a grid of 4x detail tiles baked in the background. Nothing is ever photographed because the camera
+ *   moved: panning and zooming only choose which finished pictures to show.
+ * - Photographs are asked for only while the canvas is idle, and only when the page's html or size has no photograph on
+ *   disk yet (pageCache.ts); an unchanged page is read back, also after a restart.
  * - The pictures are WebGL textures drawn in screen space, so a pan or zoom only moves a few rectangles.
- * - Zoomed in past what the picture holds, and once the camera has rested for a moment, the part of the page in view is
- *   photographed again at the zoom (a "sharp tile") and drawn over the picture.
  */
 
 import { invoke } from "@tauri-apps/api/core";
 import { prepareFrameHtml } from "./motion";
+import { cacheGet, cachePut, contentKey } from "./pageCache";
 import { PageGL, type PageTexture, type Rect } from "./pageGL";
-import { pageStats } from "./paintTiming";
+import type { PageStage } from "./pageStage";
+import { devLog, pageStats, setPageStatus } from "./paintTiming";
 
 export interface PageSpec {
   key: string;
@@ -33,30 +37,35 @@ export interface PageCamera {
   subscribe: (listener: (view: View) => void) => () => void;
 }
 
-/** Device pixels a picture holds for each CSS pixel of the page. */
+/** Device pixels a whole-page picture holds for each CSS pixel. */
 const THUMB_DENSITY = 2;
 /** What a layer may hold (WebKit composites at most about 8192 pixels a side) and what one picture may cost. */
 const MAX_EDGE = 8192;
 const MAX_PIXELS = 24_000_000;
-const TILE_STEP = 0.25;
-const MAX_TILE_SCALE = 4;
-/** A picture with this much less than the screen shows is still sharp enough. */
-const SHARP_SLACK = 1.1;
-/** A tile this many times denser than the zoom needs is made again. */
-const TILE_EXCESS = 1.5;
-/** Pictures are kept at 0.5x, 1x or 2x, whichever the zoom needs, so a zoomed-out canvas does not hold full-size textures. */
-const tierFor = (need: number, captured: number) => Math.min(need <= 0.6 ? 0.5 : need <= 1.1 ? 1 : THUMB_DENSITY, captured);
+/** Detail tiles: a grid of squares this many CSS pixels wide, photographed at this many device pixels per CSS pixel. */
+const TILE_CSS = 256;
+const TILE_SCALE = 4;
+const TILE_QUALITY = 0.9;
+/** A page taller than this many tiles is detailed from the top only; the rest stays at the whole-page picture. */
+const MAX_TILES = 160;
+/** Detail tiles are made resident from this share of the picture's density on, well before they are needed. */
+const PRELOAD_FROM = 0.5;
+/** A tile this much denser than the zoom needs is not drawn (it would shimmer without mip levels). */
+const TILE_DRAW_EXCESS = 2.5;
 /** Textures wider than this get mip levels (smaller ones cost more in allocations than they save). */
 const MIPS_ABOVE = 360;
-
-/** A tile reaches this share of the view past what is in view, each side, so a small pan needs nothing new. */
-const TILE_MARGIN = 0.1;
-/** Sharp tiles, and bigger pictures, are asked for once the camera has been still this long. */
+/** Detail tiles are made resident this far (a share of the view) beyond what is on screen, so an ordinary pan loads nothing. */
+const TILE_PRELOAD = 0.4;
+/** Detail tiles are made resident once the camera has been still this long. */
 const REST_MS = 150;
-/** Smaller pictures (to give memory back) wait for this much stillness, so a pause mid-zoom never costs a new upload. */
-const SETTLE_MS = 1500;
-/** Pictures of pages out of view are given up past this many bytes, longest unseen first. */
+/** Nothing is photographed until the canvas has been idle this long (no pan, zoom, drag or resize). */
+const IDLE_MS = 500;
+/** Whole-page pictures held on the GPU, and the detail tiles held on top of them. */
 const BUDGET = 320 * 1048576;
+const TILE_BUDGET = 256 * 1048576;
+
+/** Pictures are kept at 0.5x, 1x or 2x; only when the budget is spent is a picture made smaller than the best. */
+const tierFor = (need: number, captured: number) => Math.min(need <= 0.6 ? 0.5 : need <= 1.1 ? 1 : THUMB_DENSITY, captured);
 
 interface Picture {
   tex: PageTexture;
@@ -69,24 +78,29 @@ interface Picture {
 }
 
 interface Tile {
-  tex: PageTexture;
+  col: number;
+  row: number;
   /** The part of the page, in its CSS pixels. */
   rect: Rect;
-  /** The scale it was asked for (the picture may come back a pixel off), and whether it had to be cut down to fit. */
-  asked: number;
-  limited: boolean;
-  sig: string;
+  /** The baked photograph (a JPEG), kept so the tile can be made resident again without asking the native side. */
+  blob: Blob | null;
+  tex: PageTexture | null;
+  used: number;
+  failed: boolean;
 }
 
 interface Page {
   spec: PageSpec;
   /** Changes when the html or the committed size does: what the pictures must match. */
   sig: string;
+  /** The name the page's files carry on disk; null until its hash is known. */
+  base: string | null;
   picture: Picture | null;
-  /** The photograph as taken, kept so the picture can be made again for another zoom without asking the native side. */
+  /** The whole-page photograph as taken, kept so the picture can be made again for another tier without asking native. */
   blob: Blob | null;
+  blobSig: string;
   captured: number;
-  tile: Tile | null;
+  tiles: Tile[];
   failed: string | null;
   element: HTMLElement | null;
   seen: number;
@@ -95,7 +109,8 @@ interface Page {
 type Job =
   | { kind: "picture"; page: Page }
   | { kind: "retier"; page: Page; tier: number }
-  | { kind: "tile"; page: Page; rect: Rect; scale: number; limited: boolean };
+  | { kind: "load"; page: Page; tile: Tile }
+  | { kind: "bake"; page: Page; tile: Tile };
 
 const hash = (text: string) => {
   let h = 2166136261;
@@ -110,26 +125,30 @@ const signatureOf = (spec: PageSpec) =>
 const pictureScale = (w: number, h: number) =>
   Math.min(THUMB_DENSITY, MAX_EDGE / w, MAX_EDGE / h, Math.sqrt(MAX_PIXELS / (w * h)));
 
-const covers = (outer: Rect, inner: Rect) =>
-  outer.x <= inner.x + 0.5 &&
-  outer.y <= inner.y + 0.5 &&
-  outer.x + outer.w >= inner.x + inner.w - 0.5 &&
-  outer.y + outer.h >= inner.y + inner.h - 0.5;
-
-/** Shrinks `rect` about its middle until a tile of it at `scale` is within a layer and the budget. */
-const fitTile = (rect: Rect, scale: number): Rect => {
-  let { x, y, w, h } = rect;
-  const limit = Math.min(1, MAX_EDGE / (w * scale), MAX_EDGE / (h * scale), Math.sqrt(MAX_PIXELS / (w * h * scale * scale)));
-  if (limit < 1) {
-    const nw = Math.floor(w * limit);
-    const nh = Math.floor(h * limit);
-    x += (w - nw) / 2;
-    y += (h - nh) / 2;
-    w = nw;
-    h = nh;
+/** The grid of detail tiles for a page of this size. */
+function planTiles(width: number, height: number): Tile[] {
+  const cols = Math.ceil(width / TILE_CSS);
+  const rows = Math.ceil(height / TILE_CSS);
+  const tiles: Tile[] = [];
+  for (let row = 0; row < rows && tiles.length < MAX_TILES; row++) {
+    for (let col = 0; col < cols && tiles.length < MAX_TILES; col++) {
+      const x = col * TILE_CSS;
+      const y = row * TILE_CSS;
+      tiles.push({
+        col,
+        row,
+        rect: { x, y, w: Math.min(TILE_CSS, width - x), h: Math.min(TILE_CSS, height - y) },
+        blob: null,
+        tex: null,
+        used: 0,
+        failed: false,
+      });
+    }
   }
-  return { x: Math.floor(x), y: Math.floor(y), w: Math.ceil(w), h: Math.ceil(h) };
-};
+  return tiles;
+}
+
+const touches = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 export class PageEngine {
   private painter: PageGL;
@@ -138,9 +157,9 @@ export class PageEngine {
   private density = 1;
   private radius = 12;
   private rested = true;
-  private settled = true;
   private restTimer = 0;
-  private settleTimer = 0;
+  private lastActivity = 0;
+  private idleTimer = 0;
   private frame = 0;
   private busy = false;
   private lost = false;
@@ -148,11 +167,15 @@ export class PageEngine {
   private offCamera: () => void;
   private observer: ResizeObserver;
 
+  private removeLayer: () => void;
+
   constructor(
     private canvas: HTMLCanvasElement,
     private camera: PageCamera,
+    private stage: PageStage,
   ) {
     this.painter = new PageGL(canvas);
+    this.removeLayer = stage.add({ shows: () => this.shows(), paint: () => this.paintSafe() });
     this.measureRadius();
     this.observer = new ResizeObserver(() => {
       this.measure();
@@ -161,19 +184,31 @@ export class PageEngine {
     this.observer.observe(canvas);
     this.measure();
     this.offCamera = camera.subscribe(this.onCamera);
-    window.addEventListener("design-page-move", this.draw);
+    window.addEventListener("design-page-move", this.onMove);
     canvas.addEventListener("webglcontextlost", this.onLost);
     canvas.addEventListener("webglcontextrestored", this.onRestored);
   }
 
-  /** What is on the canvas now. Pictures of pages whose html or size changed are taken again. */
+  /** What is on the canvas now. Pictures of pages whose html or size changed are made again. */
   setPages(specs: PageSpec[]) {
     const keep = new Set<string>();
     for (const spec of specs) {
       keep.add(spec.key);
       let page = this.pages.get(spec.key);
       if (!page) {
-        page = { spec, sig: "", picture: null, blob: null, captured: THUMB_DENSITY, tile: null, failed: null, element: null, seen: 0 };
+        page = {
+          spec,
+          sig: "",
+          base: null,
+          picture: null,
+          blob: null,
+          blobSig: "",
+          captured: THUMB_DENSITY,
+          tiles: [],
+          failed: null,
+          element: null,
+          seen: 0,
+        };
         this.pages.set(spec.key, page);
       }
       page.spec = spec;
@@ -181,15 +216,27 @@ export class PageEngine {
       if (sig !== page.sig) {
         page.sig = sig;
         page.failed = null;
-        // The old tile is for another page; the old picture stays until the new one is in.
-        this.dropTile(page);
+        page.base = null;
+        // The old detail is for another page; the old picture stays until the new one is in.
+        this.dropTiles(page);
+        page.tiles = [];
+        if (spec.html !== undefined) {
+          void contentKey(prepareFrameHtml(spec.html), spec.width, spec.height).then((base) => {
+            if (this.pages.get(spec.key) === page && page.sig === sig) {
+              page.base = base;
+              this.pump();
+            }
+          });
+        }
       }
+      this.updateStatus(page);
     }
     for (const [key, page] of this.pages) {
       if (keep.has(key)) continue;
-      this.dropTile(page);
+      this.dropTiles(page);
       this.dropPicture(page);
       page.blob = null;
+      setPageStatus(key, null);
       this.pages.delete(key);
     }
     this.draw();
@@ -198,17 +245,20 @@ export class PageEngine {
 
   dispose() {
     this.disposed = true;
+    this.removeLayer();
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.restTimer);
-    window.clearTimeout(this.settleTimer);
+    window.clearTimeout(this.idleTimer);
+    window.clearTimeout(this.wakeTimer);
     this.offCamera();
     this.observer.disconnect();
-    window.removeEventListener("design-page-move", this.draw);
+    window.removeEventListener("design-page-move", this.onMove);
     this.canvas.removeEventListener("webglcontextlost", this.onLost);
     this.canvas.removeEventListener("webglcontextrestored", this.onRestored);
-    for (const page of this.pages.values()) {
-      this.dropTile(page);
+    for (const [key, page] of this.pages) {
+      this.dropTiles(page);
       this.dropPicture(page);
+      setPageStatus(key, null);
     }
     this.pages.clear();
     this.publish();
@@ -216,7 +266,7 @@ export class PageEngine {
 
   private measure() {
     this.size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
-    this.density = window.devicePixelRatio || 1;
+    this.density = Math.min(2, window.devicePixelRatio || 1);
     this.painter.resize(this.size.width, this.size.height, this.density);
   }
 
@@ -230,18 +280,16 @@ export class PageEngine {
 
   private onCamera = () => {
     this.rested = false;
-    this.settled = false;
-    window.clearTimeout(this.settleTimer);
-    this.settleTimer = window.setTimeout(() => {
-      this.settled = true;
-      this.pump();
-    }, SETTLE_MS);
+    this.lastActivity = performance.now();
     window.clearTimeout(this.restTimer);
     this.restTimer = window.setTimeout(() => {
       this.rested = true;
       this.pump();
     }, REST_MS);
-    this.draw();
+  };
+
+  private onMove = () => {
+    this.lastActivity = performance.now();
   };
 
   private onLost = (event: Event) => {
@@ -249,7 +297,7 @@ export class PageEngine {
     this.lost = true;
     for (const page of this.pages.values()) {
       page.picture = null;
-      page.tile = null;
+      for (const tile of page.tiles) tile.tex = null;
     }
     this.publish();
   };
@@ -285,8 +333,31 @@ export class PageEngine {
     return box.x < this.size.width && box.y < this.size.height && box.x + box.w > 0 && box.y + box.h > 0;
   }
 
-  /** Paints now. Called from the camera's own step so the pictures move with the labels above them. */
+  /** The part of the page (CSS pixels) the screen shows, or null when none of it is in view. */
+  private inView(page: Page, box: Rect, view: View, margin = 0): Rect | null {
+    const mx = (margin * this.size.width) / view.scale;
+    const my = (margin * this.size.height) / view.scale;
+    const x0 = Math.max(0, -box.x / view.scale - mx);
+    const y0 = Math.max(0, -box.y / view.scale - my);
+    const x1 = Math.min(page.spec.width, (this.size.width - box.x) / view.scale + mx);
+    const y1 = Math.min(page.spec.height, (this.size.height - box.y) / view.scale + my);
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
+  /** Asks the stage to draw all layers now. */
   draw = () => {
+    if (this.disposed || this.lost) return;
+    this.stage.draw();
+  };
+
+  shows() {
+    if (this.disposed || this.lost) return false;
+    const view = this.camera.latest.current;
+    for (const page of this.pages.values()) if (this.visible(this.place(page, view))) return true;
+    return false;
+  }
+
+  paintSafe() {
     if (this.disposed || this.lost) return;
     try {
       this.paint();
@@ -294,33 +365,38 @@ export class PageEngine {
       if (!this.drawFailed) console.warn("page layer draw failed:", error);
       this.drawFailed = true;
     }
-  };
+  }
 
   private drawFailed = false;
 
   private paint() {
     const view = this.camera.latest.current;
-    if ((window.devicePixelRatio || 1) !== this.density) this.measure();
+    if (Math.min(2, window.devicePixelRatio || 1) !== this.density) this.measure();
     const now = performance.now();
-    this.painter.begin();
     const radius = this.radius * view.scale;
+    const need = view.scale * this.density;
+    this.painter.begin();
     for (const page of this.pages.values()) {
       const box = this.place(page, view);
       if (!this.visible(box)) continue;
       page.seen = now;
-      const { picture, tile } = page;
+      const { picture } = page;
       if (picture) {
         const at = { x: box.x, y: box.y, w: Math.round(picture.cssW * view.scale), h: Math.round(picture.cssH * view.scale) };
         this.painter.draw(picture.tex, at, box, radius);
       }
-      if (tile && tile.sig === page.sig) {
-        const at = {
-          x: box.x + tile.rect.x * view.scale,
-          y: box.y + tile.rect.y * view.scale,
-          w: tile.rect.w * view.scale,
-          h: tile.rect.h * view.scale,
-        };
-        this.painter.draw(tile.tex, at, box, radius);
+      if (picture && picture.sig === page.sig && need * TILE_DRAW_EXCESS >= TILE_SCALE) {
+        for (const tile of page.tiles) {
+          if (!tile.tex) continue;
+          tile.used = now;
+          const at = {
+            x: box.x + tile.rect.x * view.scale,
+            y: box.y + tile.rect.y * view.scale,
+            w: tile.rect.w * view.scale,
+            h: tile.rect.h * view.scale,
+          };
+          this.painter.draw(tile.tex, at, box, radius);
+        }
       }
     }
   }
@@ -333,10 +409,11 @@ export class PageEngine {
     });
   }
 
-  private dropTile(page: Page) {
-    if (!page.tile) return;
-    if (!this.lost) this.painter.release(page.tile.tex);
-    page.tile = null;
+  private dropTiles(page: Page) {
+    for (const tile of page.tiles) {
+      if (tile.tex && !this.lost) this.painter.release(tile.tex);
+      tile.tex = null;
+    }
     this.publish();
   }
 
@@ -356,9 +433,11 @@ export class PageEngine {
         bytes += page.picture.tex.bytes;
         pictures++;
       }
-      if (page.tile) {
-        bytes += page.tile.tex.bytes;
-        tiles++;
+      for (const tile of page.tiles) {
+        if (tile.tex) {
+          bytes += tile.tex.bytes;
+          tiles++;
+        }
       }
     }
     pageStats.bytes = bytes;
@@ -366,15 +445,49 @@ export class PageEngine {
     pageStats.tiles = tiles;
   }
 
-  /** Gives up pictures of pages out of view, longest unseen first, while over budget. */
-  private trim() {
+  /** What the loading indicator shows for a page. */
+  private updateStatus(page: Page) {
+    if (page.sig === "" || page.failed === page.sig) return setPageStatus(page.spec.key, null);
+    if (!page.picture) return setPageStatus(page.spec.key, "loading");
+    // A page being photographed again keeps showing its old picture, with the small indicator.
+    if (page.picture.sig !== page.sig) return setPageStatus(page.spec.key, "detail");
+    const baking = page.tiles.some((tile) => !tile.blob && !tile.failed);
+    setPageStatus(page.spec.key, baking ? "detail" : "ready");
+  }
+
+  private heldBytes() {
     let bytes = 0;
-    for (const page of this.pages.values()) bytes += (page.picture?.tex.bytes ?? 0) + (page.tile?.tex.bytes ?? 0);
-    if (bytes <= BUDGET) return;
+    for (const page of this.pages.values()) bytes += page.picture?.tex.bytes ?? 0;
+    return bytes;
+  }
+
+  private tileBytes() {
+    let bytes = 0;
+    for (const page of this.pages.values()) for (const tile of page.tiles) bytes += tile.tex?.bytes ?? 0;
+    return bytes;
+  }
+
+  /** Gives up pictures of pages out of view, longest unseen first, while over budget; then detail tiles. */
+  private trim() {
     const view = this.camera.latest.current;
-    const out = [...this.pages.values()]
-      .filter((page) => page.picture && !this.visible(this.place(page, view)))
-      .sort((a, b) => a.seen - b.seen);
+    if (this.tileBytes() > TILE_BUDGET) {
+      const all = [...this.pages.values()].flatMap((page) =>
+        page.tiles.filter((tile) => tile.tex).map((tile) => ({ page, tile })),
+      );
+      all.sort((a, b) => a.tile.used - b.tile.used);
+      let bytes = this.tileBytes();
+      for (const { page, tile } of all) {
+        if (bytes <= TILE_BUDGET) break;
+        // What is on screen right now stays.
+        if (this.visible(this.place(page, view)) && performance.now() - tile.used < 1000) continue;
+        bytes -= tile.tex?.bytes ?? 0;
+        if (tile.tex) this.painter.release(tile.tex);
+        tile.tex = null;
+      }
+    }
+    if (this.heldBytes() <= BUDGET) return;
+    let bytes = this.heldBytes();
+    const out = [...this.pages.values()].filter((page) => page.picture && !this.visible(this.place(page, view))).sort((a, b) => a.seen - b.seen);
     for (const page of out) {
       if (bytes <= BUDGET) break;
       bytes -= page.picture?.tex.bytes ?? 0;
@@ -382,72 +495,104 @@ export class PageEngine {
     }
   }
 
-  /** What to photograph next: a missing picture first (what is in view before what is not), then sharp tiles once at rest. */
+  /**
+   * The tier a picture is made at: the best the photograph holds while memory allows, so that zooming in and out never
+   * has to swap a small picture for a big one; the zoom's own need only when the budget is spent.
+   */
+  private pictureTier(page: Page) {
+    const best = Math.min(THUMB_DENSITY, page.captured);
+    const cost = page.spec.width * best * page.spec.height * best * 4 * (4 / 3);
+    const own = page.picture?.tex.bytes ?? 0;
+    if (this.heldBytes() - own + cost <= BUDGET) return best;
+    return tierFor(this.camera.latest.current.scale * this.density, page.captured);
+  }
+
+  /** What to do next: a missing picture first, then detail for what is zoomed on, then baking the rest. */
   private nextJob(): Job | null {
     const view = this.camera.latest.current;
     const entries = [...this.pages.values()]
-      .filter((page) => page.sig !== "" && page.failed !== page.sig)
+      .filter((page) => page.sig !== "" && page.base !== null && page.failed !== page.sig)
       .map((page) => ({ page, box: this.place(page, view) }));
+    const over = this.heldBytes() > BUDGET;
+
     const stale = entries
-      .filter(({ page }) => page.picture?.sig !== page.sig)
+      .filter(({ page, box }) => {
+        if (page.picture?.sig === page.sig) return false;
+        // A picture given up for memory is made again only when it is in view.
+        const remade = page.blob !== null && page.blobSig === page.sig;
+        return !(remade && over && !this.visible(box));
+      })
       .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)) || b.page.seen - a.page.seen);
     if (stale.length) return { kind: "picture", page: stale[0].page };
 
-    if (this.rested) {
-      const need = view.scale * this.density;
+    if (this.rested && !over) {
       const wrong = entries
-        .filter(({ page }) => {
-          if (!page.picture || !page.blob) return false;
-          const want = tierFor(need, page.captured);
-          // Bigger as soon as the camera rests; smaller only once it has been still a while.
-          return page.picture.tier < want - 0.01 || (this.settled && page.picture.tier > want + 0.01);
-        })
+        .filter(({ page }) => page.picture && page.blob && page.picture.tier < this.pictureTier(page) - 0.01)
         .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)));
-      if (wrong.length) return { kind: "retier", page: wrong[0].page, tier: tierFor(need, wrong[0].page.captured) };
+      if (wrong.length) return { kind: "retier", page: wrong[0].page, tier: this.pictureTier(wrong[0].page) };
     }
 
-    for (const { page } of entries) {
-      if (!this.visible(this.place(page, view))) this.dropTile(page);
+    // Detail the zoom asks for: baked tiles near the view that are not on the GPU yet (no photograph involved).
+    {
+      const need = view.scale * this.density;
+      for (const { page, box } of entries) {
+        if (!page.picture || !this.visible(box)) continue;
+        const held = page.picture.tex.width / page.picture.cssW;
+        if (need <= held * PRELOAD_FROM) continue;
+        const near = this.inView(page, box, view, TILE_PRELOAD);
+        if (!near) continue;
+        const centre = { x: near.x + near.w / 2, y: near.y + near.h / 2 };
+        const wanted = page.tiles
+          .filter((tile) => tile.blob && !tile.tex && touches(tile.rect, near))
+          .sort((a, b) => Math.hypot(a.rect.x + a.rect.w / 2 - centre.x, a.rect.y + a.rect.h / 2 - centre.y) - Math.hypot(b.rect.x + b.rect.w / 2 - centre.x, b.rect.y + b.rect.h / 2 - centre.y));
+        if (wanted.length && this.tileBytes() < TILE_BUDGET * 1.5) return { kind: "load", page, tile: wanted[0] };
+      }
     }
-    if (!this.rested) return null;
-    const dpr = this.density;
-    for (const { page, box } of entries) {
-      if (!this.visible(box) || !page.picture) continue;
-      const need = view.scale * dpr;
-      const held = page.picture.tex.width / page.picture.cssW;
-      if (need <= held * SHARP_SLACK) {
-        this.dropTile(page);
-        continue;
-      }
-      const scale = Math.min(MAX_TILE_SCALE, Math.ceil(need / TILE_STEP) * TILE_STEP);
-      const { width: W, height: H } = page.spec;
-      const inView: Rect = {
-        x: Math.max(0, -(box.x) / view.scale),
-        y: Math.max(0, -(box.y) / view.scale),
-        w: 0,
-        h: 0,
-      };
-      inView.w = Math.min(W, (this.size.width - box.x) / view.scale) - inView.x;
-      inView.h = Math.min(H, (this.size.height - box.y) / view.scale) - inView.y;
-      if (inView.w <= 0 || inView.h <= 0) continue;
-      const tile = page.tile;
-      if (tile && tile.sig === page.sig && tile.asked >= scale - 1e-6 && tile.asked <= scale * TILE_EXCESS && (tile.limited || covers(tile.rect, inView))) {
-        continue;
-      }
-      const mx = (TILE_MARGIN * this.size.width) / view.scale;
-      const my = (TILE_MARGIN * this.size.height) / view.scale;
-      const x0 = Math.max(0, inView.x - mx);
-      const y0 = Math.max(0, inView.y - my);
-      const x1 = Math.min(W, inView.x + inView.w + mx);
-      const y1 = Math.min(H, inView.y + inView.h + my);
-      const wanted = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-      const rect = fitTile(wanted, scale);
-      return { kind: "tile", page, rect, scale, limited: rect.w < Math.floor(wanted.w) - 1 || rect.h < Math.floor(wanted.h) - 1 };
+
+    // Baking: the nearest tile of the page in view first, then the pages in view, then the rest from the top. Only while idle.
+    if (!this.idleNow()) {
+      if (entries.some(({ page }) => page.picture?.sig === page.sig && page.tiles.some((tile) => !tile.blob && !tile.failed))) this.wakeWhenIdle();
+      return null;
+    }
+    const baking = entries
+      .filter(({ page }) => page.picture?.sig === page.sig && page.tiles.some((tile) => !tile.blob && !tile.failed))
+      .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)));
+    for (const { page, box } of baking) {
+      const near = this.visible(box) ? this.inView(page, box, view) : null;
+      const centre = near ? { x: near.x + near.w / 2, y: near.y + near.h / 2 } : { x: 0, y: 0 };
+      const open = page.tiles.filter((tile) => !tile.blob && !tile.failed);
+      open.sort((a, b) => Math.hypot(a.rect.x + a.rect.w / 2 - centre.x, a.rect.y + a.rect.h / 2 - centre.y) - Math.hypot(b.rect.x + b.rect.w / 2 - centre.x, b.rect.y + b.rect.h / 2 - centre.y));
+      return { kind: "bake", page, tile: open[0] };
     }
     return null;
   }
 
-  private async photograph(page: Page, rect: Rect | null, scale: number): Promise<Blob> {
+  private idleNow() {
+    return performance.now() - this.lastActivity >= IDLE_MS;
+  }
+
+  private wakeTimer = 0;
+  /** Looks for work again once the canvas has been idle long enough. */
+  private wakeWhenIdle() {
+    window.clearTimeout(this.wakeTimer);
+    const wait = IDLE_MS - (performance.now() - this.lastActivity);
+    this.wakeTimer = window.setTimeout(() => this.pump(), Math.max(50, wait + 20));
+  }
+
+  /** Resolves once nothing has moved on the canvas for IDLE_MS: photographs wait for this, so none ever costs a frame. */
+  private untilIdle(): Promise<void> {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (this.disposed) return resolve();
+        const wait = IDLE_MS - (performance.now() - this.lastActivity);
+        if (wait <= 0) resolve();
+        else this.idleTimer = window.setTimeout(check, wait + 20);
+      };
+      check();
+    });
+  }
+
+  private async photograph(page: Page, rect: Rect | null, scale: number, quality: number | null): Promise<Blob> {
     const { spec } = page;
     const buffer = await invoke<ArrayBuffer>("page_capture", {
       key: spec.key,
@@ -456,8 +601,9 @@ export class PageEngine {
       height: spec.height,
       scale,
       rect: rect ? [rect.x, rect.y, rect.w, rect.h] : null,
+      quality,
     });
-    return new Blob([buffer], { type: "image/png" });
+    return new Blob([buffer], { type: quality === null ? "image/png" : "image/jpeg" });
   }
 
   /** The photograph as a bitmap at `tier` device pixels per CSS pixel (resized when that is below what was taken). */
@@ -474,6 +620,7 @@ export class PageEngine {
     this.busy = true;
     void this.run(job).finally(() => {
       this.busy = false;
+      this.updateStatus(job.page);
       this.pump();
     });
   }
@@ -481,21 +628,36 @@ export class PageEngine {
   private async run(job: Job) {
     const { page } = job;
     const sig = page.sig;
+    const base = page.base as string;
     const stale = () => this.disposed || this.lost || this.pages.get(page.spec.key) !== page || page.sig !== sig;
     try {
       if (job.kind === "picture") {
         const { width, height } = page.spec;
-        const scale = pictureScale(width, height);
-        const blob = await this.photograph(page, null, scale);
-        if (stale()) return;
-        page.blob = blob;
-        page.captured = scale;
-        await this.setPicture(page, tierFor(this.camera.latest.current.scale * this.density, scale), sig);
+        if (!(page.blob && page.blobSig === sig)) {
+          const name = `${base}-p.png`;
+          const scale = pictureScale(width, height);
+          let blob = await cacheGet(name);
+          if (!blob) {
+            await this.untilIdle();
+            if (stale()) return;
+            const started = performance.now();
+            blob = await this.photograph(page, null, scale, null);
+            devLog(`[snap] photographed ${page.spec.key} picture in ${Math.round(performance.now() - started)}ms (${(blob.size / 1048576).toFixed(1)}MB)`);
+            void cachePut(name, blob);
+          }
+          if (stale()) return;
+          page.blob = blob;
+          page.blobSig = sig;
+          page.captured = scale;
+        }
+        if (page.tiles.length === 0) page.tiles = planTiles(width, height);
+        await this.setPicture(page, this.pictureTier(page), sig);
       } else if (job.kind === "retier") {
         if (page.blob) await this.setPicture(page, job.tier, sig);
-      } else {
-        const blob = await this.photograph(page, job.rect, job.scale);
-        const bitmap = await createImageBitmap(blob);
+      } else if (job.kind === "load") {
+        const { tile } = job;
+        if (!tile.blob) return;
+        const bitmap = await createImageBitmap(tile.blob);
         if (stale()) {
           bitmap.close();
           return;
@@ -503,15 +665,29 @@ export class PageEngine {
         const tex = await this.painter.upload(bitmap, false, stale);
         bitmap.close();
         if (!tex) return;
-        const old = page.tile;
-        page.tile = { tex, rect: job.rect, asked: job.scale, limited: job.limited, sig };
-        if (old) this.painter.release(old.tex);
+        tile.tex = tex;
+        tile.used = performance.now();
+      } else {
+        const { tile } = job;
+        const name = `${base}-t${tile.col}_${tile.row}.jpg`;
+        let blob = await cacheGet(name);
+        if (!blob) {
+          await this.untilIdle();
+          if (stale()) return;
+          const started = performance.now();
+          blob = await this.photograph(page, tile.rect, TILE_SCALE, TILE_QUALITY);
+          devLog(`[snap] baked ${page.spec.key} tile ${tile.col},${tile.row} in ${Math.round(performance.now() - started)}ms (${Math.round(blob.size / 1024)}KB)`);
+          void cachePut(name, blob);
+        }
+        if (stale()) return;
+        tile.blob = blob;
       }
       this.trim();
       this.publish();
       this.invalidate();
     } catch (error) {
-      page.failed = sig;
+      if (job.kind === "bake") job.tile.failed = true;
+      else page.failed = sig;
       console.warn(`page_capture failed for ${page.spec.key}:`, error);
     }
   }
@@ -520,11 +696,12 @@ export class PageEngine {
   private async setPicture(page: Page, tier: number, sig: string) {
     if (!page.blob) return;
     const bitmap = await this.decode(page, page.blob, tier);
-    if (this.disposed || this.lost || this.pages.get(page.spec.key) !== page || page.sig !== sig) {
+    const stale = () => this.disposed || this.lost || this.pages.get(page.spec.key) !== page || page.sig !== sig;
+    if (stale()) {
       bitmap.close();
       return;
     }
-    const tex = await this.painter.upload(bitmap, bitmap.width > MIPS_ABOVE, () => this.disposed || this.lost || this.pages.get(page.spec.key) !== page || page.sig !== sig);
+    const tex = await this.painter.upload(bitmap, bitmap.width > MIPS_ABOVE, stale, () => !this.rested);
     const held = bitmap.width / page.spec.width;
     bitmap.close();
     if (!tex) return;

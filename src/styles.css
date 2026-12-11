@@ -84,7 +84,8 @@ body {
   font-family: var(--font);
   font-size: 14px;
   color: var(--text);
-  background: color-mix(in srgb, var(--app-bg) 30%, transparent);
+  /* Solid: the window is opaque (no glass effect behind it), which keeps the compositor from blending a transparent window. */
+  background: var(--app-bg);
   /* macOS default smoothing: `antialiased` thins text and looks washed out on a 1x monitor. */
   -webkit-font-smoothing: auto;
 }
@@ -3037,17 +3038,20 @@ button:disabled {
   pointer-events: none;
 }
 
+/* While the canvas pans or zooms: no masked full-screen layer, and no hit testing or hover updates for what moves under the
+   pointer (WebKit re-tests it after every change). Wheel events still reach the canvas itself. */
+.canvas.moving .canvas-dot-spotlight {
+  visibility: hidden;
+}
+
+.canvas.moving .canvas-world,
+.canvas.moving .canvas-chrome {
+  pointer-events: none;
+}
+
 .canvas.moving .artboard-frame {
   box-shadow: none;
   border-radius: 0;
-}
-
-/* Design pages keep their rounded corners while panning: their edge is drawn rounded in screen space, and a square white
-   corner would stick out of it. clip-path also clips the page's GPU layer, which overflow + border-radius alone does not. */
-.canvas.moving .frame.design-page .artboard-frame,
-.frame.design-page .artboard-frame {
-  border-radius: var(--radius-control);
-  clip-path: inset(0 round var(--radius-control));
 }
 
 .canvas-world {
@@ -4313,13 +4317,8 @@ html[data-theme="dark"] .ws-stage-blur {
   z-index: 3;
 }
 
-/* The edge, selection ring and corner dot are drawn in screen space (DesignPageChrome); in the world they would be stretched. */
-.frame.design-page .artboard-frame {
-  outline: none;
-  box-shadow: none;
-}
-
 .canvas-chrome {
+  contain: strict;
   user-select: none;
   -webkit-user-select: none;
   position: absolute;
@@ -4330,10 +4329,9 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .page-layer {
+  /* Placed and sized by PageStage: bigger than the screen, moved with a transform while the camera pans. */
+  contain: strict;
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
   pointer-events: none;
 }
 
@@ -4418,10 +4416,22 @@ html[data-theme="dark"] .ws-stage-blur {
   cursor: grab;
 }
 
-.design-page-shield {
+/* A Design page in the world is only a transparent box (hit area and layout): painting, rounding and clipping of the
+   page are done by the page layer, and its edge, ring and label in screen space (DesignPageChrome). Nothing in here is
+   painted, so it costs the compositor nothing however far the canvas is zoomed. */
+.design-page-empty {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  display: grid;
+  place-items: center;
+  background: #ffffff;
+  border-radius: var(--radius-control);
+  color: #737373;
+}
+
+/* While a page is being photographed it has no picture yet: its box shows as a white card behind the loader. */
+.dp-chrome[data-loading="1"] .dp-edge {
+  background: #ffffff;
 }
 
 
@@ -6093,4 +6103,74 @@ html[data-theme="dark"] .ws-stage-blur {
   border-top: 1px solid rgba(15, 15, 15, 0.08);
   line-height: 1.5;
   white-space: pre;
+}
+
+/* Loading indicator of a page being photographed: four dots lifting one after another, like piano keys. */
+.dp-loader {
+  position: absolute;
+  left: var(--lx, 50%);
+  top: var(--ly, 50%);
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.dp-loader i,
+.dp-busy i {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+  animation: dp-piano 1.1s ease-in-out infinite;
+}
+
+.dp-loader {
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.dp-loader i {
+  width: 12px;
+  height: 12px;
+}
+
+.dp-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  opacity: 0.55;
+}
+
+.dp-busy i {
+  width: 4px;
+  height: 4px;
+}
+
+.dp-loader i:nth-child(2),
+.dp-busy i:nth-child(2) {
+  animation-delay: 0.14s;
+}
+
+.dp-loader i:nth-child(3),
+.dp-busy i:nth-child(3) {
+  animation-delay: 0.28s;
+}
+
+.dp-loader i:nth-child(4),
+.dp-busy i:nth-child(4) {
+  animation-delay: 0.42s;
+}
+
+@keyframes dp-piano {
+  0%,
+  55%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.25;
+  }
+  25% {
+    transform: translateY(-10px);
+    opacity: 1;
+  }
 }

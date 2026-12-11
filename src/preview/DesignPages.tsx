@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties, type PointerEvent } from "react";
 import { Icon } from "../icons";
-import { PageEngine, type PageCamera } from "./pageEngine";
+import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
+import { PageStage } from "./pageStage";
+import { SceneEngine, pageSignature } from "../scene/sceneEngine";
+import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from "./paintTiming";
 import type { DesignBox, PlacedFrame } from "./frames";
 
 const MIN_SIZE = 160;
@@ -20,6 +23,8 @@ interface DesignPageChromeProps {
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
 export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChromeProps) {
+  // Re-render when a page starts or finishes loading, to show or hide its indicator.
+  useSyncExternalStore(subscribePageStatus, pageStatusVersion);
   const box = useRef<HTMLDivElement>(null);
   const size = useRef({ width: 0, height: 0 });
   // Frame elements and the last values written to each label, so a pan only writes the transform.
@@ -54,6 +59,15 @@ export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChrom
       chrome.style.display = visible ? "" : "none";
       if (!visible) return;
       chrome.style.transform = `translate(${x}px, ${y}px)`;
+      // The loading indicator sits in the middle of the part of the page that is on screen, not of the whole page.
+      if (chrome.dataset.loading === "1") {
+        const left = Math.max(x, 0);
+        const right = Math.min(x + w, size.current.width);
+        const top = Math.max(y, 0);
+        const bottom = Math.min(y + h, size.current.height);
+        chrome.style.setProperty("--lx", `${(left + right) / 2 - x}px`);
+        chrome.style.setProperty("--ly", `${(top + bottom) / 2 - y}px`);
+      }
       if (w !== entry.w || h !== entry.h || view.scale !== entry.zoom) {
         entry.w = w;
         entry.h = h;
@@ -94,12 +108,29 @@ export function DesignPageChrome({ items, selectedKey, camera }: DesignPageChrom
     <div ref={box} className="dp-chrome-layer">
       {items.map((item) => {
         const selected = item.key === selectedKey;
+        const status = pageStatusOf(item.key);
         return (
-          <div key={item.key} data-chrome={item.key} className={selected ? "dp-chrome selected" : "dp-chrome"}>
+          <div key={item.key} data-chrome={item.key} data-loading={status === "loading" ? "1" : undefined} className={selected ? "dp-chrome selected" : "dp-chrome"}>
             <div className="dp-edge" />
+            {status === "loading" && (
+              <div className="dp-loader" role="status" aria-label="Memuat halaman">
+                <i />
+                <i />
+                <i />
+                <i />
+              </div>
+            )}
             <div className="dp-label">
               <Icon name="file" size={14} />
               <span className="dp-name">{item.page}</span>
+              {status === "detail" && (
+                <span className="dp-busy" role="status" aria-label="Menyiapkan detail" title="Menyiapkan detail untuk zoom">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
               {selected && (
                 <span className="dp-dims">
                   {Math.round(item.width)}×{Math.round(item.height)}
@@ -225,19 +256,16 @@ function DesignPage({ item, html, selected, panning, onSelect, onBox }: DesignPa
     <div
       ref={root}
       data-key={item.key}
-      className={selected ? "frame artboard design-page selected" : "frame artboard design-page"}
+      className={selected ? "frame design-page selected" : "frame design-page"}
       style={vars}
       onPointerDown={(event) => begin(event, "move")}
     >
-      <div className="artboard-frame frame-body">
-        {html === undefined && (
-          <div className="empty">
-            <h3>Halaman tidak bisa dibaca</h3>
-          </div>
-        )}
-      </div>
-      {/* WebKit sends wheel events to an iframe even with pointer-events: none, so scrolling over a page would not pan the canvas. */}
-      <div className="design-page-shield" />
+      {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout. */}
+      {html === undefined && (
+        <div className="design-page-empty">
+          <h3>Halaman tidak bisa dibaca</h3>
+        </div>
+      )}
       <div className="frame-resize bottom" onPointerDown={(event) => begin(event, "bottom")} />
       <div className="frame-resize corner" onPointerDown={(event) => begin(event, "corner")} />
     </div>
@@ -250,47 +278,123 @@ interface PageLayerProps {
   camera: PageCamera;
 }
 
+type Decision = { sig: string; drawable: boolean };
+
 /**
- * Draws the pages. They are pictures (see pageEngine.ts), painted on one canvas in screen space under the labels, so a pan
- * or zoom never has to move a live document.
+ * Draws the pages, as pictures or from their structure, never as live documents:
+ * - a page is first read from its DOM and drawn in WebGL (scene mode: sharp at any zoom, nothing to photograph);
+ * - a page that uses CSS the reader cannot reproduce faithfully is photographed by the native side instead (snapshot mode),
+ *   so what the Design canvas shows always matches what the live page shows.
+ * The two engines each own a canvas; the canvases are stacked.
  */
 export function PageLayer({ items, htmls, camera }: PageLayerProps) {
+  const mode = pagesMode();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<PageEngine | null>(null);
+  const engines = useRef<{ snap: PageEngine | null; scene: SceneEngine | null }>({ snap: null, scene: null });
+  const decisions = useRef(new Map<string, Decision>());
+  const specs = useRef<PageSpec[]>([]);
   const latestCamera = useRef(camera);
   latestCamera.current = camera;
 
+  // Sends each page to the engine that draws it.
+  const apply = () => {
+    const { snap, scene } = engines.current;
+    const toScene: PageSpec[] = [];
+    const toSnap: PageSpec[] = [];
+    for (const spec of specs.current) {
+      if (mode === "snapshot") toSnap.push(spec);
+      else if (mode === "scene") toScene.push(spec);
+      else {
+        const decision = decisions.current.get(spec.key);
+        const current = decision?.sig === pageSignature(spec);
+        if (current && decision?.drawable) toScene.push(spec);
+        else if (current) toSnap.push(spec);
+        else {
+          // Not decided for this version of the page yet: the scene engine decides, and a page that was photographed keeps
+          // its photograph in the meantime.
+          toScene.push(spec);
+          if (decision && !decision.drawable) toSnap.push(spec);
+        }
+      }
+    }
+    scene?.setPages(toScene);
+    snap?.setPages(toSnap);
+    // With no pages at all the canvas is taken off screen: a full-screen layer less for the compositor to blend every frame.
+    if (canvas.current) canvas.current.style.display = specs.current.length ? "" : "none";
+  };
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+
   useEffect(() => {
-    const element = canvas.current;
-    if (!element) return;
-    // The canvas hands over a fresh camera object on every render; the engine reads whichever is current.
-    const live: PageCamera = {
+    // The canvas hands over a fresh camera object on every render; read whichever is current.
+    const raw: PageCamera = {
       latest: { get current() { return latestCamera.current.latest.current; } },
       subscribe: (listener) => latestCamera.current.subscribe(listener),
     };
+    let stageRef: PageStage | null = null;
+    let offStage: (() => void) | null = null;
+    let stopMoveListener: (() => void) | null = null;
     try {
-      engine.current = new PageEngine(element, live);
+      const element = canvas.current;
+      if (!element) return;
+      // One canvas for every page: the snapshot layer and the scene layer paint into it in turn.
+      const stage = new PageStage(element, raw);
+      stageRef = stage;
+      // The engines see the camera the canvas was drawn for (a pan only moves the canvas), and still hear every step.
+      const live: PageCamera = {
+        latest: { get current() { return stage.view; } },
+        subscribe: raw.subscribe,
+      };
+      // The one place that decides what to do with a camera step: move the canvas, or draw it again.
+      offStage = raw.subscribe((view) => stage.onCamera(view));
+      window.addEventListener("design-page-move", stage.draw);
+      stopMoveListener = () => window.removeEventListener("design-page-move", stage.draw);
+      if (mode !== "scene") engines.current.snap = new PageEngine(element, live, stage);
+      if (mode !== "snapshot") {
+        engines.current.scene = new SceneEngine(
+          element,
+          live,
+          stage,
+          (key, sig, drawable) => {
+            const known = decisions.current.get(key);
+            if (known && known.sig === sig && known.drawable === drawable) return;
+            decisions.current.set(key, { sig, drawable });
+            applyRef.current();
+          },
+          mode === "scene",
+        );
+      }
     } catch (error) {
       console.warn("Page layer unavailable:", error);
     }
+    applyRef.current();
     return () => {
-      engine.current?.dispose();
-      engine.current = null;
+      offStage?.();
+      stopMoveListener?.();
+      stageRef?.dispose();
+      engines.current.snap?.dispose();
+      engines.current.scene?.dispose();
+      engines.current = { snap: null, scene: null };
     };
+    // The mode is read once per load (the debug panel reloads to change it).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    engine.current?.setPages(
-      items.map((item) => ({
-        key: item.key,
-        html: item.page === undefined ? undefined : htmls[item.page],
-        x: item.x,
-        y: item.y,
-        width: item.width,
-        height: item.height,
-      })),
-    );
+    specs.current = items.map((item) => ({
+      key: item.key,
+      html: item.page === undefined ? undefined : htmls[item.page],
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+    }));
+    applyRef.current();
   }, [items, htmls]);
 
-  return <canvas ref={canvas} className="page-layer" aria-hidden="true" />;
+  return (
+    <>
+      <canvas ref={canvas} className="page-layer" aria-hidden="true" />
+    </>
+  );
 }

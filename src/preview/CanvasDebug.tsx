@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { paintTiming, pageStats } from "./paintTiming";
+import { paintTiming, pageStats, pagesMode } from "./paintTiming";
 
 interface View {
   x: number;
@@ -34,7 +34,8 @@ const stamp = () => {
 };
 
 /** What the page layer holds as textures, for the log. */
-const textures = () => `tex=${(pageStats.bytes / 1048576).toFixed(0)}MB(${pageStats.pictures}p+${pageStats.tiles}t)`;
+const textures = () =>
+  `tex=${((pageStats.bytes + pageStats.sceneBytes) / 1048576).toFixed(0)}MB(${pageStats.pictures}p+${pageStats.tiles}t+${pageStats.scenes}s)`;
 
 interface Burst {
   kind: "pan" | "zoom";
@@ -66,6 +67,7 @@ const stats = (frames: number[]) => {
  * transform mode). Copy puts the whole log on the clipboard so it can be pasted into a bug report.
  */
 export function CanvasDebug({ latest }: CanvasDebugProps) {
+  const enabled = localStorage.getItem("kanvas.debug") !== "0";
   const [fps, setFps] = useState(0);
   const [mode, setMode] = useState("idle");
   const [lines, setLines] = useState<string[]>([]);
@@ -224,6 +226,8 @@ export function CanvasDebug({ latest }: CanvasDebugProps) {
     localStorage.setItem(HIDDEN_KEY, next ? "1" : "0");
   };
 
+  if (!enabled) return null;
+
   return (
     <div className={hidden ? "canvas-debug collapsed" : "canvas-debug"}>
       <div className="canvas-debug-head">
@@ -232,6 +236,16 @@ export function CanvasDebug({ latest }: CanvasDebugProps) {
         <span className="canvas-debug-spacer" />
         {!hidden && (
           <>
+            <button
+              type="button"
+              onClick={() => {
+                localStorage.setItem("kanvas.pages", { auto: "snapshot", snapshot: "scene", scene: "auto" }[pagesMode()]);
+                location.reload();
+              }}
+              title="Cara halaman digambar: snapshot atau scene (dibaca dari DOM)"
+            >
+              {pagesMode()}
+            </button>
             <button type="button" onClick={copy}>
               {copied ? "Disalin!" : "Copy"}
             </button>

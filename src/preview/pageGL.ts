@@ -129,11 +129,13 @@ export class PageGL {
     this.view = { width, height };
   }
 
+  /** Gets the context ready to draw into the shared canvas (the stage has cleared it). */
   begin() {
     const { gl } = this;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    // The canvas is shared with the scene layer, which draws through a vertex array of its own.
+    gl.bindVertexArray(null);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.program);
     gl.uniform2f(this.uniforms.view, this.view.width, this.view.height);
     gl.activeTexture(gl.TEXTURE0);
@@ -170,7 +172,7 @@ export class PageGL {
    * Makes a texture of `bitmap` in strips, one a frame, so a page-sized picture never holds the main thread for a whole
    * upload. Resolves with null if `abandon()` turns true part way (the half-made texture is freed).
    */
-  async upload(bitmap: ImageBitmap, mips: boolean, abandon: () => boolean): Promise<PageTexture | null> {
+  async upload(bitmap: ImageBitmap, mips: boolean, abandon: () => boolean, pause?: () => boolean): Promise<PageTexture | null> {
     const { gl } = this;
     const { width, height } = bitmap;
     const levels = mips ? Math.floor(Math.log2(Math.max(width, height))) + 1 : 1;
@@ -184,6 +186,8 @@ export class PageGL {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const rows = Math.max(32, Math.floor(STRIP_PIXELS / width));
     for (let y = 0; y < height; y += rows) {
+      // While the canvas is being moved, the next strip waits (a strip is a few milliseconds that would land in a frame).
+      for (let waited = 0; pause?.() && waited < 120; waited++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const h = Math.min(rows, height - y);
       const strip = h === height ? bitmap : await createImageBitmap(bitmap, 0, y, width, h);
       if (abandon()) {
