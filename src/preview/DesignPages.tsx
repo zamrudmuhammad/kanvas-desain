@@ -72,6 +72,8 @@ export function DesignPageFrames({ items, selectedKey, camera }: DesignPageFrame
       el.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
       // Too small to read: the bar's contents are not drawn.
       el.dataset.tiny = z < 0.16 ? "1" : "";
+      // No room for both the address and the device button (a phone-wide frame): the address goes.
+      el.dataset.narrow = w < 560 ? "1" : "";
     });
   };
 

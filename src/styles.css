@@ -6340,6 +6340,15 @@ body:has(.canvas.moving) .design-composer-tray {
   color: #525252;
 }
 
+/* The selected frame has the device button over the right end of its bar: the address stops short of it, or goes if the frame is narrow. */
+.dp-frame.selected .dp-frame-bar {
+  padding-right: 210px;
+}
+
+.dp-frame.selected[data-narrow="1"] .dp-frame-path {
+  visibility: hidden;
+}
+
 .dp-frame[data-tiny="1"] .dp-frame-bar > * {
   visibility: hidden;
 }
