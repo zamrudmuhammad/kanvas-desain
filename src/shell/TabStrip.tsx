@@ -76,9 +76,14 @@ export function TabStrip({
         )}
         {title && <ActivityDots running={running} />}
       </div>
-      <div className="tabstrip-tools">
-        {modeSwitch && <div className="tabstrip-mode">{modeSwitch}</div>}
-        <div className="tabstrip-slot" ref={toolsRef} />
+      {/* Tauri's drag region is per element, not inherited: every wrapper that fills space in the bar carries it (the buttons inside do not). */}
+      <div className="tabstrip-tools" data-tauri-drag-region>
+        {modeSwitch && (
+          <div className="tabstrip-mode" data-tauri-drag-region>
+            {modeSwitch}
+          </div>
+        )}
+        <div className="tabstrip-slot" ref={toolsRef} data-tauri-drag-region />
       </div>
     </header>
   );
