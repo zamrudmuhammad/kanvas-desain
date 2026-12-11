@@ -26,6 +26,8 @@ import { ChatResizer } from "./chat/ChatResizer";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, autoPlace, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
+import { PageRail } from "./preview/PageRail";
+import { usePageThumbs } from "./preview/pageThumbs";
 import { usePageHeights } from "./preview/pageHeights";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
@@ -524,6 +526,15 @@ export default function App() {
     [designWidths, frames.store.design, pageHeights, designScene.frames],
   );
   const designPlaced = designLaid.items;
+  /** A small picture of each page for the rail, made once its height is known. */
+  const thumbPages = useMemo(
+    () =>
+      designPlaced
+        .filter((item) => item.page !== undefined && pageHeights[item.key] !== undefined)
+        .map((item) => ({ key: item.key, html: preview.htmls[item.page as string], width: item.width, height: item.height })),
+    [designPlaced, pageHeights, preview.htmls],
+  );
+  const pageThumbs = usePageThumbs(thumbPages);
   // A page is put somewhere once, and keeps it: adding another later does not move it.
   const freshKey = designLaid.fresh.map((f) => `${f.key}@${f.x},${f.y}`).join("|");
   useEffect(() => {
@@ -992,6 +1003,7 @@ export default function App() {
             style={{ ["--chat-w" as string]: `${chatWidth}px` }}
           >
             {canvasMode === "frame" ? (
+              <>
               <Canvas
                 ref={canvas}
                 leftInset={24}
@@ -1292,11 +1304,24 @@ export default function App() {
                   onHover={hoverDesignPage}
                 />
               </Canvas>
+              <PageRail
+                pages={designPlaced}
+                activeKey={designPageKey}
+                thumbs={pageThumbs}
+                onSelect={(key) => {
+                  const page = designPlaced.find((item) => item.key === key);
+                  setDesignPageKey(key);
+                  setDesignSelection([]);
+                  if (page) canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
+                }}
+              />
+              </>
             ) : (
               <WebStudio
                 placed={placed}
                 toolbarTarget={toolbarSlot}
                 htmls={preview.htmls}
+                thumbs={pageThumbs}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
                 annotateOpen={annotateOpen}
