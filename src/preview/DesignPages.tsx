@@ -317,7 +317,6 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth }: Design
                 ))}
               </div>
             )}
-            {selected && <div className="dp-ring" />}
           </div>
         );
       })}

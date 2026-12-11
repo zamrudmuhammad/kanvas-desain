@@ -4432,27 +4432,7 @@ html[data-theme="dark"] .ws-stage-blur {
   box-sizing: border-box;
   /* Same corner radius as the page's frame, at the current zoom. */
   border-radius: calc(var(--radius-control) * var(--zs, 1));
-  box-shadow: 0 0 0 1px rgba(15, 15, 15, 0.1);
-}
-
-.dp-ring {
-  position: absolute;
-  /* Around the whole frame: 44 world pixels above the page and 6 on the other sides, plus the 3px the ring sits outside. */
-  inset: calc(var(--zs, 1) * -50px - 3px) calc(var(--zs, 1) * -6px - 3px) calc(var(--zs, 1) * -6px - 3px);
-  border: 2px solid #a3a3a3;
-  border-radius: calc(16px * var(--zs, 1) + 3px);
-}
-
-.dp-corner {
-  position: absolute;
-  right: -6px;
-  bottom: -6px;
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  border: 1.5px solid #a3a3a3;
-  border-radius: 50%;
-  background: #ffffff;
+  /* No stroke of ours around the page: the frame is its edge. (The element stays: it is the white card behind the loader.) */
 }
 
 .frame.design-page {
