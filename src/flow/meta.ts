@@ -7,6 +7,7 @@
  *   <meta name="kanvas:order" content="2">                      its place in the flow
  *   <meta name="kanvas:device" content="mobile">                mobile | tablet | laptop | desktop (apps and sites)
  *   <meta name="kanvas:role" content="home">                    the page the flow revolves around (home, dashboard, landing): it sits in the middle, the rest around it
+ *   <meta name="kanvas:states" content="default, menu-open, loading, empty, error">   the states the page defines (values of body[data-state]), see states.ts
  *   <meta name="kanvas:size" content="a4">                      exact size (slides, documents, social, banners): a preset name (see presets.ts) or 1920x1080
  */
 
@@ -27,6 +28,8 @@ export interface PageMeta {
   section?: string;
   kind?: SectionKind;
   order?: number;
+  /** The states the page defines, in the order the page lists them. */
+  states?: string[];
   /** `home` marks the page everything else leads from. */
   role?: "home";
   device?: DesignDevice;
@@ -52,6 +55,10 @@ export function parsePageMeta(html: string | undefined): PageMeta {
   return {
     section: metaContent(html, "section"),
     kind: KINDS.find((item) => item === kind),
+    states: metaContent(html, "states")
+      ?.split(/[,\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean),
     role: /^(home|hub|main)$/i.test(metaContent(html, "role") ?? "") ? "home" : undefined,
     order: Number.isFinite(order) && metaContent(html, "order") !== undefined ? order : undefined,
     device: DESIGN_DEVICES.find((item) => item.id === device),

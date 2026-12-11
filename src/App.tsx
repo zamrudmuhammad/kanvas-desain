@@ -27,11 +27,11 @@ import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
 import { buildEdges, checkFlow, describeProject } from "./flow/graph";
-import { DESIGN_RULES, rebuildPrompt } from "./flow/instructions";
+import { DESIGN_RULES, QUICK_ACTIONS, rebuildPrompt } from "./flow/instructions";
 import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
-import { PRESENTABLE } from "./flow/meta";
+import { parsePageMeta, PRESENTABLE } from "./flow/meta";
 import { useComposerDock } from "./design/useComposerDock";
 import { buildNewPage } from "./flow/newPage";
 import { buildSections, exactSizes, layoutSections, type Links } from "./flow/sections";
@@ -675,6 +675,7 @@ export default function App() {
         y: item.y,
         width: item.width,
         height: item.height,
+        states: item.page ? parsePageMeta(preview.htmls[item.page]).states : undefined,
         spots: (item.page && preview.htmls[item.page] !== undefined ? knownMeasure(preview.htmls[item.page], item.width, exact[item.key]?.height, pageStamps[item.key])?.spots : undefined) ?? [],
       })),
     // The measurements arrive with `pageHeights`.
@@ -896,6 +897,11 @@ export default function App() {
       }
       setActiveKey(item.section.pages[0] ?? null);
       setCanvasMode("live");
+    },
+    onQuickAction: (id: string, actionId: string) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      const action = QUICK_ACTIONS.find((entry) => entry.id === actionId);
+      if (item && action) dispatchSendOrSteer("send", action.prompt(item.section.name));
     },
     onRebuild: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);

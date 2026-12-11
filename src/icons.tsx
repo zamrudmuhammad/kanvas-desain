@@ -43,6 +43,7 @@ const PATHS = {
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
   cornerUpRight: "M15 14l5-5-5-5M4 20v-7a4 4 0 0 1 4-4h12",
   play: "M7 4l13 8-13 8z",
+  zap: "M13 2L4 14h7l-1 8 9-12h-7z",
   post: "M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M9 8.5h.01",
   layout: "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z",
   alert: "M12 3l10 18H2zM12 10v5M12 18h.01",

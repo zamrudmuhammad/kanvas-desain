@@ -19,6 +19,8 @@ export const DESIGN_RULES = `HOW DESIGN WORKS IN THIS APP (follow it on every tu
 - Slides, documents and social carousels: one slide, page or post per file at a fixed size, no scrolling (content must fit inside the size, the rest is cut off), no links needed. The app walks them in the order given by kanvas:order and can present them full screen. A multi-page document is one file per page, in the same section. Carousel posts are separate files in one social section.
 - Banners: each size is its own file in the same section, no links.
 - One project can hold several designs. The PROJECT MAP below lists every one of them. When the user asks for a different app, site, deck or banner set, start a NEW section (new name, new file prefix, order from 1). When the user refers to an earlier design (by its name, its topic, or "the first app"), find its section in the map and edit those files; new screens for it join the SAME section with the next order number. Never put a page of one design into another design's section.
+- Motion: make screens feel alive with plain CSS (no libraries, no JS needed): transitions on hover, press and focus for every button, card, tab, row and input (120–200 ms, ease-out; a press shrinks to about scale(.97)); a short staggered fade-up of the main blocks when the page opens; skeleton shimmer for loading; smooth open and close of menus, sheets and modals. Animate transform and opacity only. Wrap all motion in @media (prefers-reduced-motion: no-preference) so it stays off for people who ask for less.
+- States: a state is how a page looks in a situation: a menu or modal open, loading, empty, error, success, a tab or filter chosen. Build states INSIDE the page's own html and css, not as extra files. The state is the value of data-state on <body> (default is "default"); style each one with plain css, for example body[data-state="loading"] .list { opacity: .4 } and body[data-state="empty"] .empty-view { display: block }. The app sets the state for you, so write NO script for it: data-set-state="menu-open" on any element sets that state, data-toggle-state="menu-open" toggles it, <a href="#empty"> sets the state "empty", and <a href="orders.html#empty"> opens another page already in the state "empty". List every state a page defines in <meta name="kanvas:states" content="default, menu-open, loading, empty, error"> (only the states the page really has). Make states reachable from the prototype: a button opens the menu, a form submit goes to the success state, a retry leaves the error state. Prefer a state for anything that changes a screen without leaving it, and a link only for going to another screen.
 - After writing pages, read FLOW ISSUES in the map and fix them (broken links, pages nothing links to, pages that lead nowhere).`;
 
 
@@ -52,3 +54,38 @@ Do this, in order:
 4. Do not change the visual design, copy or colours: only tags, links, navigation and missing screens.
 5. Finish with 3 lines at most: what you fixed, what you added, anything you were unsure about.`;
 }
+
+
+/** The quick actions of a design's menu: each asks the agent for one kind of improvement and leaves everything else as it is. */
+export interface QuickAction {
+  id: string;
+  label: string;
+  hint: string;
+  prompt: (name: string) => string;
+}
+
+const KEEP = "Do not change layout, copy, colours or the links between pages, and do not touch other designs in the project.";
+
+export const QUICK_ACTIONS: QuickAction[] = [
+  {
+    id: "micro",
+    label: "Add micro-interactions",
+    hint: "Hover, press and focus feedback",
+    prompt: (name) =>
+      `Add micro-interactions to every page of the design "${name}". Read each page's html first. Give every button, card, tab, list row, input and link a clear hover, pressed and keyboard-focus response (120–200 ms, ease-out, press scale about .97, a small lift or tint on hover), make toggles, checkboxes and tabs animate when they change, and give icons a light touch of life where it fits the brand. Plain CSS only, animating transform and opacity, all of it inside @media (prefers-reduced-motion: no-preference). ${KEEP}`,
+  },
+  {
+    id: "motion",
+    label: "Add motion on open",
+    hint: "Entrances, skeletons, smooth sheets",
+    prompt: (name) =>
+      `Add motion to the design "${name}": when each page opens, its main blocks fade up one after another (staggered 40–80 ms, under 500 ms in total); lists and cards enter in sequence; anything that loads shows a skeleton shimmer; menus, sheets, dialogs and toasts open and close smoothly. Plain CSS only (transform and opacity), inside @media (prefers-reduced-motion: no-preference). The pictures on the Design canvas are taken as the page opens, so the page must look complete and correct once its motion has finished, and never start from an invisible state that only a script could undo. ${KEEP}`,
+  },
+  {
+    id: "states",
+    label: "Add states",
+    hint: "Loading, empty, error, open menus",
+    prompt: (name) =>
+      `Add the states the design "${name}" is missing, following the STATES rule: inside each page's own html and css, as values of data-state on <body>, with the app's data-set-state, data-toggle-state and #state links (no script of your own). For every page decide which of these really apply and build them: a menu, sheet or modal open; loading (skeleton); empty (nothing yet, with a clear next action); error (with retry); success after a form or action; a chosen tab, filter or selection. Wire them into the prototype so each one can be reached by pressing something real, and list them in <meta name="kanvas:states">. Where a state belongs to another page's action, link to it as page.html#state. Keep every page's default look, copy and existing links as they are, and do not touch other designs in the project.`,
+  },
+];

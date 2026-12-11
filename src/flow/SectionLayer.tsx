@@ -1,4 +1,7 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useDismiss } from "../chat/useDismiss";
+import { QUICK_ACTIONS } from "./instructions";
 import { Icon, type IconName } from "../icons";
 import type { PageCamera } from "../preview/pageEngine";
 import type { LaidSection } from "./sections";
@@ -24,13 +27,19 @@ interface SectionLayerProps {
   onFix: (id: string) => void;
   /** Ask the agent to re-check every page of the section and rebuild its prototype. */
   onRebuild: (id: string) => void;
+  /** Ask the agent for one of the quick actions (micro-interactions, motion, states) on a section. */
+  onQuickAction: (id: string, action: string) => void;
 }
 
 /**
  * Each design in the project as a named area on the canvas: a soft panel around its pages and, above it, its label (kind, name,
  * number of pages) with Play, Arrange and a flag when its flow has a problem. Dragging the label moves the whole section.
  */
-export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild }: SectionLayerProps) {
+export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild, onQuickAction }: SectionLayerProps) {
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLElement | null>(null);
+  useDismiss(menu !== null, menuRef, () => setMenu(null), buttonRef);
   const drag = useRef<{ id: string; x: number; y: number; scale: number; el: HTMLElement } | null>(null);
   const box = useCameraLayer<HTMLDivElement>(camera, (view: View, room) => {
     const layer = box.current;
@@ -105,6 +114,22 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
                     <Icon name="play" size={13} />
                   </button>
                 )}
+                {(section.kind === "app" || section.kind === "web") && (
+                  <button
+                    type="button"
+                    className={menu?.id === section.id ? "sec-btn sec-quick active" : "sec-btn sec-quick"}
+                    aria-haspopup="menu"
+                    aria-expanded={menu?.id === section.id}
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      buttonRef.current = event.currentTarget;
+                      setMenu((open) => (open?.id === section.id ? null : { id: section.id, x: rect.left, y: rect.bottom + 6 }));
+                    }}
+                  >
+                    <Icon name="zap" size={14} />
+                    <span>Quick actions</span>
+                  </button>
+                )}
                 {section.kind !== "banner" && (
                   <button type="button" className="sec-btn" data-tooltip="Rebuild the prototype with the agent" aria-label="Rebuild prototype" onClick={() => onRebuild(section.id)}>
                     <Icon name="sparkle" size={14} />
@@ -118,6 +143,27 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
           </div>
         );
       })}
+      {menu &&
+        createPortal(
+          <div ref={menuRef} className="sec-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+            {QUICK_ACTIONS.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                role="menuitem"
+                className="sec-menu-item"
+                onClick={() => {
+                  setMenu(null);
+                  onQuickAction(menu.id, action.id);
+                }}
+              >
+                <span className="sec-menu-label">{action.label}</span>
+                <span className="sec-menu-hint">{action.hint}</span>
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

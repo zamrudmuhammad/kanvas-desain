@@ -17,6 +17,8 @@ export interface FlowPage {
   width: number;
   height: number;
   spots: Hotspot[];
+  /** The states the page says it defines (kanvas:states). */
+  states?: string[];
 }
 
 export interface FlowEdge {
@@ -128,7 +130,8 @@ export function describeProject(pages: FlowPage[], sections: Section[], issues: 
         else if (!own.some((entry) => entry.startsWith(baseOf(target.file)))) own.push(`${baseOf(target.file)}${spot.label ? ` ("${spot.label}")` : ""}`);
       }
       const leads = [own.length ? own.slice(0, 8).join(", ") : "", nav.size ? `nav bar: ${[...nav].slice(0, 8).join(", ")}` : ""].filter(Boolean).join("; ");
-      lines.push(`   ${position + 1}. ${page.file} (${Math.round(page.width)}×${Math.round(page.height)}) → ${leads || "no links"}`);
+      const states = page.states && page.states.length ? ` [states: ${page.states.join(", ")}]` : "";
+      lines.push(`   ${position + 1}. ${page.file} (${Math.round(page.width)}×${Math.round(page.height)})${states} → ${leads || "no links"}`);
     });
   });
   if (issues.length) {

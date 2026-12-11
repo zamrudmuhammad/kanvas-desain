@@ -7175,3 +7175,56 @@ body:has(.canvas.moving) .design-composer-tray {
 .mode-keep[hidden] {
   display: none;
 }
+
+/* A design's quick actions: a menu from the label's button, outside the zoomed canvas so it is always the same size. */
+.sec-quick {
+  gap: 6px;
+  padding: 0 11px;
+}
+
+.sec-quick.active {
+  background: #f4f4f5;
+}
+
+.sec-menu {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  min-width: 260px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.14),
+    0 0 0 1px rgba(0, 0, 0, 0.07);
+}
+
+.sec-menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #171717;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sec-menu-item:hover {
+  background: #f4f4f5;
+}
+
+.sec-menu-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sec-menu-hint {
+  color: #8a8a93;
+  font-size: 12px;
+}

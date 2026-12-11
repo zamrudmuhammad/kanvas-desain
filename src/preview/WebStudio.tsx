@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
 import { PageMap } from "./PageMap";
 import { StylesPanel } from "../design-system";
+import { stateOfLink, withStateRuntime } from "../flow/states";
 import { prepareFrameHtml } from "./motion";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
@@ -89,6 +90,8 @@ export function WebStudio({
   const [urlMenuOpen, setUrlMenuOpen] = useState(false);
   const [recentKeys, setRecentKeys] = useState<string[]>([]);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  /** The state a link asked for, to be given to the page it opens once that has loaded. */
+  const pendingState = useRef<string | undefined>(undefined);
   const urlFormRef = useRef<HTMLFormElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const viewTabsRef = useRef<HTMLDivElement>(null);
@@ -810,7 +813,7 @@ export function WebStudio({
                     ref={iframeRef}
                     key={`${active.key}:${reloadNonce}`}
                     title={active.page ?? "Preview"}
-                    srcDoc={prepareFrameHtml(activeHtml)}
+                    srcDoc={withStateRuntime(prepareFrameHtml(activeHtml))}
                     sandbox="allow-scripts allow-same-origin"
                     className="ws-iframe"
                     style={fixedSize ? { width: fixedSize.width, height: fixedSize.height, flex: "none", transform: `scale(${fixedScale})`, transformOrigin: "0 0" } : undefined}
@@ -821,11 +824,16 @@ export function WebStudio({
                       try {
                         const win = frame.contentWindow;
                         const doc = frame.contentDocument;
-                        if (win && win.location.href !== "about:srcdoc") {
+                        if (win && !win.location.href.startsWith("about:srcdoc")) {
                           setReloadNonce((n) => n + 1);
                           return;
                         }
                         if (!doc) return;
+                        // A link that came with a state (page.html#empty) opens the page already in it.
+                        if (pendingState.current !== undefined) {
+                          win?.postMessage({ kanvasState: pendingState.current }, "*");
+                          pendingState.current = undefined;
+                        }
                         doc.addEventListener("click", (event) => {
                           const target = (event.target as HTMLElement | null)?.closest("a");
                           if (!target) return;
@@ -838,7 +846,15 @@ export function WebStudio({
                               item.kind === "design" &&
                               item.page?.toLowerCase() === clean.toLowerCase(),
                           );
-                          if (pageMatch) onSelect(pageMatch.key);
+                          if (!pageMatch) return;
+                          const state = stateOfLink(href);
+                          if (pageMatch.key === active.key) {
+                            // The same page in another state: the page is already open.
+                            if (state !== undefined) frame.contentWindow?.postMessage({ kanvasState: state }, "*");
+                            return;
+                          }
+                          pendingState.current = state;
+                          onSelect(pageMatch.key);
                         });
                       } catch {
                         // ignore cross-origin access
