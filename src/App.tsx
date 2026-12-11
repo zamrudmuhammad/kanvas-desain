@@ -27,7 +27,7 @@ import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
 import { buildEdges, checkFlow, describeProject } from "./flow/graph";
-import { DESIGN_RULES } from "./flow/instructions";
+import { DESIGN_RULES, rebuildPrompt } from "./flow/instructions";
 import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
@@ -885,6 +885,19 @@ export default function App() {
       }
       setActiveKey(item.section.pages[0] ?? null);
       setCanvasMode("live");
+    },
+    onRebuild: (id: string) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      if (!item) return;
+      const pages = item.section.pages.flatMap((key) => {
+        const placed = designPlaced.find((entry) => entry.key === key);
+        const file = designItems.find((entry) => entry.key === key)?.page;
+        if (!placed || !file) return [];
+        const box = frames.store.design?.[key];
+        const chosen = box?.size ? `${Math.round(box.size.width)}×${Math.round(box.size.height)}` : box?.width ? `${Math.round(box.width)} wide` : undefined;
+        return [{ file, x: placed.x, y: placed.y, moved: box?.x !== undefined && box?.y !== undefined, chosen }];
+      });
+      dispatchSendOrSteer("send", rebuildPrompt(item.section.name, item.section.kind, pages));
     },
     onFix: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);

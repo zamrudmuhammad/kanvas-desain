@@ -20,3 +20,35 @@ export const DESIGN_RULES = `HOW DESIGN WORKS IN THIS APP (follow it on every tu
 - Banners: each size is its own file in the same section, no links.
 - One project can hold several designs. The PROJECT MAP below lists every one of them. When the user asks for a different app, site, deck or banner set, start a NEW section (new name, new file prefix, order from 1). When the user refers to an earlier design (by its name, its topic, or "the first app"), find its section in the map and edit those files; new screens for it join the SAME section with the next order number. Never put a page of one design into another design's section.
 - After writing pages, read FLOW ISSUES in the map and fix them (broken links, pages nothing links to, pages that lead nowhere).`;
+
+
+export interface RebuildPage {
+  file: string;
+  /** Where the page is on the canvas now. */
+  x: number;
+  y: number;
+  /** The user dragged it there. */
+  moved: boolean;
+  /** The size or width the user picked for it, if they picked one. */
+  chosen?: string;
+}
+
+/**
+ * The request behind a section's "Rebuild prototype" button: the agent re-reads every page of the design and makes its tags, links and
+ * navigation agree again, taking what the user has done on the canvas (moved pages, picked sizes) as intent, not as noise.
+ */
+export function rebuildPrompt(name: string, kind: string, pages: RebuildPage[]): string {
+  const where = pages.map((page) => `- ${page.file}: canvas (${Math.round(page.x)}, ${Math.round(page.y)})${page.moved ? ", moved by the user" : ""}${page.chosen ? `, size chosen by the user: ${page.chosen}` : ""}`).join("\n");
+  return `Rebuild the prototype of the design "${name}" (${kind}). Re-check EVERY page of this section, whatever was changed since you last looked (by you, by the user, or by hand).
+
+Where the pages are on the canvas right now:
+${where}
+The user may have dragged pages around: read how they are grouped and ordered (left to right, top to bottom, which sit near each other) as a hint of the flow they have in mind. Never write coordinates anywhere, and do not change a size the user chose.
+
+Do this, in order:
+1. Open every page file of this section and read its real HTML (the PROJECT MAP is a summary, not the source).
+2. Tags: every page has kanvas:section with exactly "${name}", kanvas:kind, a unique kanvas:order that follows the flow (1 … n, no gaps), and kanvas:device or kanvas:size. Exactly one page has kanvas:role="home" (apps and web): the one the flow starts from.
+3. Prototype: every button, tab, card and row that should lead somewhere is a real link to the right page; back buttons go back; every page is reachable from the home page and leads somewhere; the navigation bar is identical on every page with the current item highlighted. If a link points to a screen that should obviously exist but does not, create that page in the same section and the same style.
+4. Do not change the visual design, copy or colours: only tags, links, navigation and missing screens.
+5. Finish with 3 lines at most: what you fixed, what you added, anything you were unsure about.`;
+}

@@ -22,13 +22,15 @@ interface SectionLayerProps {
   onArrange: (id: string) => void;
   onPlay: (id: string) => void;
   onFix: (id: string) => void;
+  /** Ask the agent to re-check every page of the section and rebuild its prototype. */
+  onRebuild: (id: string) => void;
 }
 
 /**
  * Each design in the project as a named area on the canvas: a soft panel around its pages and, above it, its label (kind, name,
  * number of pages) with Play, Arrange and a flag when its flow has a problem. Dragging the label moves the whole section.
  */
-export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix }: SectionLayerProps) {
+export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild }: SectionLayerProps) {
   const drag = useRef<{ id: string; x: number; y: number; scale: number; el: HTMLElement } | null>(null);
   const box = useCameraLayer<HTMLDivElement>(camera, (view: View, room) => {
     const layer = box.current;
@@ -101,6 +103,11 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
                 {section.kind !== "banner" && (
                   <button type="button" className="sec-btn" data-tooltip={PRESENTABLE.includes(section.kind) ? "Present" : "Play prototype"} aria-label="Play" onClick={() => onPlay(section.id)}>
                     <Icon name="play" size={13} />
+                  </button>
+                )}
+                {section.kind !== "banner" && (
+                  <button type="button" className="sec-btn" data-tooltip="Rebuild the prototype with the agent" aria-label="Rebuild prototype" onClick={() => onRebuild(section.id)}>
+                    <Icon name="sparkle" size={14} />
                   </button>
                 )}
                 <button type="button" className="sec-btn" data-tooltip="Arrange pages in order" aria-label="Arrange" onClick={() => onArrange(section.id)}>
