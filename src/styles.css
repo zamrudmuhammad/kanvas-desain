@@ -7069,20 +7069,21 @@ body:has(.canvas.moving) .design-composer-tray {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  padding: 4px 0 2px;
+  padding: 6px 0 2px;
 }
 
 .sz-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 2px;
+  display: grid;
+  grid-template-rows: 34px 16px 14px;
+  justify-items: center;
+  align-content: center;
+  row-gap: 4px;
+  height: 90px;
   min-width: 0;
-  padding: 10px 4px 8px;
+  padding: 0 6px;
   border: 0;
   border-radius: 12px;
-  background: #f4f4f5;
+  background: #f2f2f4;
   color: #171717;
   font: inherit;
   cursor: pointer;
@@ -7104,7 +7105,6 @@ body:has(.canvas.moving) .design-composer-tray {
   justify-content: center;
   width: 34px;
   height: 34px;
-  margin-bottom: 4px;
 }
 
 .sz-glyph span {
@@ -7119,15 +7119,16 @@ body:has(.canvas.moving) .design-composer-tray {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 16px;
 }
 
 .sz-note {
   color: #9a9aa3;
   font-size: 11px;
-  line-height: 1.2;
+  line-height: 14px;
+  white-space: nowrap;
 }
 
 /* The popovers that hold a size picker are only a place for it: the picker is its own card. */
@@ -7144,19 +7145,6 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .dp-bar-slot .sz-pop {
   right: 0;
-}
-
-.sz-name {
-  white-space: normal;
-  text-align: center;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.sz-name {
-  font-size: 11.5px;
-  overflow-wrap: anywhere;
 }
 
 /* Two columns of groups, each group a card-width block with air between them. */

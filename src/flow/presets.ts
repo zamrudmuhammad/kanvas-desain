@@ -29,6 +29,8 @@ export interface SizePreset {
   ratio?: string;
   width: number;
   height: number;
+  /** False for sizes a page can still name but the pickers do not list. */
+  listed?: boolean;
 }
 
 export const SIZE_GROUPS: { id: SizeGroup; label: string }[] = [
@@ -48,11 +50,11 @@ export const SIZE_GROUPS: { id: SizeGroup; label: string }[] = [
 export const SIZE_PRESETS: SizePreset[] = [
   // Presentation first: where two sizes are the same numbers, the first one is what a size is called.
   { id: "slide-16-9", group: "presentation", label: "Slide", kind: "slides", ratio: "16:9", width: 1920, height: 1080 },
-  { id: "slide-16-9-hd", group: "presentation", label: "Slide HD", kind: "slides", ratio: "16:9", width: 1280, height: 720 },
-  { id: "slide-4-3", group: "presentation", label: "Slide", kind: "slides", ratio: "4:3", width: 1024, height: 768 },
-  { id: "slide-16-10", group: "presentation", label: "Slide", kind: "slides", ratio: "16:10", width: 1440, height: 900 },
+  { id: "slide-16-9-hd", group: "presentation", label: "Slide HD", kind: "slides", ratio: "16:9", width: 1280, height: 720, listed: false },
+  { id: "slide-4-3", group: "presentation", label: "Slide", kind: "slides", ratio: "4:3", width: 1024, height: 768, listed: false },
+  { id: "slide-16-10", group: "presentation", label: "Slide", kind: "slides", ratio: "16:10", width: 1440, height: 900, listed: false },
   { id: "a4", group: "document", label: "A4", kind: "document", width: 794, height: 1123 },
-  { id: "a4-landscape", group: "document", label: "A4 landscape", kind: "document", width: 1123, height: 794 },
+  { id: "a4-landscape", group: "document", label: "A4 Wide", kind: "document", width: 1123, height: 794 },
   { id: "a5", group: "document", label: "A5", kind: "document", width: 559, height: 794 },
   { id: "letter", group: "document", label: "US Letter", kind: "document", width: 816, height: 1056 },
   { id: "instagram-post", group: "instagram", label: "Post", kind: "social", ratio: "1:1", width: 1080, height: 1080 },
@@ -63,7 +65,7 @@ export const SIZE_PRESETS: SizePreset[] = [
   { id: "youtube-thumbnail", group: "youtube", label: "Thumbnail", kind: "social", ratio: "16:9", width: 1280, height: 720 },
   { id: "youtube-short", group: "youtube", label: "Short", kind: "social", ratio: "9:16", width: 1080, height: 1920 },
   { id: "linkedin-post", group: "linkedin", label: "Post", kind: "social", ratio: "1:1", width: 1200, height: 1200 },
-  { id: "linkedin-og", group: "linkedin", label: "Banner / OG", kind: "social", ratio: "1.91:1", width: 1200, height: 628 },
+  { id: "linkedin-og", group: "linkedin", label: "Banner", kind: "social", ratio: "1.91:1", width: 1200, height: 628 },
   { id: "x-post", group: "x", label: "Post", kind: "social", ratio: "16:9", width: 1600, height: 900 },
   { id: "facebook-post", group: "facebook", label: "Post", kind: "social", ratio: "1.91:1", width: 1200, height: 630 },
   { id: "facebook-story", group: "facebook", label: "Story", kind: "social", ratio: "9:16", width: 1080, height: 1920 },
@@ -75,8 +77,8 @@ export const SIZE_PRESETS: SizePreset[] = [
   { id: "ratio-2-3", group: "standard", label: "2:3", kind: "social", ratio: "2:3", width: 1000, height: 1500 },
   { id: "ratio-21-9", group: "standard", label: "21:9", kind: "social", ratio: "21:9", width: 2520, height: 1080 },
   { id: "leaderboard", group: "ads", label: "Leaderboard", kind: "banner", width: 728, height: 90 },
-  { id: "medium-rectangle", group: "ads", label: "Medium Rectangle", kind: "banner", width: 300, height: 250 },
-  { id: "skyscraper", group: "ads", label: "Wide Skyscraper", kind: "banner", width: 160, height: 600 },
+  { id: "medium-rectangle", group: "ads", label: "Medium Rect.", kind: "banner", width: 300, height: 250 },
+  { id: "skyscraper", group: "ads", label: "Skyscraper", kind: "banner", width: 160, height: 600 },
   { id: "billboard", group: "ads", label: "Billboard", kind: "banner", width: 970, height: 250 },
 ];
 

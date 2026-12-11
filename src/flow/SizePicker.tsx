@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "../icons";
-import { SIZE_GROUPS, SIZE_PRESETS, type SizeGroup, type SizePreset } from "./presets";
+import { presetOfSize, SIZE_GROUPS, SIZE_PRESETS, type SizeGroup, type SizePreset } from "./presets";
 
 export interface PickedSize {
   id?: string;
@@ -126,8 +126,11 @@ export function SizePicker({ onPick, current, devices = true }: SizePickerProps)
     if (valid) onPick({ name: "Custom", width: Math.round(width), height: Math.round(height) });
   };
 
+  // Sizes that are the same numbers under two names (a slide and a video) mark only the first one.
+  const currentId = current ? presetOfSize(current.width, current.height)?.id : undefined;
   const tile = (key: string, pick: PickedSize, name: string, note: string) => {
-    const on = current !== undefined && current.width === pick.width && current.height === pick.height;
+    const on =
+      current !== undefined && current.width === pick.width && current.height === pick.height && (currentId === undefined || pick.id === undefined || pick.id === currentId);
     return (
       <button key={key} type="button" role="menuitem" className={on ? "sz-tile on" : "sz-tile"} onClick={() => onPick(pick)} title={`${name} · ${pick.width}×${pick.height}`}>
         <AspectGlyph width={pick.width} height={pick.height} />
@@ -152,7 +155,7 @@ export function SizePicker({ onPick, current, devices = true }: SizePickerProps)
     groups.push({ rows: 1, node: group("devices", "Devices", DEVICES.map((device) => tile(device.name, device, device.name, `${device.width}×${device.height}`))) });
   }
   for (const entry of SIZE_GROUPS) {
-    const items: SizePreset[] = SIZE_PRESETS.filter((preset) => preset.group === entry.id);
+    const items: SizePreset[] = SIZE_PRESETS.filter((preset) => preset.group === entry.id && preset.listed !== false);
     if (items.length === 0) continue;
     groups.push({
       rows: Math.ceil(items.length / 3),
