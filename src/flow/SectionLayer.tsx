@@ -30,48 +30,37 @@ interface SectionLayerProps {
   /** Ask the agent for one of the quick actions (micro-interactions, motion, states) on a section. */
   onQuickAction: (id: string, action: string) => void;
   /** The gap adjuster of each design (a share of the usual gap, per axis), the designs that show it, and what it does. */
-  gaps: Record<string, { x?: number; y?: number }>;
+  gaps: Record<string, number>;
   gapShownFor: string[];
-  onGap: (id: string, axis: "x" | "y", value: number) => void;
+  onGap: (id: string, value: number) => void;
 }
 
-const GAP_MIN = 0.3;
-const GAP_MAX = 3;
-const clampGap = (value: number) => Math.min(GAP_MAX, Math.max(GAP_MIN, Math.round(value * 20) / 20));
+export const GAP_MIN = 0.4;
+export const GAP_MAX = 3;
 
-/** One axis of the gap adjuster: a value to drag sideways (or step with − and +, or double-click to reset), in per cent of the usual gap. */
-function GapField({ axis, value, onChange }: { axis: "x" | "y"; value: number; onChange: (value: number) => void }) {
-  const scrub = useRef<{ x: number; start: number } | null>(null);
+/**
+ * The gap adjuster: one slider for how far apart all the pages of a design are, from close together to far apart. The value is the
+ * share of the usual gap; double-click it to put the usual one back.
+ */
+function GapSlider({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
-    <div className="sec-gap-field" data-tooltip={axis === "x" ? "Space between columns" : "Space between rows"}>
-      <Icon name={axis === "x" ? "gapX" : "gapY"} size={14} />
-      <button type="button" aria-label="Less" onClick={() => onChange(clampGap(value - 0.1))}>
-        −
-      </button>
-      <span
-        className="sec-gap-value"
-        role="spinbutton"
-        aria-valuenow={Math.round(value * 100)}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          scrub.current = { x: event.clientX, start: value };
-        }}
-        onPointerMove={(event) => {
-          const state = scrub.current;
-          if (!state || event.buttons !== 1) return;
-          onChange(clampGap(state.start + (event.clientX - state.x) / 200));
-        }}
-        onPointerUp={() => {
-          scrub.current = null;
-        }}
-        onDoubleClick={() => onChange(1)}
-      >
+    <div className="sec-gap-field" data-tooltip="Space between the pages">
+      <Icon name="gapX" size={14} />
+      <span className="sec-gap-end">Close</span>
+      <input
+        type="range"
+        className="sec-gap-range"
+        min={GAP_MIN}
+        max={GAP_MAX}
+        step={0.05}
+        value={value}
+        aria-label="Space between the pages"
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+      <span className="sec-gap-end">Far</span>
+      <span className="sec-gap-value" onDoubleClick={() => onChange(1)} title="Double-click for the usual gap">
         {Math.round(value * 100)}%
       </span>
-      <button type="button" aria-label="More" onClick={() => onChange(clampGap(value + 0.1))}>
-        +
-      </button>
     </div>
   );
 }
@@ -116,8 +105,7 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
           <div key={section.id} data-sec={section.id} className={section.id === selectedId ? "sec selected" : "sec"}>
             {part === "front" && gapShownFor.includes(section.id) && (
               <div className="sec-gap">
-                <GapField axis="x" value={gaps[section.id]?.x ?? 1} onChange={(value) => onGap(section.id, "x", value)} />
-                <GapField axis="y" value={gaps[section.id]?.y ?? 1} onChange={(value) => onGap(section.id, "y", value)} />
+                <GapSlider value={gaps[section.id] ?? 1} onChange={(value) => onGap(section.id, value)} />
               </div>
             )}
             {part === "front" && (

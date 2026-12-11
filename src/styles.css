@@ -7374,14 +7374,11 @@ body:has(.canvas.moving) .design-composer-tray {
   font-size: 12px;
 }
 
-/* The gap adjuster under a design: how far apart its pages are, across and down. */
+/* The gap adjuster under a design: one slider for how far apart its pages are. */
 .sec-gap {
   position: absolute;
   left: 50%;
   top: calc(100% + 8px);
-  display: flex;
-  align-items: center;
-  gap: 4px;
   transform: translateX(-50%);
   white-space: nowrap;
   pointer-events: none;
@@ -7390,54 +7387,64 @@ body:has(.canvas.moving) .design-composer-tray {
 .sec-gap-field {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 8px;
   height: 34px;
-  padding: 0 4px 0 10px;
+  padding: 0 12px;
   border-radius: 9px;
   background: #ffffff;
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.08),
     0 1px 4px rgba(0, 0, 0, 0.06);
   color: #404040;
-  font-size: 13px;
+  font-size: 12px;
   pointer-events: auto;
 }
 
 .sec-gap-field > svg {
-  margin-right: 4px;
   color: #8a8a93;
 }
 
-.sec-gap-field button {
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: #404040;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1;
-  cursor: pointer;
+.sec-gap-end {
+  color: #8a8a93;
 }
 
-.sec-gap-field button:hover {
+.sec-gap-range {
+  width: 170px;
+  height: 4px;
+  margin: 0;
+  border-radius: 999px;
+  background: #e4e4e7;
+  outline: none;
+  cursor: ew-resize;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.sec-gap-range::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.18),
+    0 1px 4px rgba(0, 0, 0, 0.22);
+  cursor: grab;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.sec-gap-range:active::-webkit-slider-thumb {
+  cursor: grabbing;
   background: #f4f4f5;
 }
 
 .sec-gap-value {
-  min-width: 44px;
-  padding: 3px 4px;
-  border-radius: 6px;
+  min-width: 42px;
   color: #171717;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  text-align: center;
-  cursor: ew-resize;
-  touch-action: none;
+  text-align: right;
   user-select: none;
-}
-
-.sec-gap-value:hover {
-  background: #f4f4f5;
 }

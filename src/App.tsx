@@ -36,7 +36,7 @@ import { parsePageMeta, PRESENTABLE } from "./flow/meta";
 import { isVariant, parentFile, stateOfFile, variantFrames, withVariantHtml } from "./flow/variants";
 import { useComposerDock } from "./design/useComposerDock";
 import { buildNewPage } from "./flow/newPage";
-import { buildSections, exactSizes, layoutSections, type Links } from "./flow/sections";
+import { buildSections, exactSizes, layoutSections, pointBeforeGap, type Links } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
 import { knownMeasure, usePageHeights } from "./preview/pageHeights";
@@ -642,6 +642,15 @@ export default function App() {
     // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designItems, designWidths, pageHeights, pageHtmls, exact]);
+  /** The gap adjuster of each design as one share of the usual gap (an earlier version kept one for each axis: its first is taken). */
+  const gapShares = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [id, value] of Object.entries(frames.store.gaps ?? {})) {
+      const share = typeof value === "number" ? value : ((value as { x?: number } | undefined)?.x ?? 1);
+      if (Number.isFinite(share) && share > 0) out[id] = Math.min(3, Math.max(0.4, share));
+    }
+    return out;
+  }, [frames.store.gaps]);
   /** Where everything goes: each section from its own start, its pages in order along rows that wrap, never on top of another. */
   const sectionLayout = useMemo(
     () =>
@@ -659,9 +668,9 @@ export default function App() {
         frames.store.sections,
         designScene.frames,
         pageLinks,
-        frames.store.gaps,
+        gapShares,
       ),
-    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, frames.store.gaps, designScene.frames, pageLinks],
+    [sections, designWidths, pageHeights, frames.store.design, frames.store.sections, gapShares, designScene.frames, pageLinks],
   );
   const designPlaced = useMemo(() => {
     const at = new Map<string, { x: number; y: number }>();
@@ -943,7 +952,7 @@ export default function App() {
       const action = QUICK_ACTIONS.find((entry) => entry.id === actionId);
       if (item && action) dispatchSendOrSteer("send", action.prompt(item.section.name));
     },
-    onGap: (id: string, axis: "x" | "y", value: number) => frames.setSectionGap(id, axis, value),
+    onGap: (id: string, value: number) => frames.setSectionGap(id, value),
     onRebuild: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);
       if (!item) return;
@@ -1359,12 +1368,12 @@ export default function App() {
                 }}
                 renderOverlay={(camera) => (
                   <>
-                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={frames.store.gaps ?? {}} gapShownFor={[]} {...sectionHandlers} />
+                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={[]} {...sectionHandlers} />
                     <FlowLayer part="back" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
                     <PageLayer items={designPlaced} htmls={pageHtmls} stamps={pageStamps} camera={camera} />
                     <FlowLayer part="front" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
-                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={frames.store.gaps ?? {}} gapShownFor={gapShownFor} {...sectionHandlers} />
+                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={gapShownFor} {...sectionHandlers} />
                     <DesignPageChrome
                       items={designPlaced}
                       selectedKey={designPageKey}
@@ -1373,7 +1382,18 @@ export default function App() {
                       onSize={(key, size) => frames.setDesignBox(key, { size })}
                       hoverKey={designHoverKey}
                       onHover={hoverDesignPage}
-                      onMove={(key, position) => frames.setDesignBox(key, position)}
+                      onMove={(key, position) => {
+                        // A page put by hand is kept as it would be at the usual gap: the gap adjuster then moves it with the rest.
+                        const owner = sectionLayout.laid.find((entry) => entry.section.pages.includes(key));
+                        const share = owner ? (gapShares[owner.section.id] ?? 1) : 1;
+                        if (!owner || share === 1 || position.x === undefined || position.y === undefined) return frames.setDesignBox(key, position);
+                        const drawn = owner.section.pages.flatMap((pageKey) => {
+                          const page = designPlaced.find((entry) => entry.key === pageKey);
+                          return page ? [{ key: pageKey, x: page.x, y: page.y, width: page.width, height: page.height }] : [];
+                        });
+                        const base = pointBeforeGap(drawn, { key, x: position.x, y: position.y }, share);
+                        frames.setDesignBox(key, { ...position, x: Math.round(base.x), y: Math.round(base.y) });
+                      }}
                       onSelect={(key) => {
                         setDesignPageKey(key);
                         setDesignSelection([]);

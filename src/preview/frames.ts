@@ -61,8 +61,8 @@ export interface FrameStore {
   design?: Record<string, DesignBox>;
   /** Where each section starts (the top left of its first row), keyed by section id. Pages with no position of their own are slotted from here. */
   sections?: Record<string, { x: number; y: number }>;
-  /** How far apart the pages of a section are, as a share of the usual gap (1 = as laid out), horizontally and vertically, keyed by section id. */
-  gaps?: Record<string, { x?: number; y?: number }>;
+  /** How far apart the pages of a section are, as a share of the usual gap (1 = as laid out), keyed by section id. */
+  gaps?: Record<string, number>;
 }
 
 export interface DesignBox {
