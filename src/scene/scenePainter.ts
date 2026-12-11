@@ -23,7 +23,7 @@ const TEXT_PAD = 2;
 /** Atlas tiers tried for the whole page, best first. */
 const BASE_TIERS = [4, 3, 2, 1, 0.5];
 /** Lower densities made besides the best one. */
-const LOW_TIERS = [2, 1, 0.5];
+const LOW_TIERS = [2.8, 2, 1.4, 1, 0.7, 0.5, 0.35, 0.25];
 const MAX_IMAGE_EDGE = 4096;
 
 const VERTEX = `#version 300 es

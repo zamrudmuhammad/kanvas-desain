@@ -68,7 +68,7 @@ const TILE_BUDGET = 256 * 1048576;
 const tierFor = (need: number, captured: number) => Math.min(need <= 0.6 ? 0.5 : need <= 1.1 ? 1 : THUMB_DENSITY, captured);
 
 /** Lower densities of the same photograph, made with a proper downscale: a zoomed-out page is drawn from the one nearest its need. */
-const SMALL_TIERS = [0.25, 0.5, 1];
+const SMALL_TIERS = [0.2, 0.25, 0.32, 0.4, 0.5, 0.63, 0.8, 1, 1.26, 1.6];
 
 interface Picture {
   tex: PageTexture;
@@ -698,11 +698,14 @@ export class PageEngine {
         const main = page.picture;
         if (!blob || !main) return;
         const made: Picture[] = [];
+        // Decoded once; every version is a high-quality downscale of it.
+        const full = await createImageBitmap(blob);
         for (const tier of SMALL_TIERS) {
           if (tier >= main.tier - 0.01 || tier >= page.captured) continue;
-          const bitmap = await createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(page.spec.width * tier)), resizeQuality: "high" });
+          const bitmap = await createImageBitmap(full, { resizeWidth: Math.max(1, Math.round(page.spec.width * tier)), resizeQuality: "high" });
           if (stale()) {
             bitmap.close();
+            full.close();
             for (const m of made) this.painter.release(m.tex);
             return;
           }
@@ -710,11 +713,13 @@ export class PageEngine {
           const held = bitmap.width / page.spec.width;
           bitmap.close();
           if (!tex) {
+            full.close();
             for (const m of made) this.painter.release(m.tex);
             return;
           }
           made.push({ tex, tier: Math.round(held * 100) / 100, cssW: page.spec.width, cssH: page.spec.height, sig });
         }
+        full.close();
         this.dropSmalls(page);
         page.smalls = made;
         page.smallsSig = sig;
