@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { ClaudeLogo, Icon } from "../icons";
 import { EFFORTS, modelInfo, type Effort, type ModelId } from "../models";
 import { OPENAI_BASE_URL, parseModelList, type Provider, type Selection } from "../providers";
@@ -45,10 +46,16 @@ export function ModelPicker({
   const [anchor, setAnchor] = useState<Anchor>({ left: 0, bottom: 0 });
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  useDismiss(open, root, () => {
-    setOpen(false);
-    setAdding(false);
-  });
+  const pop = useRef<HTMLDivElement>(null);
+  useDismiss(
+    open,
+    root,
+    () => {
+      setOpen(false);
+      setAdding(false);
+    },
+    pop,
+  );
 
   const selected = providers.find((item) => item.id === selection.provider) ?? providers[0];
   const shown = providers.find((item) => item.id === shownId) ?? selected;
@@ -106,8 +113,11 @@ export function ModelPicker({
           <Icon name="chevronDown" size={14} />
         </span>
       </button>
-      {open && (
+      {/* Portalled to the body: an ancestor with a transform or contain would make `fixed` relative to itself, not the screen. */}
+      {open &&
+        createPortal(
         <div
+          ref={pop}
           className="mp-pop"
           role="dialog"
           aria-label="Pilih model"
@@ -197,7 +207,8 @@ export function ModelPicker({
               </div>
             </div>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

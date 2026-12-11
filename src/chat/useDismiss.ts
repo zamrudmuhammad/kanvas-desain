@@ -1,10 +1,17 @@
 import { useEffect, type RefObject } from "react";
 
-export function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, close: () => void) {
+/** `also` is a second area that counts as inside (a popover portalled out of `root`). */
+export function useDismiss(
+  open: boolean,
+  root: RefObject<HTMLElement | null>,
+  close: () => void,
+  also?: RefObject<HTMLElement | null>,
+) {
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: MouseEvent) => {
-      if (event.target instanceof Node && root.current?.contains(event.target)) return;
+      const inside = (area?: RefObject<HTMLElement | null>) => event.target instanceof Node && !!area?.current?.contains(event.target);
+      if (inside(root) || inside(also)) return;
       close();
     };
     const onKey = (event: KeyboardEvent) => {
@@ -16,5 +23,5 @@ export function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, c
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, root, close]);
+  }, [open, root, close, also]);
 }
