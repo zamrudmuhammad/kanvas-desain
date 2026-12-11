@@ -1255,12 +1255,15 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 220px;
+  /* Every option is seen: it only scrolls when the window is too short for them all (the last one is then cut by a fade, not hidden). */
+  max-height: max(220px, min(56vh, 480px));
   overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .grill-option {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 2px;
   width: 100%;

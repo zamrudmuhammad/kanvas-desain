@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useLang } from "../i18n";
 import type { QuestionsItem } from "./model";
 
@@ -16,6 +16,8 @@ interface QuestionDockProps {
 export function QuestionDock({ item, onAnswer, onSubmit, onSkip }: QuestionDockProps) {
   const { tr } = useLang();
   const [step, setStep] = useState(0);
+  const advance = useRef(0);
+  useEffect(() => () => window.clearTimeout(advance.current), []);
   const total = item.questions.length;
   if (total === 0) return null;
 
@@ -85,7 +87,14 @@ export function QuestionDock({ item, onAnswer, onSubmit, onSkip }: QuestionDockP
                       type="button"
                       className="grill-option"
                       aria-pressed={value === option.label}
-                      onClick={() => onAnswer(item.id, question.id, option.label)}
+                      onClick={() => {
+                        onAnswer(item.id, question.id, option.label);
+                        // Picking an option goes on to the next question (after a beat, so the pick is seen); the last one waits for Submit.
+                        if (position < total - 1) {
+                          window.clearTimeout(advance.current);
+                          advance.current = window.setTimeout(() => setStep((now) => (now === position ? position + 1 : now)), 200);
+                        }
+                      }}
                     >
                       <span>{option.label}</span>
                       {option.description && <small>{option.description}</small>}
