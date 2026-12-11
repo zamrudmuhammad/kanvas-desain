@@ -96,8 +96,8 @@ export function PageMap({ frame, loaded, html, pageKey, stage, deviceHeight }: P
   if (!metrics || metrics.total <= metrics.shown + 4 || metrics.width === 0) return null;
 
   const ratio = metrics.total / metrics.width;
-  // Never taller than the device (which itself gives way on a short window), and a little shorter so it sits well inside it.
-  const limit = Math.max(80, Math.min(room - 24, deviceHeight) - 80);
+  // About half again shorter than the device (which itself gives way on a short window): a glance, not a second screen.
+  const limit = Math.max(80, Math.min(room - 24, deviceHeight) * 0.6);
   const height = Math.min(limit, MAP_WIDTH * ratio);
   const mapWidth = Math.max(28, Math.min(MAP_WIDTH, height / ratio));
   const windowTop = (metrics.top / metrics.total) * height;
