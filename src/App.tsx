@@ -561,8 +561,9 @@ export default function App() {
   const designPlaced = useMemo(() => {
     const at = new Map<string, { x: number; y: number }>();
     for (const laid of sectionLayout.laid) for (const [key, position] of Object.entries(laid.positions)) at.set(key, position);
-    return designWidths.map((item) => ({ ...item, ...(at.get(item.key) ?? {}) }));
-  }, [designWidths, sectionLayout]);
+    // The height is the page's own, once measured (a slide or an ad has its own already).
+    return designWidths.map((item) => ({ ...item, ...(at.get(item.key) ?? {}), height: item.fixed ? item.height : (pageHeights[item.key] ?? item.height) }));
+  }, [designWidths, sectionLayout, pageHeights]);
   // A section starts where it was first put and stays there, once every page is measured (the first guess would be off).
   const everyPageMeasured = designWidths.every((item) => pageHeights[item.key] !== undefined);
   const originsKey = Object.entries(sectionLayout.origins)
