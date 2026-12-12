@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { proxyUrl, writeProjectHtml } from "../agent";
+import type { AnnotateTarget } from "../annotate/AnnotateOverlay";
 import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
@@ -47,7 +48,8 @@ interface WebStudioProps {
   onAddBlank: () => void;
   onAddUrl: () => void;
   onReloadPreview: () => void;
-  onAskAiElement?: (info: { label: string; description: string }) => void;
+  /** The star on an element of the prototype: opens the annotation on it (see AnnotateOverlay). */
+  onAnnotateElement?: (target: AnnotateTarget) => void;
   canvasMode?: "frame" | "live";
   onCanvasModeChange?: (mode: "frame" | "live") => void;
 }
@@ -80,7 +82,7 @@ export function WebStudio({
   onAddBlank,
   onAddUrl,
   onReloadPreview,
-  onAskAiElement,
+  onAnnotateElement,
   canvasMode = "live",
   onCanvasModeChange,
 }: WebStudioProps) {
@@ -389,8 +391,8 @@ export function WebStudio({
   undoHtmlRef.current = undoHtmlEdit;
   const redoHtmlRef = useRef(redoHtmlEdit);
   redoHtmlRef.current = redoHtmlEdit;
-  const askAiRef = useRef(onAskAiElement);
-  askAiRef.current = onAskAiElement;
+  const annotateRef = useRef(onAnnotateElement);
+  annotateRef.current = onAnnotateElement;
 
   useEffect(() => {
     if (annotateOpen) setTextEditMode(false);
@@ -1092,10 +1094,7 @@ export function WebStudio({
                           onCommit: (nextHtml) => commitHtmlRef.current(nextHtml),
                           onUndo: () => undoHtmlRef.current(),
                           onRedo: () => redoHtmlRef.current(),
-                          onAskAi: (info) => askAiRef.current?.({
-                            label: info.label,
-                            description: `${active?.page ? `Page: ${active.page}\n` : ""}${info.description}`,
-                          }),
+                          onAnnotate: (target) => annotateRef.current?.(target),
                         });
                       } catch {
                         // ignore cross-origin access

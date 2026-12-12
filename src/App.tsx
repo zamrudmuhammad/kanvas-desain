@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { claudeStatus, gitWorktreeAdd, gitWorktreeRemove, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus } from "./agent";
 import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
-import { AnnotateOverlay, type AnnotateResult } from "./annotate/AnnotateOverlay";
+import { AnnotateOverlay, type AnnotateResult, type AnnotateTarget } from "./annotate/AnnotateOverlay";
 import { ChatPane, type SessionItem } from "./chat/ChatPane";
 import { type AnnotateTag, type SelectedFrameInfo } from "./chat/Composer";
 import { Icon } from "./icons";
@@ -127,6 +127,11 @@ export default function App() {
   const [status, setStatus] = useState<ClaudeStatus | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [annotateOpen, setAnnotateOpen] = useState(false);
+  /** An element picked by the star on a prototype element; the annotation opens on it. */
+  const [annotateTarget, setAnnotateTarget] = useState<AnnotateTarget | null>(null);
+  useEffect(() => {
+    if (!annotateOpen) setAnnotateTarget(null);
+  }, [annotateOpen]);
   const [annotateDraft, setAnnotateDraft] = useState<{
     nonce: number;
     label: string;
@@ -1646,12 +1651,9 @@ export default function App() {
                 onUrl={frames.setUrl}
                 onAddBlank={() => void addBlank()}
                 onAddUrl={addUrl}
-                onAskAiElement={({ label, description }) => {
-                  setAnnotateDraft({
-                    nonce: Date.now(),
-                    label,
-                    description,
-                  });
+                onAnnotateElement={(target) => {
+                  setAnnotateTarget(target);
+                  setAnnotateOpen(true);
                 }}
                 onReloadPreview={preview.reload}
               />
@@ -1855,6 +1857,7 @@ export default function App() {
       {annotateOpen && canAnnotate && (
         <AnnotateOverlay
           defaultMode={activeProjectView === "concepts" && canvasMode === "frame" ? "region" : "element"}
+          initial={annotateTarget}
           onClose={() => setAnnotateOpen(false)}
           onAttach={handleAnnotateAttach}
         />

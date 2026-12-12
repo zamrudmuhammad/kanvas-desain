@@ -30,6 +30,15 @@ interface Stroke {
   points: { x: number; y: number }[];
 }
 
+/** An element already picked elsewhere (the star on a prototype element): the annotation starts with it selected. */
+export interface AnnotateTarget {
+  element: Element;
+  /** Where it is on screen, in the app's own coordinates. */
+  rect: AnnotateRect;
+  label: string;
+  frameTitle: string | null;
+}
+
 interface ElementHit {
   element: Element | null;
   rect: AnnotateRect | null;
@@ -44,6 +53,8 @@ interface ElementHit {
 
 interface AnnotateOverlayProps {
   defaultMode?: AnnotateMode;
+  /** Starts with this element selected and closes itself once its request is attached. */
+  initial?: AnnotateTarget | null;
   onClose: () => void;
   onAttach: (result: AnnotateResult) => Promise<void>;
 }
@@ -339,7 +350,7 @@ async function captureAnnotationPng(params: {
   return new File([blob ?? new Blob()], `annotate-${stamp}.png`, { type: "image/png" });
 }
 
-export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: AnnotateOverlayProps) {
+export function AnnotateOverlay({ defaultMode = "element", initial = null, onClose, onAttach }: AnnotateOverlayProps) {
   const [mode, setMode] = useState<AnnotateMode>(defaultMode);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hovered, setHovered] = useState<ElementHit | null>(null);
@@ -361,6 +372,22 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
 
   useEffect(() => {
     layerRef.current?.focus({ preventScroll: true });
+  }, []);
+  // The element the star picked is already the selection, with the request box open under it.
+  useEffect(() => {
+    if (!initial) return;
+    setMode("element");
+    setSelected({
+      element: initial.element,
+      rect: initial.rect,
+      label: initial.label,
+      frameTitle: initial.frameTitle,
+      crossOrigin: false,
+    });
+    setAnchor({ x: initial.rect.x + initial.rect.width, y: initial.rect.y });
+    setTimeout(() => inputRef.current?.focus(), 0);
+    // Once, when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const querySeq = useRef(0);
   const pendingQueries = useRef(new Map<number, HTMLIFrameElement>());
@@ -706,6 +733,11 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
         description: description.trim(),
         photo: photo ?? undefined,
       });
+      if (initial) {
+        // Opened for one element: its request is in the chat now, so the box goes.
+        onClose();
+        return;
+      }
       clearSelection();
     } finally {
       setAttaching(false);

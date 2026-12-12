@@ -1,3 +1,5 @@
+import type { AnnotateTarget } from "../annotate/AnnotateOverlay";
+
 const SKIP_TAGS = new Set([
   "HTML",
   "BODY",
@@ -343,7 +345,8 @@ export interface InlineTextEditorOptions {
   onCommit: (nextHtml: string) => void | Promise<void>;
   onUndo?: () => boolean;
   onRedo?: () => boolean;
-  onAskAi?: (info: { label: string; description: string }) => void;
+  /** The star on an element: the app opens its annotation on that element (the same box as Annotate). */
+  onAnnotate?: (target: AnnotateTarget) => void;
 }
 
 /**
@@ -473,7 +476,7 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
 
       hoverAiBtn = doc.createElement("button");
       hoverAiBtn.type = "button";
-      hoverAiBtn.title = "Request AI on this element";
+      hoverAiBtn.title = "Annotate this element and ask the agent";
       hoverAiBtn.style.position = "absolute";
       hoverAiBtn.style.right = "-1.5px";
       hoverAiBtn.style.display = "inline-flex";
@@ -498,24 +501,28 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
       hoverAiBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!hoveredElement || !opts.onAskAi) return;
+        if (!hoveredElement || !opts.onAnnotate) return;
         const targetEl = hoveredElement;
+        // Where the element is in the app: the frame's own place on the screen, scaled like the frame is.
         const r = targetEl.getBoundingClientRect();
+        const frame = doc.defaultView?.frameElement as HTMLIFrameElement | null;
+        let rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+        if (frame) {
+          const ir = frame.getBoundingClientRect();
+          const scaleX = ir.width / (frame.offsetWidth || ir.width || 1);
+          const scaleY = ir.height / (frame.offsetHeight || ir.height || 1);
+          rect = {
+            x: ir.left + r.left * scaleX,
+            y: ir.top + r.top * scaleY,
+            width: Math.max(8, r.width * scaleX),
+            height: Math.max(8, r.height * scaleY),
+          };
+        }
         const tag = targetEl.tagName.toLowerCase();
-        const cls =
-          typeof targetEl.className === "string" && targetEl.className.trim()
-            ? `.${targetEl.className.trim().split(/\s+/).slice(0, 2).join(".")}`
-            : "";
         const textPreview = normalizeWs(targetEl.textContent ?? "");
         const shortText = textPreview.length > 28 ? `${textPreview.slice(0, 28)}…` : textPreview;
-        const label = shortText ? `<${tag}> ${shortText}` : `<${tag}${cls}>`;
-        const description = [
-          `Selected element in Prototype Edit mode: <${tag}${targetEl.id ? ` id="${targetEl.id}"` : ""}${cls ? ` class="${targetEl.className.trim()}"` : ""}> (${Math.round(r.width)}×${Math.round(r.height)})`,
-          textPreview ? `Text: "${textPreview.slice(0, 220)}"` : "",
-        ]
-          .filter(Boolean)
-          .join("\n");
-        opts.onAskAi({ label, description });
+        const label = shortText ? `<${tag}> ${shortText}` : `<${tag}>`;
+        opts.onAnnotate({ element: targetEl, rect, label, frameTitle: frame?.title || null });
         hideHoverBox();
       });
       hoverBox.appendChild(hoverAiBtn);
@@ -556,7 +563,7 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
       }
     }
     if (hoverAiBtn) {
-      hoverAiBtn.style.display = opts.onAskAi ? "inline-flex" : "none";
+      hoverAiBtn.style.display = opts.onAnnotate ? "inline-flex" : "none";
       if (rect.top < 22) {
         hoverAiBtn.style.top = "0";
         hoverAiBtn.style.bottom = "auto";
