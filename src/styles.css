@@ -6730,7 +6730,7 @@ body:has(.canvas.moving) .design-composer-tray {
   top: calc(100% + 6px);
 }
 
-.dp-device-menu button {
+.dp-device-menu > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6745,11 +6745,11 @@ body:has(.canvas.moving) .design-composer-tray {
   cursor: pointer;
 }
 
-.dp-device-menu button:hover {
+.dp-device-menu > button:hover {
   background: #f1f1f1;
 }
 
-.dp-device-menu button.on {
+.dp-device-menu > button.on {
   font-weight: 600;
 }
 
