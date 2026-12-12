@@ -16,6 +16,7 @@ interface PageMapProps {
 }
 
 const MAP_WIDTH = 104;
+const mapPictureCache = new Map<string, { url: string; total: number; width: number; html: string }>();
 
 interface Metrics {
   /** The whole page, and how much of it the frame shows, scrolled how far, in the page's own pixels. */
@@ -79,11 +80,20 @@ export function PageMap({ frame, loaded, html, pageKey, stage, deviceHeight }: P
   const [picture, setPicture] = useState<{ url: string; total: number; width: number } | null>(null);
   useEffect(() => {
     if (html === undefined || width === 0 || total === 0) return;
+    const cacheKey = `${pageKey}:${width}`;
+    const cached = mapPictureCache.get(cacheKey);
+    if (cached && cached.html === html) {
+      setPicture({ url: cached.url, total: cached.total, width: cached.width });
+      return;
+    }
     let cancelled = false;
     const timer = window.setTimeout(() => {
       thumbUrl({ key: `map:${pageKey}`, html, width, height: total })
         .then((url) => {
-          if (!cancelled && url) setPicture({ url, total, width });
+          if (!cancelled && url) {
+            mapPictureCache.set(cacheKey, { url, total, width, html });
+            setPicture({ url, total, width });
+          }
         })
         .catch(() => {});
     }, 500);
