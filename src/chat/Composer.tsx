@@ -342,26 +342,60 @@ export function Composer({
                   )}
                 </div>
                 <div className="annotate-actions">
-                  {onEditAnnotate && !isEditing && (
-                    <button
-                      type="button"
-                      className="icon-btn small"
-                      aria-label={tr(`Edit the text of ${tag.label}`, `Edit teks ${tag.label}`)}
-                      title={tr("Edit the text", "Edit teks")}
-                      onClick={() => setEditing({ id: tag.id, text: tag.description ?? "" })}
-                    >
-                      <Icon name="edit" size={12} />
-                    </button>
-                  )}
-                  {onRemoveAnnotate && (
-                    <button
-                      type="button"
-                      className="icon-btn small"
-                      aria-label={tr(`Remove annotation ${tag.label}`, `Hapus anotasi ${tag.label}`)}
-                      onClick={() => onRemoveAnnotate(tag.id)}
-                    >
-                      <Icon name="x" size={11} />
-                    </button>
+                  {isEditing ? (
+                    <>
+                      {/* Mouse-down does not take the focus off the field, so the field's own save-on-blur does not race the click. */}
+                      <button
+                        type="button"
+                        className="icon-btn small annotate-confirm"
+                        aria-label={tr("Done editing", "Selesai edit")}
+                        title={tr("Done", "Selesai")}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => finish(true)}
+                      >
+                        <Icon name="check" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn small"
+                        aria-label={tr("Cancel editing", "Batal edit")}
+                        title={tr("Cancel", "Batal")}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                          discardEdit.current = true;
+                          finish(false);
+                        }}
+                      >
+                        <Icon name="x" size={11} />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {onEditAnnotate && (
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          aria-label={tr(`Edit the text of ${tag.label}`, `Edit teks ${tag.label}`)}
+                          title={tr("Edit the text", "Edit teks")}
+                          onClick={() => {
+                            discardEdit.current = false;
+                            setEditing({ id: tag.id, text: tag.description ?? "" });
+                          }}
+                        >
+                          <Icon name="edit" size={12} />
+                        </button>
+                      )}
+                      {onRemoveAnnotate && (
+                        <button
+                          type="button"
+                          className="icon-btn small"
+                          aria-label={tr(`Remove annotation ${tag.label}`, `Hapus anotasi ${tag.label}`)}
+                          onClick={() => onRemoveAnnotate(tag.id)}
+                        >
+                          <Icon name="x" size={11} />
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>

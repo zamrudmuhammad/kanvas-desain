@@ -6227,6 +6227,14 @@ html[data-theme="dark"] .ws-stage-blur {
   gap: 2px;
 }
 
+.annotate-confirm {
+  color: #15803d;
+}
+
+.annotate-confirm:hover {
+  background: rgba(21, 128, 61, 0.1);
+}
+
 .annotate-feedback-input {
   width: 100%;
   min-height: 40px;
