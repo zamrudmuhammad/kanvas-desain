@@ -3145,6 +3145,15 @@ button:disabled {
   );
 }
 
+.canvas.space-panning {
+  cursor: grab;
+}
+
+.canvas.space-panning .canvas-world,
+.canvas.space-panning .canvas-chrome {
+  pointer-events: none;
+}
+
 .canvas.panning {
   cursor: grabbing;
 }
@@ -4142,6 +4151,8 @@ html[data-theme="dark"] .ws-stage-blur {
   height: 100%;
   border: 0;
   display: block;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .ws-fullpage {

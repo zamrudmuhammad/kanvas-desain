@@ -509,12 +509,15 @@ export default function App() {
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === "Space") setSpacePanning(false);
     };
+    const onWindowBlur = () => setSpacePanning(false);
 
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onWindowBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
     };
   }, [designSelection, designScene, historyPast, historyFuture, canvasMode]);
 
@@ -1643,6 +1646,13 @@ export default function App() {
                 onUrl={frames.setUrl}
                 onAddBlank={() => void addBlank()}
                 onAddUrl={addUrl}
+                onAskAiElement={({ label, description }) => {
+                  setAnnotateDraft({
+                    nonce: Date.now(),
+                    label,
+                    description,
+                  });
+                }}
                 onReloadPreview={preview.reload}
               />
               <PageRail

@@ -152,7 +152,7 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
           void chip.offsetWidth;
           chip.style.opacity = "";
         }
-      }, 1000);
+      }, 500);
     }
   });
 

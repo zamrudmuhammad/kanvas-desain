@@ -303,13 +303,18 @@ function findReorderTarget(
   while (cur && cur !== doc.body && cur !== doc.documentElement) {
     const parent = cur.parentElement;
     if (parent && parent !== doc.documentElement) {
-      const display = win.getComputedStyle(parent).display;
-      const isLayoutContainer =
-        display === "flex" ||
-        display === "inline-flex" ||
-        display === "grid" ||
-        display === "inline-grid";
-      if (isLayoutContainer && parent.children.length >= 2) {
+      const parentDisplay = win.getComputedStyle(parent).display;
+      const curStyle = win.getComputedStyle(cur);
+      const isPinned = curStyle.position === "absolute" || curStyle.position === "fixed";
+      const isFlexOrGrid =
+        parentDisplay === "flex" ||
+        parentDisplay === "inline-flex" ||
+        parentDisplay === "grid" ||
+        parentDisplay === "inline-grid";
+      const isBlockFlow =
+        (parentDisplay === "block" || parentDisplay === "flow-root") &&
+        curStyle.display !== "inline";
+      if (!isPinned && (isFlexOrGrid || isBlockFlow) && parent.children.length >= 2) {
         const siblings = Array.from(parent.children) as HTMLElement[];
         const idx = siblings.indexOf(cur);
         if (idx !== -1 && !SKIP_TAGS.has(cur.tagName)) {
@@ -338,6 +343,7 @@ export interface InlineTextEditorOptions {
   onCommit: (nextHtml: string) => void | Promise<void>;
   onUndo?: () => boolean;
   onRedo?: () => boolean;
+  onAskAi?: (info: { label: string; description: string }) => void;
 }
 
 /**
@@ -356,6 +362,8 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
   let hoverLabel: HTMLDivElement | null = null;
   let hoverGrip: HTMLSpanElement | null = null;
   let hoverText: HTMLSpanElement | null = null;
+  let hoverAiBtn: HTMLButtonElement | null = null;
+  let hoveredElement: HTMLElement | null = null;
   let hoveredReorder: { item: HTMLElement; container: HTMLElement; index: number } | null = null;
   let dragState: {
     startX: number;
@@ -402,6 +410,7 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
 
   const hideHoverBox = () => {
     if (hoverBox) hoverBox.style.display = "none";
+    hoveredElement = null;
     hoveredReorder = null;
   };
 
@@ -461,6 +470,56 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
       hoverLabel.appendChild(hoverGrip);
       hoverLabel.appendChild(hoverText);
       hoverBox.appendChild(hoverLabel);
+
+      hoverAiBtn = doc.createElement("button");
+      hoverAiBtn.type = "button";
+      hoverAiBtn.title = "Request AI on this element";
+      hoverAiBtn.style.position = "absolute";
+      hoverAiBtn.style.right = "-1.5px";
+      hoverAiBtn.style.display = "inline-flex";
+      hoverAiBtn.style.alignItems = "center";
+      hoverAiBtn.style.justifyContent = "center";
+      hoverAiBtn.style.gap = "3px";
+      hoverAiBtn.style.padding = "2px 6px";
+      hoverAiBtn.style.border = "0";
+      hoverAiBtn.style.background = "#2358d6";
+      hoverAiBtn.style.color = "#ffffff";
+      hoverAiBtn.style.font = '600 10px/14px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      hoverAiBtn.style.pointerEvents = "auto";
+      hoverAiBtn.style.cursor = "pointer";
+      hoverAiBtn.innerHTML =
+        '<svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">' +
+        '<path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14 6.3 9.3 1.5 7.5l4.8-1.8L8 1z"/>' +
+        "</svg>";
+      hoverAiBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      hoverAiBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!hoveredElement || !opts.onAskAi) return;
+        const targetEl = hoveredElement;
+        const r = targetEl.getBoundingClientRect();
+        const tag = targetEl.tagName.toLowerCase();
+        const cls =
+          typeof targetEl.className === "string" && targetEl.className.trim()
+            ? `.${targetEl.className.trim().split(/\s+/).slice(0, 2).join(".")}`
+            : "";
+        const textPreview = normalizeWs(targetEl.textContent ?? "");
+        const shortText = textPreview.length > 28 ? `${textPreview.slice(0, 28)}…` : textPreview;
+        const label = shortText ? `<${tag}> ${shortText}` : `<${tag}${cls}>`;
+        const description = [
+          `Selected element in Prototype Edit mode: <${tag}${targetEl.id ? ` id="${targetEl.id}"` : ""}${cls ? ` class="${targetEl.className.trim()}"` : ""}> (${Math.round(r.width)}×${Math.round(r.height)})`,
+          textPreview ? `Text: "${textPreview.slice(0, 220)}"` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        opts.onAskAi({ label, description });
+        hideHoverBox();
+      });
+      hoverBox.appendChild(hoverAiBtn);
+
       doc.body.appendChild(hoverBox);
     }
 
@@ -470,6 +529,7 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
       return;
     }
 
+    hoveredElement = el;
     hoveredReorder = reorderTarget;
     hoverBox.style.display = "block";
     hoverBox.style.left = `${rect.left - 2}px`;
@@ -493,6 +553,18 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
         hoverLabel.style.bottom = "calc(100% - 2px)";
         hoverLabel.style.top = "auto";
         hoverLabel.style.borderRadius = "4px 4px 0 0";
+      }
+    }
+    if (hoverAiBtn) {
+      hoverAiBtn.style.display = opts.onAskAi ? "inline-flex" : "none";
+      if (rect.top < 22) {
+        hoverAiBtn.style.top = "0";
+        hoverAiBtn.style.bottom = "auto";
+        hoverAiBtn.style.borderRadius = "0 0 0 4px";
+      } else {
+        hoverAiBtn.style.bottom = "calc(100% - 2px)";
+        hoverAiBtn.style.top = "auto";
+        hoverAiBtn.style.borderRadius = "4px 4px 0 0";
       }
     }
   };
@@ -643,15 +715,18 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
         return;
       }
       if (hoverBox && hoverBox.contains(event.target as Node)) return;
-      if (hoverBox && hoverBox.style.display === "block" && hoverLabel) {
-        const lr = hoverLabel.getBoundingClientRect();
-        if (
-          event.clientX >= lr.left - 8 &&
-          event.clientX <= lr.right + 8 &&
-          event.clientY >= lr.top - 8 &&
-          event.clientY <= lr.bottom + 10
-        ) {
-          return;
+      if (hoverBox && hoverBox.style.display === "block") {
+        for (const handle of [hoverLabel, hoverAiBtn]) {
+          if (!handle || handle.style.display === "none") continue;
+          const hr = handle.getBoundingClientRect();
+          if (
+            event.clientX >= hr.left - 8 &&
+            event.clientX <= hr.right + 8 &&
+            event.clientY >= hr.top - 8 &&
+            event.clientY <= hr.bottom + 10
+          ) {
+            return;
+          }
         }
       }
       const editable = findEditableTarget(event.target, doc);
@@ -685,8 +760,16 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
 
     const win = doc.defaultView;
     const style = win?.getComputedStyle(dragState.container);
-    const isRow = style ? style.flexDirection.startsWith("row") || style.display.includes("grid") : false;
     const siblings = Array.from(dragState.container.children) as HTMLElement[];
+    const isRow = (() => {
+      if (style?.display.includes("flex")) return style.flexDirection.startsWith("row");
+      if (siblings.length >= 2) {
+        const r0 = siblings[0].getBoundingClientRect();
+        const r1 = siblings[1].getBoundingClientRect();
+        return Math.abs(r1.top - r0.top) < Math.min(r0.height || 1, r1.height || 1) * 0.5;
+      }
+      return false;
+    })();
 
     let bestIndex = dragState.fromIndex;
     let bestDist = Infinity;

@@ -47,6 +47,7 @@ interface WebStudioProps {
   onAddBlank: () => void;
   onAddUrl: () => void;
   onReloadPreview: () => void;
+  onAskAiElement?: (info: { label: string; description: string }) => void;
   canvasMode?: "frame" | "live";
   onCanvasModeChange?: (mode: "frame" | "live") => void;
 }
@@ -79,6 +80,7 @@ export function WebStudio({
   onAddBlank,
   onAddUrl,
   onReloadPreview,
+  onAskAiElement,
   canvasMode = "live",
   onCanvasModeChange,
 }: WebStudioProps) {
@@ -92,6 +94,7 @@ export function WebStudio({
   const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [textEditMode, setTextEditMode] = useState(false);
+  const [fitStage, setFitStage] = useState(true);
   const [navHistory, setNavHistory] = useState<string[]>([]);
   const [navIndex, setNavIndex] = useState(-1);
   const [urlMenuOpen, setUrlMenuOpen] = useState(false);
@@ -200,6 +203,23 @@ export function WebStudio({
       ? htmls[active.page]
       : undefined;
 
+  const inlineSyncedRef = useRef<{ key: string; htmls: Set<string> }>({ key: "", htmls: new Set() });
+  const iframeSourceRef = useRef<{ key: string; html: string | undefined }>({ key: "", html: undefined });
+  if (inlineSyncedRef.current.key !== (active?.key ?? "")) {
+    inlineSyncedRef.current = { key: active?.key ?? "", htmls: new Set() };
+  }
+  if (
+    !active ||
+    active.kind !== "design" ||
+    iframeSourceRef.current.key !== active.key ||
+    iframeSourceRef.current.html === undefined ||
+    activeHtml === undefined ||
+    (activeHtml !== iframeSourceRef.current.html && !inlineSyncedRef.current.htmls.has(activeHtml))
+  ) {
+    iframeSourceRef.current = { key: active?.key ?? "", html: activeHtml };
+  }
+  const iframeSourceHtml = iframeSourceRef.current.html;
+
   // A slide or an ad is shown at the size it says, as large as the stage lets it be.
   const fixedSize = active?.kind === "design" ? fixedSizes[active.key] : undefined;
   const [stageBox, setStageBox] = useState({ width: 0, height: 0 });
@@ -211,11 +231,28 @@ export function WebStudio({
     observer.observe(stageEl);
     return () => observer.disconnect();
   }, [stageEl]);
-  const fixedScale = fixedSize && stageBox.width > 0 ? Math.min(1, (stageBox.width - 48) / fixedSize.width, (stageBox.height - 48) / fixedSize.height) : 1;
+  const fixedScale =
+    fixedSize && stageBox.width > 0
+      ? Math.min(
+          ...(fitStage ? [] : [1]),
+          (stageBox.width - 32) / fixedSize.width,
+          (stageBox.height - 32) / fixedSize.height,
+        )
+      : 1;
+
+  useEffect(() => {
+    const doc = iframeRef.current?.contentDocument;
+    if (!doc?.documentElement) return;
+    doc.documentElement.style.zoom = fixedSize ? String(fixedScale) : "";
+  }, [fixedSize, fixedScale, frameLoads]);
 
   // A page that says which device it is for (`kanvas:device`) opens at that viewport; the user can still change it.
   /** The page with its local images put in (undefined for a moment when it has some). */
-  const liveHtml = useInlinedHtml(activeHtml);
+  const liveHtml = useInlinedHtml(iframeSourceHtml);
+  const frameSrcDoc = useMemo(
+    () => (liveHtml === undefined ? undefined : withStateRuntime(prepareFrameHtml(liveHtml))),
+    [liveHtml],
+  );
   const askedDevice = deviceFromHtml(activeHtml)?.id;
   useEffect(() => {
     // A page that does not say gets the desktop width, not the previous page's phone.
@@ -284,7 +321,10 @@ export function WebStudio({
 
   const commitHtmlUpdate = async (nextHtml: string) => {
     if (!active || active.kind !== "design" || !active.page) return;
-    captureFrameScroll();
+    if (inlineSyncedRef.current.key !== active.key) {
+      inlineSyncedRef.current = { key: active.key, htmls: new Set() };
+    }
+    inlineSyncedRef.current.htmls.add(nextHtml);
     const prev = htmls[active.page];
     if (prev !== undefined && prev !== nextHtml) {
       const stack = htmlUndoRef.current[active.page] ?? [];
@@ -301,6 +341,7 @@ export function WebStudio({
     if (!active || active.kind !== "design" || !active.page) return false;
     const stack = htmlUndoRef.current[active.page];
     if (!stack || stack.length === 0) return false;
+    inlineSyncedRef.current.htmls.clear();
     captureFrameScroll();
     const prev = stack.pop()!;
     const current = htmls[active.page];
@@ -309,7 +350,10 @@ export function WebStudio({
       redo.push(current);
       htmlRedoRef.current[active.page] = redo;
     }
-    void writeProjectHtml(projectDir, active.page, prev).then(() => onReloadPreview());
+    void writeProjectHtml(projectDir, active.page, prev).then(() => {
+      onReloadPreview();
+      setReloadNonce((n) => n + 1);
+    });
     return true;
   };
 
@@ -317,6 +361,7 @@ export function WebStudio({
     if (!active || active.kind !== "design" || !active.page) return false;
     const stack = htmlRedoRef.current[active.page];
     if (!stack || stack.length === 0) return false;
+    inlineSyncedRef.current.htmls.clear();
     captureFrameScroll();
     const next = stack.pop()!;
     const current = htmls[active.page];
@@ -325,7 +370,10 @@ export function WebStudio({
       undo.push(current);
       htmlUndoRef.current[active.page] = undo;
     }
-    void writeProjectHtml(projectDir, active.page, next).then(() => onReloadPreview());
+    void writeProjectHtml(projectDir, active.page, next).then(() => {
+      onReloadPreview();
+      setReloadNonce((n) => n + 1);
+    });
     return true;
   };
 
@@ -341,6 +389,8 @@ export function WebStudio({
   undoHtmlRef.current = undoHtmlEdit;
   const redoHtmlRef = useRef(redoHtmlEdit);
   redoHtmlRef.current = redoHtmlEdit;
+  const askAiRef = useRef(onAskAiElement);
+  askAiRef.current = onAskAiElement;
 
   useEffect(() => {
     if (annotateOpen) setTextEditMode(false);
@@ -862,6 +912,21 @@ export function WebStudio({
           )}
 
           <div className="ws-right-actions" data-tauri-drag-region>
+            {canvasMode !== "frame" && view === "preview" && Boolean(fixedSize) && (
+              <button
+                type="button"
+                className={fitStage ? "ws-vp-btn ws-vp-icon active" : "ws-vp-btn ws-vp-icon"}
+                aria-label={tr("Fit to screen", "Penuhi lebar layar")}
+                data-tooltip={
+                  fitStage
+                    ? tr("Fit to screen (click for 1:1)", "Penuhi layar (klik untuk 1:1)")
+                    : tr("1:1 actual size (click to fit)", "Ukuran asli 1:1 (klik untuk penuh)")
+                }
+                onClick={() => setFitStage((v) => !v)}
+              >
+                <Icon name="maximize" size={14} />
+              </button>
+            )}
             {canvasMode !== "frame" && view === "preview" && (() => {
               const activeVp =
                 VIEWPORT_OPTIONS.find((opt) => opt.mode === viewport) ?? VIEWPORT_OPTIONS[0];
@@ -959,7 +1024,7 @@ export function WebStudio({
                   </p>
                 </div>
               ) : active.kind === "design" ? (
-                activeHtml === undefined || liveHtml === undefined ? (
+                activeHtml === undefined || frameSrcDoc === undefined ? (
                   <div className="empty">
                     <p>{tr("Loading page...", "Memuat halaman...")}</p>
                   </div>
@@ -968,10 +1033,10 @@ export function WebStudio({
                     ref={iframeRef}
                     key={`${active.key}:${reloadNonce}`}
                     title={active.page ?? "Preview"}
-                    srcDoc={withStateRuntime(prepareFrameHtml(liveHtml))}
+                    srcDoc={frameSrcDoc}
                     sandbox="allow-scripts allow-same-origin"
                     className="ws-iframe"
-                    style={fixedSize ? { width: fixedSize.width, height: fixedSize.height, flex: "none", transform: `scale(${fixedScale})`, transformOrigin: "0 0" } : undefined}
+                    style={fixedSize ? { width: fixedSize.width * fixedScale, height: fixedSize.height * fixedScale, flex: "none" } : undefined}
                     onLoad={() => {
                       const frame = iframeRef.current;
                       if (!frame) return;
@@ -984,6 +1049,9 @@ export function WebStudio({
                           return;
                         }
                         if (!doc) return;
+                        if (fixedSize && doc.documentElement) {
+                          doc.documentElement.style.zoom = String(fixedScale);
+                        }
                         // A link that came with a state (page.html#empty) opens the page already in it.
                         if (pendingState.current !== undefined) {
                           win?.postMessage({ kanvasState: pendingState.current }, "*");
@@ -1024,6 +1092,10 @@ export function WebStudio({
                           onCommit: (nextHtml) => commitHtmlRef.current(nextHtml),
                           onUndo: () => undoHtmlRef.current(),
                           onRedo: () => redoHtmlRef.current(),
+                          onAskAi: (info) => askAiRef.current?.({
+                            label: info.label,
+                            description: `${active?.page ? `Page: ${active.page}\n` : ""}${info.description}`,
+                          }),
                         });
                       } catch {
                         // ignore cross-origin access

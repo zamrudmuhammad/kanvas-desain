@@ -54,6 +54,7 @@ const PATHS = {
   slides: "M3 4h18v12H3zM8 20h8M12 16v4",
   grip: "M9 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM9 12a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM9 17.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 12a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 17.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
   gitBranch: "M6 3v12M18 9a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9",
+  maximize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
 } as const;
 
 export type IconName = keyof typeof PATHS;

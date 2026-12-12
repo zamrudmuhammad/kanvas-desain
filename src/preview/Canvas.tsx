@@ -366,7 +366,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     const origin = drag.current;
     drag.current = null;
     event.currentTarget.classList.remove("panning");
-    if (origin && origin.onEmpty && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 4) {
+    if (!spacePanning && origin && origin.onEmpty && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 4) {
       onBackgroundClick?.();
     }
   };
@@ -550,7 +550,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   const board = (
     <div
       ref={root}
-      className="canvas"
+      className={spacePanning ? "canvas space-panning" : "canvas"}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
