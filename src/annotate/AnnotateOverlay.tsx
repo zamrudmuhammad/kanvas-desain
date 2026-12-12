@@ -420,11 +420,21 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
   const photoInputRef = useRef<HTMLInputElement>(null);
   const drawCanvas = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Set when a selection opens the request box: the field takes the keyboard once it is rendered (it is not there before). */
+  const focusWanted = useRef(false);
   const layerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     layerRef.current?.focus({ preventScroll: true });
   }, []);
+  // Takes the keyboard into the request field as soon as it is rendered (see focusWanted).
+  useEffect(() => {
+    if (focusWanted.current && inputRef.current) {
+      focusWanted.current = false;
+      inputRef.current.focus();
+    }
+  });
+
   // The element the star picked is already the selection, with the request box open under it.
   useEffect(() => {
     if (!initial) return;
@@ -437,7 +447,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
       crossOrigin: false,
     });
     setAnchor({ x: initial.rect.x + initial.rect.width, y: initial.rect.y });
-    setTimeout(() => inputRef.current?.focus(), 0);
+    focusWanted.current = true;
     // Once, when it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -524,7 +534,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
       if (data.select) {
         setSelected(hit);
         setAnchor({ x: data.clientX ?? ir.left, y: data.clientY ?? ir.top });
-        setTimeout(() => inputRef.current?.focus(), 0);
+        focusWanted.current = true;
       } else {
         setHovered(hit);
       }
@@ -688,7 +698,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
         setCrossOriginHint(null);
         setSelected(hit);
         setAnchor({ x: event.clientX, y: event.clientY });
-        setTimeout(() => inputRef.current?.focus(), 0);
+        focusWanted.current = true;
       } else if (hit?.crossOrigin) {
         if (bridgeActive.current) {
           setRegionRect(null);
@@ -729,7 +739,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
         setRegionRect(null);
       } else {
         setAnchor({ x: event.clientX, y: event.clientY });
-        setTimeout(() => inputRef.current?.focus(), 0);
+        focusWanted.current = true;
       }
       return;
     }
@@ -739,7 +749,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
       setAnchor({ x: event.clientX, y: event.clientY });
-      setTimeout(() => inputRef.current?.focus(), 0);
+      focusWanted.current = true;
     }
   };
 
@@ -788,11 +798,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
         description: description.trim(),
         photo: photo ?? undefined,
       });
-      if (initial) {
-        // Opened for one element: its request is in the chat now, so the box goes.
-        onClose();
-        return;
-      }
+      // The mode stays open: the next element can be picked straight away.
       clearSelection();
     } finally {
       setAttaching(false);

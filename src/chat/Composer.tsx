@@ -43,11 +43,13 @@ export interface SelectedFrameInfo {
   promptInfo: string;
 }
 
+/** One annotation: the picture of the element (`attachment`), the user's feedback, and an optional photo the user added to it. */
 export interface AnnotateTag {
   id: number;
   label: string;
   description?: string;
   attachment?: string;
+  photo?: string;
 }
 
 interface ComposerProps {
@@ -140,6 +142,11 @@ export function Composer({
     });
   }, [attachments]);
 
+  // The pictures of annotations travel with their card, not as loose attachments.
+  const annotationFiles = new Set(annotateTags.flatMap((tag) => [tag.attachment, tag.photo]).filter((name): name is string => !!name));
+  const plainAttachments = attachments.filter((name) => !annotationFiles.has(name));
+  const thumbOf = (name?: string) => (name ? (thumbs[name] ?? externalThumbs?.[name]) : undefined);
+
   const attachPasted = async (image: File) => {
     const [stored] = await onAttach([new File([image], pastedName(image), { type: image.type })]);
     if (stored === undefined) return;
@@ -216,9 +223,9 @@ export function Composer({
           ))}
         </div>
       )}
-      {attachments.length > 0 && (
+      {plainAttachments.length > 0 && (
         <div className="attach-chips">
-          {attachments.map((name) => {
+          {plainAttachments.map((name) => {
             const thumb = thumbs[name] ?? externalThumbs?.[name];
             return (
               <span key={name} className={thumb ? "attach-card" : "attach-chip"}>
@@ -244,24 +251,38 @@ export function Composer({
         </div>
       )}
       {annotateTags.length > 0 && (
-        <div className="annotate-context-row">
-          {annotateTags.map((tag) => (
-            <span key={tag.id} className="annotate-context-chip">
-              <Icon name="annotate" size={12} />
-              <span className="annotate-chip-label">{tag.label}</span>
-              {tag.description && <span className="annotate-chip-note">{tag.description}</span>}
-              {onRemoveAnnotate && (
-                <button
-                  type="button"
-                  className="icon-btn small"
-                  aria-label={`Hapus anotasi ${tag.label}`}
-                  onClick={() => onRemoveAnnotate(tag.id)}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              )}
-            </span>
-          ))}
+        // A stack of annotation cards right above the field: the newest on top, the stack grows upward.
+        <div className="annotate-tray" role="list" aria-label={tr("Annotations", "Anotasi")}>
+          {annotateTags.map((tag) => {
+            const shot = thumbOf(tag.attachment);
+            const photo = thumbOf(tag.photo);
+            return (
+              <div key={tag.id} role="listitem" className="annotate-card">
+                <div className="annotate-shot">
+                  {shot ? <img src={shot} alt="" /> : <Icon name="annotate" size={14} />}
+                  {photo && <img className="annotate-photo" src={photo} alt="" />}
+                </div>
+                <div className="annotate-body">
+                  <span className="annotate-where" title={tag.label}>
+                    {tag.label}
+                  </span>
+                  <span className={tag.description ? "annotate-feedback" : "annotate-feedback empty"}>
+                    {tag.description || tr("Picture only, no note", "Hanya gambar, tanpa catatan")}
+                  </span>
+                </div>
+                {onRemoveAnnotate && (
+                  <button
+                    type="button"
+                    className="icon-btn small"
+                    aria-label={tr(`Remove annotation ${tag.label}`, `Hapus anotasi ${tag.label}`)}
+                    onClick={() => onRemoveAnnotate(tag.id)}
+                  >
+                    <Icon name="x" size={11} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       <textarea

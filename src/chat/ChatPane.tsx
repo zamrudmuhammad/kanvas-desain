@@ -200,33 +200,18 @@ export function ChatPane(props: ChatPaneProps) {
   useEffect(() => {
     if (!annotateDraft) return;
     setHistory(false);
-    const photoLine = annotateDraft.photo
-      ? tr(
-          `Place the attached photo in the annotated area (${annotateDraft.label}).`,
-          `Pasang foto terlampir di area anotasi (${annotateDraft.label}).`,
-        )
-      : "";
-    const noteText = [annotateDraft.description.trim(), photoLine]
-      .filter((part) => part !== "")
-      .join(" · ");
     updateAnnotateTags((prev) => {
       if (prev.some((item) => item.id === annotateDraft.nonce)) return prev;
-      const added: AnnotateTag[] = [
+      return [
+        ...prev,
         {
           id: annotateDraft.nonce,
           label: annotateDraft.label,
-          description: noteText || undefined,
+          description: annotateDraft.description.trim() || undefined,
           attachment: annotateDraft.attachment,
+          photo: annotateDraft.photo,
         },
       ];
-      if (annotateDraft.photo) {
-        added.push({
-          id: annotateDraft.nonce + 1,
-          label: tr("Photo", "Foto"),
-          attachment: annotateDraft.photo,
-        });
-      }
-      return [...prev, ...added];
     });
   }, [annotateDraft]);
 
@@ -235,15 +220,36 @@ export function ChatPane(props: ChatPaneProps) {
     onDetach(name);
   };
 
+  /** The feedback sent with an annotation: what the user wrote, and where a photo they added goes. */
+  const noteOf = (tag: AnnotateTag) =>
+    [
+      tag.description?.trim(),
+      tag.photo
+        ? tr(
+            `Place the attached photo in the annotated area (${tag.label}).`,
+            `Pasang foto terlampir di area anotasi (${tag.label}).`,
+          )
+        : "",
+    ]
+      .filter((part) => part)
+      .join(" · ");
+
+  /** Removes an annotation along with its picture and photo, so nothing of it is sent any more. */
+  const removeAnnotation = (id: number) => {
+    const tag = annotateTags.find((item) => item.id === id);
+    updateAnnotateTags((prev) => prev.filter((item) => item.id !== id));
+    for (const name of [tag?.attachment, tag?.photo]) if (name) onDetach(name);
+  };
+
   const buildOutgoingPayload = () => {
     const annotateNote =
       annotateTags.length > 0
         ? `Anotasi elemen:\n${annotateTags
-            .map((tag) => (tag.description ? `- ${tag.label}: ${tag.description}` : `- ${tag.label}`))
+            .map((tag) => (noteOf(tag) ? `- ${tag.label}: ${noteOf(tag)}` : `- ${tag.label}`))
             .join("\n")}`
         : undefined;
     const contextParts = [...(selectedFrames ?? []).map((frame) => frame.promptInfo), annotateNote].filter(Boolean);
-    const notesOnly = annotateTags.map((t) => t.description).filter(Boolean).join("\n");
+    const notesOnly = annotateTags.map(noteOf).filter(Boolean).join("\n");
     const message =
       draft.trim() !== ""
         ? draft
@@ -675,9 +681,7 @@ export function ChatPane(props: ChatPaneProps) {
             focusNonce={annotateDraft?.nonce}
             onAttach={onAttach}
             onDetach={handleDetach}
-            onRemoveAnnotate={(id) =>
-              updateAnnotateTags((prev) => prev.filter((item) => item.id !== id))
-            }
+            onRemoveAnnotate={removeAnnotation}
           />
         )}
         <div className="chat-project-bar" ref={folderMenuRef}>
