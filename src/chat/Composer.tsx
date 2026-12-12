@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { useLang } from "../i18n";
 import { Icon } from "../icons";
 import { PERMISSIONS, type Effort, type Permission } from "../models";
@@ -78,6 +79,8 @@ interface ComposerProps {
   onAttach: (files: File[]) => Promise<string[]>;
   onDetach: (name: string) => void;
   onRemoveAnnotate?: (id: number) => void;
+  /** The feedback of an annotation, edited in its card. */
+  onEditAnnotate?: (id: number, description: string) => void;
   onClearSelectedFrame?: () => void;
 }
 
@@ -107,6 +110,7 @@ export function Composer({
   onAttach,
   onDetach,
   onRemoveAnnotate,
+  onEditAnnotate,
   onClearSelectedFrame,
 }: ComposerProps) {
   const { tr } = useLang();
@@ -115,6 +119,19 @@ export function Composer({
   const recognizer = useRef<SpeechRecognitionLike | null>(null);
   const [listening, setListening] = useState(false);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  /** The picture of an annotation shown full size, and the card whose feedback is being edited. */
+  const [shown, setShown] = useState<{ src: string; alt: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  /** Escape drops an edit: the blur that follows must not save it. */
+  const discardEdit = useRef(false);
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setShown(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [shown]);
   const speech = speechConstructor();
 
   useEffect(() => {
@@ -256,35 +273,109 @@ export function Composer({
           {annotateTags.map((tag) => {
             const shot = thumbOf(tag.attachment);
             const photo = thumbOf(tag.photo);
+            const isEditing = editing?.id === tag.id;
+            const finish = (save: boolean) => {
+              if (editing && editing.id === tag.id && save && onEditAnnotate) onEditAnnotate(tag.id, editing.text);
+              setEditing(null);
+            };
             return (
               <div key={tag.id} role="listitem" className="annotate-card">
                 <div className="annotate-shot">
-                  {shot ? <img src={shot} alt="" /> : <Icon name="annotate" size={14} />}
-                  {photo && <img className="annotate-photo" src={photo} alt="" />}
+                  {shot ? (
+                    <button
+                      type="button"
+                      className="annotate-zoom"
+                      aria-label={tr("Preview the picture", "Lihat gambar")}
+                      onClick={() => setShown({ src: shot, alt: tag.label })}
+                    >
+                      <img src={shot} alt="" />
+                    </button>
+                  ) : (
+                    <Icon name="annotate" size={14} />
+                  )}
+                  {photo && (
+                    <button
+                      type="button"
+                      className="annotate-photo"
+                      aria-label={tr("Preview the photo", "Lihat foto")}
+                      onClick={() => setShown({ src: photo, alt: tr("Photo", "Foto") })}
+                    >
+                      <img src={photo} alt="" />
+                    </button>
+                  )}
                 </div>
                 <div className="annotate-body">
                   <span className="annotate-where" title={tag.label}>
                     {tag.label}
                   </span>
-                  <span className={tag.description ? "annotate-feedback" : "annotate-feedback empty"}>
-                    {tag.description || tr("Picture only, no note", "Hanya gambar, tanpa catatan")}
-                  </span>
+                  {isEditing ? (
+                    <textarea
+                      className="annotate-feedback-input"
+                      rows={2}
+                      autoFocus
+                      value={editing.text}
+                      aria-label={tr("Edit the annotation text", "Edit teks anotasi")}
+                      placeholder={tr("Write what to change…", "Tulis yang ingin diubah…")}
+                      onChange={(event) => setEditing({ id: tag.id, text: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                          event.preventDefault();
+                          finish(true);
+                        } else if (event.key === "Escape") {
+                          event.preventDefault();
+                          discardEdit.current = true;
+                          finish(false);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (discardEdit.current) {
+                          discardEdit.current = false;
+                          return;
+                        }
+                        finish(true);
+                      }}
+                    />
+                  ) : (
+                    <span className={tag.description ? "annotate-feedback" : "annotate-feedback empty"}>
+                      {tag.description || tr("Picture only, no note", "Hanya gambar, tanpa catatan")}
+                    </span>
+                  )}
                 </div>
-                {onRemoveAnnotate && (
-                  <button
-                    type="button"
-                    className="icon-btn small"
-                    aria-label={tr(`Remove annotation ${tag.label}`, `Hapus anotasi ${tag.label}`)}
-                    onClick={() => onRemoveAnnotate(tag.id)}
-                  >
-                    <Icon name="x" size={11} />
-                  </button>
-                )}
+                <div className="annotate-actions">
+                  {onEditAnnotate && !isEditing && (
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      aria-label={tr(`Edit the text of ${tag.label}`, `Edit teks ${tag.label}`)}
+                      title={tr("Edit the text", "Edit teks")}
+                      onClick={() => setEditing({ id: tag.id, text: tag.description ?? "" })}
+                    >
+                      <Icon name="edit" size={12} />
+                    </button>
+                  )}
+                  {onRemoveAnnotate && (
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      aria-label={tr(`Remove annotation ${tag.label}`, `Hapus anotasi ${tag.label}`)}
+                      onClick={() => onRemoveAnnotate(tag.id)}
+                    >
+                      <Icon name="x" size={11} />
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
       )}
+      {shown &&
+        createPortal(
+          <div className="annotate-preview" role="dialog" aria-label={shown.alt} onClick={() => setShown(null)}>
+            <img src={shown.src} alt={shown.alt} onClick={(event) => event.stopPropagation()} />
+          </div>,
+          document.body,
+        )}
       <textarea
         ref={field}
         rows={1}

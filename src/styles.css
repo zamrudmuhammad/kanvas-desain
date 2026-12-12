@@ -6142,6 +6142,8 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .annotate-tray {
+  /* Clear of the context chip above it (the selected page): it must not stick to it. */
+  margin-top: 10px;
   display: flex;
   /* Newest on top: the stack grows upward from the field. */
   flex-direction: column-reverse;
@@ -6180,7 +6182,21 @@ html[data-theme="dark"] .ws-stage-blur {
   color: var(--text-muted);
 }
 
-.annotate-shot > img {
+/* The picture and the photo are buttons: a click shows them full size. */
+.annotate-zoom,
+.annotate-photo {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.annotate-zoom {
+  position: absolute;
+  inset: 0;
+}
+
+.annotate-zoom img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -6191,10 +6207,60 @@ html[data-theme="dark"] .ws-stage-blur {
   position: absolute;
   right: 3px;
   bottom: 3px;
-  width: 22px !important;
-  height: 22px !important;
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
   border: 2px solid var(--surface);
   border-radius: 6px;
+}
+
+.annotate-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.annotate-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.annotate-feedback-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.35 var(--font);
+  resize: vertical;
+  outline: none;
+}
+
+/* A picture shown full size: over everything, a click or Escape closes it. */
+.annotate-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(15, 15, 15, 0.72);
+  cursor: zoom-out;
+}
+
+.annotate-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #fafafa;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  cursor: default;
 }
 
 .annotate-body {

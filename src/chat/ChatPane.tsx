@@ -682,6 +682,11 @@ export function ChatPane(props: ChatPaneProps) {
             onAttach={onAttach}
             onDetach={handleDetach}
             onRemoveAnnotate={removeAnnotation}
+            onEditAnnotate={(id, text) =>
+              updateAnnotateTags((prev) =>
+                prev.map((item) => (item.id === id ? { ...item, description: text.trim() || undefined } : item)),
+              )
+            }
           />
         )}
         <div className="chat-project-bar" ref={folderMenuRef}>
