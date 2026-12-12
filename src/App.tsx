@@ -13,7 +13,7 @@ import { ThinkingStrip } from "./chat/ThinkingStrip";
 import { useDismiss } from "./chat/useDismiss";
 import { Icon } from "./icons";
 import { Canvas, type CanvasHandle } from "./preview/Canvas";
-import { DesignPageChrome, DesignPageFrames, DesignPages, FRAME_BAR, FRAME_PAD, PageLayer } from "./preview/DesignPages";
+import { DesignPageChrome, DesignPages, FRAME_BAR, FRAME_PAD, PageLayer } from "./preview/DesignPages";
 import { usePreview } from "./preview/usePreview";
 import { AddProjectDialog } from "./shell/AddProjectDialog";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
@@ -1365,7 +1365,6 @@ export default function App() {
                   <>
                     <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={[]} {...sectionHandlers} />
                     <FlowLayer part="back" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
-                    <DesignPageFrames items={designPlaced} selectedKey={designPageKey} camera={camera} />
                     <PageLayer items={designPlaced} htmls={pageHtmls} stamps={pageStamps} camera={camera} />
                     <FlowLayer part="front" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={gapShownFor} {...sectionHandlers} />

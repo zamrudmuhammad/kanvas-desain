@@ -4468,8 +4468,8 @@ html[data-theme="dark"] .ws-stage-blur {
 .dp-label {
   position: absolute;
   left: 0;
-  /* Above the frame's bar, which is 56 world pixels tall, plus the margin of 6 around the page. */
-  bottom: calc(100% + 6px + var(--zs, 1) * 62px);
+  /* Above the page, in the room the layout leaves for it (FRAME_BAR): 6 screen pixels off the page, and the row moves up with the zoom. */
+  bottom: calc(100% + 6px + var(--zs, 1) * 30px);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4495,14 +4495,7 @@ html[data-theme="dark"] .ws-stage-blur {
   font-weight: 500;
 }
 
-/* Zoomed out, the page is narrow on screen and the label must not run past it: the size goes first, and a page of a few
-   pixels keeps just its icon. */
-@container (max-width: 190px) {
-  .dp-size {
-    display: none;
-  }
-}
-
+/* Zoomed out, the page is narrow on screen and the label must not run past it: a page of a few pixels keeps just its icon. */
 @container (max-width: 64px) {
   .dp-name,
   .dp-busy {
@@ -4512,6 +4505,8 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .dp-chrome.selected .dp-label {
   color: var(--text);
+  /* The device button is at the right end of the row too, before the Move button. */
+  max-width: calc(100% - 60px - 160px * var(--zs, 1));
 }
 
 .dp-edge {
@@ -4520,7 +4515,12 @@ html[data-theme="dark"] .ws-stage-blur {
   box-sizing: border-box;
   /* Same corner radius as the page's frame, at the current zoom. */
   border-radius: calc(var(--radius-control) * var(--zs, 1));
-  /* No stroke of ours around the page: the frame is its edge. (The element stays: it is the white card behind the loader.) */
+  /* No stroke around the page: its own edge is the edge. (The element stays: it is the white card behind the loader.) */
+}
+
+/* The selected page: a soft grey ring around it (not the brand blue). */
+.dp-chrome.selected .dp-edge {
+  box-shadow: 0 0 0 2px #c9c9ce;
 }
 
 .frame.design-page {
@@ -6403,7 +6403,7 @@ body:has(.canvas.moving) .design-composer-tray {
   backdrop-filter: none;
 }
 
-/* The device button of the selected page: in the frame's bar, scaled with it. */
+/* The device button of the selected page: in the row above it, scaled with the zoom. */
 .dp-device {
   pointer-events: auto;
   display: inline-flex;
@@ -6429,18 +6429,13 @@ body:has(.canvas.moving) .design-composer-tray {
   font-variant-numeric: tabular-nums;
 }
 
-.dp-size {
-  flex: none;
-  font-size: 12px;
-}
-
-/* In the bar: its right end, vertically centred in the 56 world pixels of the bar, scaled with the frame. */
 .dp-bar-slot {
   position: absolute;
-  right: calc(12px * var(--zs, 1));
-  top: calc(-52px * var(--zs, 1));
+  /* At the right end of the name row, just left of the Move button, its bottom edge fixed to the row's centre line. */
+  right: 44px;
+  bottom: calc(100% + 17px + var(--zs, 1) * 11px);
   transform: scale(var(--zs, 1));
-  transform-origin: right top;
+  transform-origin: right bottom;
   white-space: nowrap;
   pointer-events: auto;
 }
@@ -6492,106 +6487,23 @@ body:has(.canvas.moving) .design-composer-tray {
   font-weight: 600;
 }
 
-/* The browser-style window around each page (DesignPageFrames), below the page canvas. World pixels, scaled by the zoom. */
-.dp-frames-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  will-change: transform;
-}
-
-.dp-frame {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
-  box-sizing: border-box;
-}
-
-.dp-frame-body {
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  border-radius: 16px;
-  background: #fafafa;
-  /* A hairline of 1.2 screen pixels whatever the zoom. */
-  border: calc(1.2px / var(--z, 1)) solid rgba(15, 15, 15, 0.1);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.04),
-    0 10px 30px rgba(0, 0, 0, 0.08);
-}
-
-.dp-frame-bar {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  top: 0;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  color: #737373;
-  font-size: 18px;
-  white-space: nowrap;
-}
-
-.dp-frame-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  color: #a3a3a3;
-}
-
-.dp-frame-flip svg {
-  transform: scaleX(-1);
-}
-
-.dp-frame-btn:last-of-type {
-  color: #525252;
-}
-
-.dp-frame-path {
-  min-width: 0;
-  margin-left: 10px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: #525252;
-}
-
-/* The selected frame has the device button over the right end of its bar: the address stops short of it, or goes if the frame is narrow. */
-.dp-frame.selected .dp-frame-bar {
-  padding-right: 210px;
-}
-
-.dp-frame.selected[data-narrow="1"] .dp-frame-path {
-  visibility: hidden;
-}
-
-.dp-frame[data-tiny="1"] .dp-frame-bar > * {
-  visibility: hidden;
-}
-
-/* The frame is part of the page for pressing and dragging. */
+/* The page's press area: the page and the room above it for its name row (world pixels, scaled with the page). */
 .design-page-hit {
   position: absolute;
-  left: -6px;
-  right: -6px;
-  top: -62px;
-  bottom: -6px;
+  left: 0;
+  right: 0;
+  top: -58px;
+  bottom: 0;
 }
 
 /* The outline and handle of the page the pointer is over (or is being moved): a soft grey line around its frame, and the Move
    button above its top-right corner. They are not there otherwise. */
 .dp-hover {
   position: absolute;
-  inset: calc(var(--zs, 1) * -62px) calc(var(--zs, 1) * -6px) calc(var(--zs, 1) * -6px);
+  inset: calc(var(--zs, 1) * -4px);
   /* A soft solid grey, not the brand blue (the Move button is the blue thing). */
   border: 2px solid #c9c9ce;
-  border-radius: calc(16px * var(--zs, 1));
+  border-radius: calc(12px * var(--zs, 1));
   pointer-events: none;
 }
 
@@ -6600,7 +6512,8 @@ body:has(.canvas.moving) .design-composer-tray {
   /* In the label's row, at the right end above the frame. Its look is the Preview button's (.ws-view-btn.active with its
      .ws-view-indicator): same size, radius, type, colours, gradient and shadow, from the same tokens. */
   right: 0;
-  bottom: calc(100% + var(--zs, 1) * 62px + 4px);
+  /* Centred on the name row (its centre line is 17 + 30 zoomed pixels above the page). */
+  bottom: calc(100% + var(--zs, 1) * 30px - 1px);
   display: inline-flex;
   align-items: center;
   justify-content: center;

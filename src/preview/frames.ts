@@ -119,9 +119,12 @@ export interface PlacedFrame {
 
 export const GAP = 96;
 
-/** The browser-style frame around a page, in world pixels: the margin around the page and the height of the bar above it. */
-export const FRAME_PAD = 6;
-export const FRAME_BAR = 56;
+/**
+ * The space a page takes in the layout, in world pixels: no margin around it (there is no window any more), and the room above it
+ * for its name and size row (see DesignPageChrome).
+ */
+export const FRAME_PAD = 0;
+export const FRAME_BAR = 58;
 
 interface Entry {
   key: string;

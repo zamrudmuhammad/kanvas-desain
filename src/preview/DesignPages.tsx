@@ -16,126 +16,6 @@ const MOVE_EVENT = "design-page-move";
 
 export { FRAME_PAD, FRAME_BAR };
 
-interface DesignPageFramesProps {
-  items: PlacedFrame[];
-  selectedKey: string | null;
-  camera: PageCamera;
-}
-
-/**
- * The window each page sits in: a rounded frame with a shadow and a bar above the page (back, forward, reload and the
- * page's name as its address). It is drawn below the page canvas, so it never covers a page, and it is laid out in world
- * pixels and scaled with the zoom, so it grows and shrinks with the design like the page does. It follows the camera the
- * way the labels do (moved as one layer on a pan, placed again on a zoom or past its margin).
- */
-export function DesignPageFrames({ items, selectedKey, camera }: DesignPageFramesProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const size = useRef({ width: 0, height: 0 });
-  const placedFor = useRef<{ x: number; y: number; scale: number } | null>(null);
-  const settleTimer = useRef(0);
-  const sources = useRef(new Map<string, HTMLElement | null>());
-
-  const place = () => {
-    const layer = box.current;
-    if (!layer) return;
-    const view = camera.latest.current;
-    placedFor.current = { x: view.x, y: view.y, scale: view.scale };
-    layer.style.transform = "";
-    const world = document.querySelector(".canvas-world");
-    const roomX = size.current.width * OVERSCAN;
-    const roomY = size.current.height * OVERSCAN;
-    layer.querySelectorAll<HTMLElement>("[data-frame]").forEach((el) => {
-      const key = el.dataset.frame ?? "";
-      let source = sources.current.get(key) ?? null;
-      if (!source || !source.isConnected) {
-        source = world?.querySelector<HTMLElement>(`.design-page[data-key="${CSS.escape(key)}"]`) ?? null;
-        sources.current.set(key, source);
-      }
-      if (!source) {
-        el.style.display = "none";
-        return;
-      }
-      const num = (name: string) => parseFloat(source.style.getPropertyValue(name)) || 0;
-      const z = view.scale;
-      const w = num("--fw");
-      const h = num("--fh");
-      const x = view.x + (num("--fx") - FRAME_PAD) * z;
-      const y = view.y + (num("--fy") - FRAME_BAR - FRAME_PAD) * z;
-      const sw = (w + FRAME_PAD * 2) * z;
-      const sh = (h + FRAME_BAR + FRAME_PAD * 2) * z;
-      const visible = x < size.current.width + roomX && y < size.current.height + roomY && x + sw > -roomX && y + sh > -roomY;
-      el.style.display = visible ? "" : "none";
-      if (!visible) return;
-      el.style.width = `${w + FRAME_PAD * 2}px`;
-      el.style.height = `${h + FRAME_BAR + FRAME_PAD * 2}px`;
-      el.style.setProperty("--z", String(z));
-      el.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
-      // Too small to read: the bar's contents are not drawn.
-      el.dataset.tiny = z < 0.16 ? "1" : "";
-      // No room for both the address and the device button (a phone-wide frame): the address goes.
-      el.dataset.narrow = w < 560 ? "1" : "";
-    });
-  };
-
-  useEffect(() => {
-    const layer = box.current;
-    if (!layer) return;
-    const measure = () => {
-      size.current = { width: layer.clientWidth, height: layer.clientHeight };
-      place();
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(layer);
-    const onCamera = (view: { x: number; y: number; scale: number }) => {
-      const { width, height } = size.current;
-      if (!canFollow(view, placedFor.current, width * OVERSCAN, height * OVERSCAN)) {
-        place();
-        return;
-      }
-      layer.style.transform = followTransform(view, placedFor.current);
-      window.clearTimeout(settleTimer.current);
-      settleTimer.current = window.setTimeout(place, SETTLE_MS);
-    };
-    const off = camera.subscribe(onCamera);
-    window.addEventListener(MOVE_EVENT, place);
-    return () => {
-      observer.disconnect();
-      off();
-      window.clearTimeout(settleTimer.current);
-      window.removeEventListener(MOVE_EVENT, place);
-    };
-    // `place` only reads refs and the camera, so it is safe to bind once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [camera]);
-  useLayoutEffect(() => {
-    sources.current.clear();
-    place();
-  });
-
-  return (
-    <div ref={box} className="dp-frames-layer" aria-hidden="true">
-      {items.map((item) => (
-        <div key={item.key} data-frame={item.key} className={item.key === selectedKey ? "dp-frame selected" : "dp-frame"}>
-          <div className="dp-frame-body" />
-          <div className="dp-frame-bar">
-            <span className="dp-frame-btn">
-              <Icon name="chevronLeft" size={22} />
-            </span>
-            <span className="dp-frame-btn dp-frame-flip">
-              <Icon name="chevronLeft" size={22} />
-            </span>
-            <span className="dp-frame-btn">
-              <Icon name="refresh" size={20} />
-            </span>
-            <span className="dp-frame-path">/{item.page?.replace("#", " · ")}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 interface DesignPageChromeProps {
   items: PlacedFrame[];
   selectedKey: string | null;
@@ -153,6 +33,9 @@ interface DesignPageChromeProps {
 }
 
 /**
+ * The page as it is: no window around it. Its name sits in a row above it, and when it is selected its device button (its size and
+ * ratio) at the right end of that row, with the Move handle beside it while the pointer is over it. The selection is a soft grey ring.
+ *
  * Labels and the selection ring of the pages. They live above the canvas, in screen pixels, instead of inside the scaled
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
@@ -416,7 +299,6 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
                   <i />
                 </span>
               )}
-              {selected && <span className="dp-size">{Math.round(item.width)}×{Math.round(item.height)}</span>}
             </div>
             {selected && <div className="dp-bar-slot">{deviceChip(item)}</div>}
             {(hoverKey === item.key || movingKey === item.key) && (
@@ -514,7 +396,7 @@ function DesignPage({ item, html, selected, panning, onSelect, onHover }: Design
       onPointerLeave={() => onHover(null)}
     >
       {/* The page itself is drawn by the page layer; this element is only its box, for pointer events and for the layout.
-          Its frame (the bar above and the margin around) is part of it for pressing. */}
+          The room above it for the name row is part of it for pressing. */}
       <div className="design-page-hit" />
       {html === undefined && (
         <div className="design-page-empty">
