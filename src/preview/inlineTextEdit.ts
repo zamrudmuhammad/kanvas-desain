@@ -664,6 +664,8 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
         event.stopPropagation();
         return;
       }
+      // The controls of the hover box (the star, the label) are the app's, not the prototype's: they get their own clicks.
+      if (hoverBox && hoverBox.style.display === "block" && hoverBox.contains(event.target as Node)) return;
       if (editingEl && editingEl.contains(event.target as Node)) {
         event.preventDefault();
         event.stopPropagation();
