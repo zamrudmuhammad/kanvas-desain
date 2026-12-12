@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "../chat/useDismiss";
 import { QUICK_ACTIONS } from "./instructions";
@@ -87,6 +87,13 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
   const buttonRef = useRef<HTMLElement | null>(null);
   useDismiss(menu !== null, menuRef, () => setMenu(null), buttonRef);
   const drag = useRef<{ id: string; x: number; y: number; scale: number; el: HTMLElement } | null>(null);
+  const stickyTimer = useRef<number>(0);
+  const stickyTargets = useRef<Map<HTMLElement, string>>(new Map());
+
+  useEffect(() => {
+    return () => window.clearTimeout(stickyTimer.current);
+  }, []);
+
   const box = useCameraLayer<HTMLDivElement>(camera, (view: View, room) => {
     const layer = box.current;
     if (!layer) return;
@@ -104,11 +111,49 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
       if (!visible) return;
       el.style.width = `${w}px`;
       el.style.height = `${h}px`;
+      const zc = chipScale(z);
       el.style.setProperty("--z", String(z));
-      el.style.setProperty("--zc", String(chipScale(z)));
+      el.style.setProperty("--zc", String(zc));
+      el.style.setProperty("--zg", String(Math.min(zc, Math.max(0.55, w / 280))));
       el.dataset.small = z < CHIP_HIDE ? "1" : "";
+      el.dataset.gapHide = z < CHIP_HIDE || w < 140 ? "1" : "";
       el.style.transform = `translate(${x}px, ${y}px)`;
+
+      if (part === "front" && z >= CHIP_HIDE) {
+        const chip = el.querySelector<HTMLElement>(".sec-chip");
+        if (chip) {
+          const pad = 12;
+          const chipW = chip.offsetWidth * zc;
+          const chipH = chip.offsetHeight * zc;
+          const maxShiftX = Math.max(0, w - chipW);
+          const shiftX = x < pad ? Math.min(maxShiftX, pad - x) : 0;
+          const chipTop = y - 6 - chipH;
+          const maxShiftY = Math.max(0, h - chipH - pad);
+          const shiftY = chipTop < pad ? Math.min(maxShiftY, pad - chipTop) : 0;
+          const nextTranslate = shiftX || shiftY ? `${shiftX}px ${shiftY}px` : "";
+          const prevTarget = chip.dataset.stickyTarget ?? "";
+          if (nextTranslate !== prevTarget) {
+            chip.style.opacity = "0";
+            stickyTargets.current.set(chip, nextTranslate);
+          } else if (!stickyTargets.current.has(chip) && chip.style.opacity === "0") {
+            chip.style.opacity = "";
+          }
+        }
+      }
     });
+    if (part === "front" && stickyTargets.current.size > 0) {
+      window.clearTimeout(stickyTimer.current);
+      stickyTimer.current = window.setTimeout(() => {
+        const entries = Array.from(stickyTargets.current.entries());
+        stickyTargets.current.clear();
+        for (const [chip, nextTranslate] of entries) {
+          chip.dataset.stickyTarget = nextTranslate;
+          chip.style.translate = nextTranslate;
+          void chip.offsetWidth;
+          chip.style.opacity = "";
+        }
+      }, 1000);
+    }
   });
 
   return (

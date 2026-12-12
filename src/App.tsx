@@ -1485,6 +1485,7 @@ export default function App() {
                       }}
                       onSelect={(key) => {
                         setDesignPageKey(key);
+                        setDesignSectionId(null);
                         setDesignSelection([]);
                       }}
                       flowByPage={flowByPage}
@@ -1518,9 +1519,16 @@ export default function App() {
                       }
                     }}
                     onToolChange={setDesignTool}
-                    onEmptyPress={() => {
+                    onEmptyPress={(wx, wy) => {
                       setDesignPageKey(null);
-                      setDesignSectionId(null);
+                      const hitSection = sectionLayout.laid.find(
+                        (item) =>
+                          wx >= item.rect.x &&
+                          wx <= item.rect.x + item.rect.width &&
+                          wy >= item.rect.y &&
+                          wy <= item.rect.y + item.rect.height,
+                      );
+                      setDesignSectionId(hitSection ? hitSection.section.id : null);
                     }}
                   />
                 )}
@@ -1570,6 +1578,7 @@ export default function App() {
                   panning={spacePanning}
                   onSelect={(key) => {
                     setDesignPageKey(key);
+                    setDesignSectionId(null);
                     setDesignSelection([]);
                   }}
                   onOpen={(key) => {
@@ -1601,7 +1610,26 @@ export default function App() {
                 placed={placed}
                 toolbarTarget={activeProjectView === "concepts" ? toolbarSlot : null}
                 canvasMode={canvasMode}
-                onCanvasModeChange={setCanvasMode}
+                onCanvasModeChange={(mode) => {
+                  if (mode === "live" && canvasMode === "frame") {
+                    const resolveLiveKey = (rawKey: string) => {
+                      const item = designPlaced.find((entry) => entry.key === rawKey);
+                      return item?.page && isVariant(item.page) ? parentFile(item.page) : rawKey;
+                    };
+                    const candidates: string[] = [];
+                    if (designPageKey) candidates.push(resolveLiveKey(designPageKey));
+                    if (selectedDesignSection) {
+                      const saved = frames.store.flowStarts?.[selectedDesignSection.section.id];
+                      if (saved) candidates.push(resolveLiveKey(saved));
+                      for (const pageKey of selectedDesignSection.section.pages) {
+                        candidates.push(resolveLiveKey(pageKey));
+                      }
+                    }
+                    const target = candidates.find((k) => placed.some((entry) => entry.key === k));
+                    if (target) setActiveKey(target);
+                  }
+                  setCanvasMode(mode);
+                }}
                 htmls={preview.htmls}
                 fixedSizes={exact}
                 projectDir={activeProject.dir}
@@ -1688,6 +1716,7 @@ export default function App() {
                   onClearSelectedFrame={() => {
                     setActiveKey(null);
                     setDesignPageKey(null);
+                    setDesignSectionId(null);
                     setDesignSelection([]);
                     setContextDismissed(true);
                   }}

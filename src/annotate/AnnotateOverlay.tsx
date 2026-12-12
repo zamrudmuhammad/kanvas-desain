@@ -71,7 +71,7 @@ function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
   for (const el of stack) {
     if (el.closest("[data-annotate-ui]")) continue;
     if (el.closest(APP_UI_SELECTOR)) return false;
-    if (el.closest(".artboard-frame, .canvas, .ws-frame-wrap, .ws-stage")) return true;
+    if (el.closest(".artboard-frame, .canvas, .ws-frame-wrap, .ws-stage, .repo-browser-stage")) return true;
     return false;
   }
   return false;
@@ -353,6 +353,7 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
   const [attaching, setAttaching] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [spacePan, setSpacePan] = useState(false);
+  const [overStage, setOverStage] = useState(true);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const drawCanvas = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -482,6 +483,8 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
     setRegionRect(null);
     setStrokes([]);
     setAnchor(null);
+    setDescription("");
+    setPhoto(null);
     setCrossOriginHint(null);
   }, []);
 
@@ -519,6 +522,17 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
     };
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: globalThis.PointerEvent) => {
+      const uiHit = e.target instanceof Element && e.target.closest(".annotate-bar, .annotate-menu");
+      const inside = Boolean(uiHit) || isInsideArtboardPanel(e.clientX, e.clientY);
+      setOverStage(inside);
+      if (!inside) setHovered(null);
+    };
+    window.addEventListener("pointermove", onMove, true);
+    return () => window.removeEventListener("pointermove", onMove, true);
   }, []);
 
   useEffect(() => {
@@ -692,7 +706,7 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
         description: description.trim(),
         photo: photo ?? undefined,
       });
-      onClose();
+      clearSelection();
     } finally {
       setAttaching(false);
     }
@@ -766,8 +780,8 @@ export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: 
         }
       }}
       style={{
-        cursor: spacePan ? "grab" : mode === "element" ? "pointer" : "crosshair",
-        pointerEvents: spacePan ? "none" : undefined,
+        cursor: spacePan ? "grab" : overStage ? (mode === "element" ? "pointer" : "crosshair") : "auto",
+        pointerEvents: spacePan || (!overStage && !regionStart && !drawing) ? "none" : "auto",
       }}
     >
       <canvas ref={drawCanvas} className="annotate-canvas" />

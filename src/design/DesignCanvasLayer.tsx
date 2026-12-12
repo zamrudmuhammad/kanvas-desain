@@ -36,7 +36,7 @@ interface DesignCanvasLayerProps {
   onSelect: (target: DesignSelection) => void;
   onToolChange: (tool: DesignTool) => void;
   /** A press on empty canvas with the select tool (not on a frame or an element): whatever else is selected, a page or a design, is let go. */
-  onEmptyPress?: () => void;
+  onEmptyPress?: (wx: number, wy: number) => void;
 }
 
 function drawRoundedRect(
@@ -512,7 +512,7 @@ export function DesignCanvasLayer({
       };
       setDraftRect({ x: wx, y: wy, width: 0, height: 0, kind: "marquee" });
       if (!e.shiftKey && selection.length > 0) onSelect([]);
-      if (!e.shiftKey) onEmptyPress?.();
+      if (!e.shiftKey) onEmptyPress?.(wx, wy);
       return;
     }
 

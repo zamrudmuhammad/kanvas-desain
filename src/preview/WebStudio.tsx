@@ -5,6 +5,7 @@ import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
 import { PageMap } from "./PageMap";
+import { attachInlineTextEditor } from "./inlineTextEdit";
 import { StylesPanel } from "../design-system";
 import { stateOfLink, withStateRuntime } from "../flow/states";
 import { useInlinedHtml } from "./assetInline";
@@ -90,6 +91,7 @@ export function WebStudio({
   const [frameLoads, setFrameLoads] = useState(0);
   const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [textEditMode, setTextEditMode] = useState(false);
   const [navHistory, setNavHistory] = useState<string[]>([]);
   const [navIndex, setNavIndex] = useState(-1);
   const [urlMenuOpen, setUrlMenuOpen] = useState(false);
@@ -264,11 +266,110 @@ export function WebStudio({
     window.setTimeout(() => setCopied(null), 1500);
   };
 
+  const htmlUndoRef = useRef<Record<string, string[]>>({});
+  const htmlRedoRef = useRef<Record<string, string[]>>({});
+  const pendingScrollRef = useRef<{ key: string; x: number; y: number } | null>(null);
+
+  const captureFrameScroll = () => {
+    if (!active) return;
+    const win = iframeRef.current?.contentWindow;
+    const doc = iframeRef.current?.contentDocument;
+    if (!win && !doc) return;
+    pendingScrollRef.current = {
+      key: active.key,
+      x: win?.scrollX ?? doc?.documentElement?.scrollLeft ?? doc?.body?.scrollLeft ?? 0,
+      y: win?.scrollY ?? doc?.documentElement?.scrollTop ?? doc?.body?.scrollTop ?? 0,
+    };
+  };
+
   const commitHtmlUpdate = async (nextHtml: string) => {
     if (!active || active.kind !== "design" || !active.page) return;
+    captureFrameScroll();
+    const prev = htmls[active.page];
+    if (prev !== undefined && prev !== nextHtml) {
+      const stack = htmlUndoRef.current[active.page] ?? [];
+      stack.push(prev);
+      if (stack.length > 50) stack.shift();
+      htmlUndoRef.current[active.page] = stack;
+      htmlRedoRef.current[active.page] = [];
+    }
     await writeProjectHtml(projectDir, active.page, nextHtml);
     onReloadPreview();
   };
+
+  const undoHtmlEdit = () => {
+    if (!active || active.kind !== "design" || !active.page) return false;
+    const stack = htmlUndoRef.current[active.page];
+    if (!stack || stack.length === 0) return false;
+    captureFrameScroll();
+    const prev = stack.pop()!;
+    const current = htmls[active.page];
+    if (current !== undefined) {
+      const redo = htmlRedoRef.current[active.page] ?? [];
+      redo.push(current);
+      htmlRedoRef.current[active.page] = redo;
+    }
+    void writeProjectHtml(projectDir, active.page, prev).then(() => onReloadPreview());
+    return true;
+  };
+
+  const redoHtmlEdit = () => {
+    if (!active || active.kind !== "design" || !active.page) return false;
+    const stack = htmlRedoRef.current[active.page];
+    if (!stack || stack.length === 0) return false;
+    captureFrameScroll();
+    const next = stack.pop()!;
+    const current = htmls[active.page];
+    if (current !== undefined) {
+      const undo = htmlUndoRef.current[active.page] ?? [];
+      undo.push(current);
+      htmlUndoRef.current[active.page] = undo;
+    }
+    void writeProjectHtml(projectDir, active.page, next).then(() => onReloadPreview());
+    return true;
+  };
+
+  const activeHtmlRef = useRef(activeHtml);
+  activeHtmlRef.current = activeHtml;
+  const annotateOpenRef = useRef(annotateOpen);
+  annotateOpenRef.current = annotateOpen;
+  const textEditModeRef = useRef(textEditMode);
+  textEditModeRef.current = textEditMode;
+  const commitHtmlRef = useRef(commitHtmlUpdate);
+  commitHtmlRef.current = commitHtmlUpdate;
+  const undoHtmlRef = useRef(undoHtmlEdit);
+  undoHtmlRef.current = undoHtmlEdit;
+  const redoHtmlRef = useRef(redoHtmlEdit);
+  redoHtmlRef.current = redoHtmlEdit;
+
+  useEffect(() => {
+    if (annotateOpen) setTextEditMode(false);
+  }, [annotateOpen]);
+
+  useEffect(() => {
+    if (canvasMode !== "live" || view !== "preview" || active?.kind !== "design") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "z" && !event.shiftKey) {
+        if (undoHtmlRef.current()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      } else if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
+        if (redoHtmlRef.current()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canvasMode, view, active?.kind]);
 
   const commitUrl = () => {
     const trimmed = urlDraft.trim();
@@ -779,6 +880,27 @@ export function WebStudio({
                 </button>
               );
             })()}
+            {canvasMode === "live" && view === "preview" && active?.kind === "design" && (
+              <button
+                type="button"
+                className={
+                  textEditMode ? "ws-vp-btn ws-annotate-btn active" : "ws-vp-btn ws-annotate-btn"
+                }
+                onClick={() => setTextEditMode((v) => !v)}
+                data-tooltip={
+                  textEditMode
+                    ? tr("Back to interactive prototype", "Kembali ke mode interaktif")
+                    : tr("Edit text & reorder layout (pauses clicks)", "Edit teks & geser layout (jeda klik)")
+                }
+                data-tooltip-align="right"
+                aria-pressed={textEditMode}
+              >
+                <Icon name="edit" size={14} />
+                <span className="ws-annotate-label">
+                  {textEditMode ? tr("Editing", "Editing") : tr("Edit", "Edit")}
+                </span>
+              </button>
+            )}
             {(canvasMode === "frame" || view === "preview") && (
               <button
                 type="button"
@@ -867,6 +989,12 @@ export function WebStudio({
                           win?.postMessage({ kanvasState: pendingState.current }, "*");
                           pendingState.current = undefined;
                         }
+                        if (pendingScrollRef.current && pendingScrollRef.current.key === active.key) {
+                          const { x, y } = pendingScrollRef.current;
+                          pendingScrollRef.current = null;
+                          win?.scrollTo(x, y);
+                          requestAnimationFrame(() => win?.scrollTo(x, y));
+                        }
                         doc.addEventListener("click", (event) => {
                           const target = (event.target as HTMLElement | null)?.closest("a");
                           if (!target) return;
@@ -888,6 +1016,14 @@ export function WebStudio({
                           }
                           pendingState.current = state;
                           onSelect(pageMatch.key);
+                        });
+                        attachInlineTextEditor(doc, {
+                          canEdit: () => !annotateOpenRef.current,
+                          isTextEditMode: () => textEditModeRef.current,
+                          getHtml: () => activeHtmlRef.current,
+                          onCommit: (nextHtml) => commitHtmlRef.current(nextHtml),
+                          onUndo: () => undoHtmlRef.current(),
+                          onRedo: () => redoHtmlRef.current(),
                         });
                       } catch {
                         // ignore cross-origin access

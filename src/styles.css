@@ -6257,6 +6257,7 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .annotate-bar {
   position: fixed;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -7115,7 +7116,8 @@ body:has(.canvas.moving) .design-composer-tray {
 
 /* Too far out to work on: the label and the gap adjuster are not drawn (see CHIP_HIDE in SectionLayer.tsx). */
 .sec[data-small="1"] > .sec-chip,
-.sec[data-small="1"] > .sec-gap {
+.sec[data-small="1"] > .sec-gap,
+.sec[data-gap-hide="1"] > .sec-gap {
   display: none;
 }
 
@@ -7132,6 +7134,7 @@ body:has(.canvas.moving) .design-composer-tray {
   /* Scaled by the canvas zoom down to CHIP_MIN (see chipScale in SectionLayer.tsx), from its bottom left corner, which stays on the design. */
   transform: scale(var(--zc, 1));
   transform-origin: left bottom;
+  transition: opacity 180ms ease;
 }
 
 .sec-name,
@@ -7604,12 +7607,12 @@ body:has(.canvas.moving) .design-composer-tray {
 .sec-gap {
   position: absolute;
   left: 50%;
-  top: calc(100% + 8px);
+  top: calc(100% + 6px);
   display: flex;
   align-items: center;
-  gap: 6px;
-  /* The same zoom scale as the label (see .sec-chip), from the middle of its top edge, which stays under the design. */
-  transform: translateX(-50%) scale(var(--zc, 1));
+  gap: 4px;
+  /* Scaled to both canvas zoom and the section's rendered width so it never overflows narrow sections. */
+  transform: translateX(-50%) scale(var(--zg, 1));
   transform-origin: center top;
   white-space: nowrap;
   pointer-events: none;
@@ -7618,26 +7621,29 @@ body:has(.canvas.moving) .design-composer-tray {
 .sec-gap-field {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 9px;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
   background: #ffffff;
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.08),
-    0 1px 4px rgba(0, 0, 0, 0.06);
+    0 1px 3px rgba(0, 0, 0, 0.06);
   color: #404040;
-  font-size: 12px;
+  font-size: 11px;
   pointer-events: auto;
 }
 
 .sec-gap-field > svg {
   color: #8a8a93;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
 .sec-gap-range {
-  width: 120px;
-  height: 4px;
+  width: 68px;
+  height: 3px;
   margin: 0;
   border-radius: 999px;
   background: #e4e4e7;
@@ -7648,14 +7654,14 @@ body:has(.canvas.moving) .design-composer-tray {
 }
 
 .sec-gap-range::-webkit-slider-thumb {
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
   border: 0;
   border-radius: 999px;
   background: #ffffff;
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.18),
-    0 1px 4px rgba(0, 0, 0, 0.22);
+    0 1px 3px rgba(0, 0, 0, 0.22);
   cursor: grab;
   -webkit-appearance: none;
   appearance: none;
@@ -7667,9 +7673,9 @@ body:has(.canvas.moving) .design-composer-tray {
 }
 
 .sec-gap-value {
-  min-width: 42px;
+  min-width: 34px;
   color: #171717;
-  font-size: 13px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   text-align: right;
