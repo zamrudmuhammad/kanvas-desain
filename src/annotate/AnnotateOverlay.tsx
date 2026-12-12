@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "../icons";
 
 export type AnnotateMode = "element" | "region" | "draw";
@@ -213,14 +214,63 @@ async function rasterizeElement(el: Element, width: number, height: number): Pro
   }
 }
 
+const isDesktopApp = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/**
+ * The element as the page shows it, photographed by the app's own page engine (the one the Design canvas uses): real pixels, with
+ * the page's fonts, images and CSS. It is the page's current state, edits made in place included, without the editor's own parts
+ * (the hover box). Null when that is not possible (not the desktop app, or not an element of a prototype frame).
+ *
+ * Drawing the element as an SVG `foreignObject` is not used: WebKit marks the canvas as tainted with it, so the picture cannot be
+ * exported and the attachment came out as a bare card.
+ */
+async function photographElement(element: Element): Promise<ImageBitmap | null> {
+  if (!isDesktopApp()) return null;
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  if (!win || doc === document || !win.frameElement) return null;
+  // The page is photographed at its own size: a page shown zoomed (a fixed-size slide fitted to the screen) is taken back to 100%.
+  const zoom = Number(doc.documentElement.style.zoom) || 1;
+  const root = doc.documentElement.cloneNode(true) as HTMLElement;
+  root.style.zoom = "";
+  root.querySelectorAll<HTMLElement>("*").forEach((node) => {
+    if (node.style.zIndex === "999998" || node.style.zIndex === "999999") node.remove();
+    else node.removeAttribute("contenteditable");
+  });
+  const width = Math.max(1, Math.ceil(doc.documentElement.clientWidth / zoom));
+  const height = Math.max(1, Math.ceil(doc.documentElement.scrollHeight / zoom));
+  const r = element.getBoundingClientRect();
+  const x = Math.max(0, (r.left + win.scrollX) / zoom);
+  const y = Math.max(0, (r.top + win.scrollY) / zoom);
+  const w = Math.min(width - x, r.width / zoom);
+  const h = Math.min(height - y, r.height / zoom);
+  if (w < 2 || h < 2) return null;
+  try {
+    const buffer = await invoke<ArrayBuffer>("page_capture", {
+      key: "annotate",
+      html: `<!doctype html>\n${root.outerHTML}`,
+      width,
+      height,
+      scale: 2,
+      rect: [x, y, w, h],
+      quality: null,
+    });
+    return await createImageBitmap(new Blob([buffer], { type: "image/png" }));
+  } catch {
+    return null;
+  }
+}
+
 async function captureAnnotationPng(params: {
   rect: AnnotateRect;
   label: string;
   description: string;
   element: Element | null;
+  /** The element photographed by the page engine (see photographElement); used instead of drawing it. */
+  snapshot?: ImageBitmap | null;
   strokes: Stroke[];
 }): Promise<File> {
-  const { rect, label, description, element, strokes } = params;
+  const { rect, label, description, element, snapshot, strokes } = params;
   const pad = 20;
   const maxW = 1200;
   const rawW = Math.max(160, Math.round(rect.width + pad * 2));
@@ -236,12 +286,14 @@ async function captureAnnotationPng(params: {
     ctx.fillStyle = "#fafafa";
     ctx.fillRect(0, 0, rawW, rawH);
 
-    if (element) {
+    if (snapshot) {
+      ctx.drawImage(snapshot, pad, pad, rect.width, rect.height);
+    } else if (element) {
       const er = element.getBoundingClientRect();
-      const snapshot = await rasterizeElement(element, er.width || rect.width, er.height || rect.height);
-      if (snapshot) {
+      const drawn = await rasterizeElement(element, er.width || rect.width, er.height || rect.height);
+      if (drawn) {
         try {
-          ctx.drawImage(snapshot, pad, pad, rect.width, rect.height);
+          ctx.drawImage(drawn, pad, pad, rect.width, rect.height);
         } catch {
           // Ignore tainted image draw and keep clean card background.
         }
@@ -720,13 +772,16 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
     }
     setAttaching(true);
     try {
+      const snapshot = target.element ? await photographElement(target.element) : null;
       const file = await captureAnnotationPng({
         rect: target.rect,
         label: resolvedLabel,
         description,
         element: target.element,
+        snapshot,
         strokes,
       });
+      snapshot?.close();
       await onAttach({
         file,
         label: resolvedLabel,
