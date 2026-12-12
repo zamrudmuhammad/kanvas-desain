@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLang } from "../i18n";
 import { BrandLogo, Icon, type IconName } from "../icons";
-import { CanvasModeSwitch, type CanvasMode } from "./CanvasModeSwitch";
 
 /** Product name shown next to the logo. */
 const APP_NAME = "Agenera";
@@ -18,13 +17,11 @@ interface SidebarProps {
   collapsed?: boolean;
   drafts: SidebarItem[];
   folders: SidebarItem[];
-  rootName: string;
-  /** Current canvas mode; null hides the mode switch (no project open). */
-  canvasMode?: CanvasMode | null;
-  onCanvasMode?: (mode: CanvasMode) => void;
   userEmail?: string | null;
   userOnline?: boolean;
   onOpen: (projectId: string) => void;
+  projectModes?: Record<string, "concepts" | "repo">;
+  onOpenProjectMode?: (projectId: string, mode: "concepts" | "repo") => void;
   onNewDraft: () => void;
   onAddProject: () => void;
   onDelete: (projectId: string) => Promise<void>;
@@ -39,12 +36,11 @@ export function Sidebar({
   collapsed = false,
   drafts,
   folders,
-  rootName,
-  canvasMode = null,
-  onCanvasMode,
   userEmail,
   userOnline = false,
   onOpen,
+  projectModes,
+  onOpenProjectMode,
   onNewDraft,
   onAddProject,
   onDelete,
@@ -193,14 +189,6 @@ export function Sidebar({
           >
             <Icon name="plus" size={16} />
           </button>
-          {canvasMode && onCanvasMode && (
-            <CanvasModeSwitch
-              mode={canvasMode}
-              onChange={onCanvasMode}
-              variant="rail"
-              tabIndex={collapsed ? 0 : -1}
-            />
-          )}
           {allItems.length > 0 && <span className="rail-sep" aria-hidden="true" />}
           <div className="rail-list" role="list" aria-label={tr("Project list", "Daftar proyek")}>
             {allItems.map((item) => (
@@ -287,12 +275,12 @@ export function Sidebar({
           </label>
 
           <div className="side-label side-label-row">
-            <span>{tr("Drafts", "Draft")}</span>
+            <span>{tr("Concepts", "Concepts")}</span>
             <button
               type="button"
               className="icon-btn small"
-              aria-label={tr("New draft", "Draft baru")}
-              data-tooltip={tr("New draft", "Draft baru")}
+              aria-label={tr("New concept", "Konsep baru")}
+              data-tooltip={tr("New concept", "Konsep baru")}
               data-tooltip-align="right"
               tabIndex={collapsed ? -1 : 0}
               onClick={onNewDraft}
@@ -303,12 +291,12 @@ export function Sidebar({
           <ul className="side-list">
             {visibleDrafts.map((item) => row(item, "file"))}
             {visibleDrafts.length === 0 && (
-              <li className="side-empty">{tr("No drafts yet.", "Belum ada draft.")}</li>
+              <li className="side-empty">{tr("No concepts yet.", "Belum ada konsep.")}</li>
             )}
           </ul>
 
           <div className="side-label side-label-row">
-            <span>{rootName}</span>
+            <span>Projects</span>
             <button
               type="button"
               className="icon-btn small"
@@ -322,7 +310,34 @@ export function Sidebar({
             </button>
           </div>
           <ul className="side-list">
-            {visibleFolders.map((item) => row(item, "folder"))}
+            {visibleFolders.map((item) => {
+              const mode = projectModes?.[item.id] ?? "concepts";
+              return (
+                <div key={item.id} className="side-project-group">
+                  {row(item, "folder")}
+                  {item.active && onOpenProjectMode && (
+                    <div className="side-submodes" role="group" aria-label={`Mode ${item.title}`}>
+                      <button
+                        type="button"
+                        className={mode === "concepts" ? "side-submode active" : "side-submode"}
+                        onClick={() => onOpenProjectMode(item.id, "concepts")}
+                      >
+                        <Icon name="frame" size={13} />
+                        <span>Concepts</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={mode === "repo" ? "side-submode active" : "side-submode"}
+                        onClick={() => onOpenProjectMode(item.id, "repo")}
+                      >
+                        <Icon name="code" size={13} />
+                        <span>Repo</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {visibleFolders.length === 0 && (
               <li className="side-empty">{tr("No folders yet.", "Belum ada folder.")}</li>
             )}

@@ -279,13 +279,14 @@ export class ScenePainter {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
-    if (!gl) throw new Error("WebGL2 is not available");
+    if (!gl || gl.isContextLost()) throw new Error("WebGL2 context lost — tutup lalu buka ulang aplikasi");
     this.gl = gl;
     const compile = (type: number, source: string) => {
-      const shader = gl.createShader(type)!;
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error("WebGL2 shader unavailable (context lost)");
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? "shader");
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || "shader compile failed");
       return shader;
     };
     const program = gl.createProgram()!;

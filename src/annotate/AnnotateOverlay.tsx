@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import { Icon } from "../icons";
 
@@ -42,6 +43,7 @@ interface ElementHit {
 }
 
 interface AnnotateOverlayProps {
+  defaultMode?: AnnotateMode;
   onClose: () => void;
   onAttach: (result: AnnotateResult) => Promise<void>;
 }
@@ -233,6 +235,35 @@ async function captureAnnotationPng(params: {
           // Ignore tainted image draw and keep clean card background.
         }
       }
+    } else {
+      // Composite underlying canvas layers (Design Mode WebGL .page-layer + .design-canvas-layer) in DOM order.
+      const canvases = Array.from(document.querySelectorAll("canvas")).filter(
+        (c) => !c.classList.contains("annotate-canvas"),
+      );
+      for (const c of canvases) {
+        const cr = c.getBoundingClientRect();
+        if (cr.width <= 0 || cr.height <= 0 || c.width <= 0 || c.height <= 0) continue;
+        const ix0 = Math.max(rect.x, cr.left);
+        const iy0 = Math.max(rect.y, cr.top);
+        const ix1 = Math.min(rect.x + rect.width, cr.right);
+        const iy1 = Math.min(rect.y + rect.height, cr.bottom);
+        if (ix1 <= ix0 || iy1 <= iy0) continue;
+        const scaleX = c.width / cr.width;
+        const scaleY = c.height / cr.height;
+        const sx = (ix0 - cr.left) * scaleX;
+        const sy = (iy0 - cr.top) * scaleY;
+        const sw = (ix1 - ix0) * scaleX;
+        const sh = (iy1 - iy0) * scaleY;
+        const dx = pad + (ix0 - rect.x);
+        const dy = pad + (iy0 - rect.y);
+        const dw = ix1 - ix0;
+        const dh = iy1 - iy0;
+        try {
+          ctx.drawImage(c, sx, sy, sw, sh, dx, dy, dw, dh);
+        } catch {
+          // Ignore tainted canvas.
+        }
+      }
     }
 
     // Highlight box
@@ -308,8 +339,8 @@ async function captureAnnotationPng(params: {
   return new File([blob ?? new Blob()], `annotate-${stamp}.png`, { type: "image/png" });
 }
 
-export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
-  const [mode, setMode] = useState<AnnotateMode>("element");
+export function AnnotateOverlay({ defaultMode = "element", onClose, onAttach }: AnnotateOverlayProps) {
+  const [mode, setMode] = useState<AnnotateMode>(defaultMode);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hovered, setHovered] = useState<ElementHit | null>(null);
   const [selected, setSelected] = useState<ElementHit | null>(null);
@@ -321,6 +352,7 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
   const [description, setDescription] = useState("");
   const [attaching, setAttaching] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [spacePan, setSpacePan] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const drawCanvas = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -463,15 +495,31 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
         setMenuOpen(false);
         return;
       }
-      if (hasSelection) {
-        clearSelection();
-      } else {
-        onClose();
-      }
+      onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [clearSelection, hasSelection, menuOpen, onClose]);
+  }, [menuOpen, onClose]);
+
+  useEffect(() => {
+    const isTyping = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+    const onDown = (e: globalThis.KeyboardEvent) => {
+      if (e.code === "Space" && !isTyping(e.target)) {
+        e.preventDefault();
+        setSpacePan(true);
+      }
+    };
+    const onUp = (e: globalThis.KeyboardEvent) => {
+      if (e.code === "Space") setSpacePan(false);
+    };
+    window.addEventListener("keydown", onDown, true);
+    window.addEventListener("keyup", onUp, true);
+    return () => {
+      window.removeEventListener("keydown", onDown, true);
+      window.removeEventListener("keyup", onUp, true);
+    };
+  }, []);
 
   useEffect(() => {
     const canvas = drawCanvas.current;
@@ -610,18 +658,37 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
       element: null,
     };
     if (!hasSelection && description.trim() === "" && !photo) return;
+    let resolvedLabel = target.label;
+    if (!target.element) {
+      const pageHits: string[] = [];
+      for (const pageEl of Array.from(document.querySelectorAll<HTMLElement>(".canvas-world .design-page[data-key]"))) {
+        const pr = pageEl.getBoundingClientRect();
+        if (pr.width <= 0 || pr.height <= 0) continue;
+        const overlaps =
+          pr.left < target.rect.x + target.rect.width &&
+          pr.right > target.rect.x &&
+          pr.top < target.rect.y + target.rect.height &&
+          pr.bottom > target.rect.y;
+        if (overlaps && pageEl.dataset.key) {
+          pageHits.push(pageEl.dataset.key.replace(/^page:/, ""));
+        }
+      }
+      if (pageHits.length > 0) {
+        resolvedLabel = `${pageHits.slice(0, 2).join(", ")} · ${target.label}`;
+      }
+    }
     setAttaching(true);
     try {
       const file = await captureAnnotationPng({
         rect: target.rect,
-        label: target.label,
+        label: resolvedLabel,
         description,
         element: target.element,
         strokes,
       });
       await onAttach({
         file,
-        label: target.label,
+        label: resolvedLabel,
         description: description.trim(),
         photo: photo ?? undefined,
       });
@@ -672,7 +739,36 @@ export function AnnotateOverlay({ onClose, onAttach }: AnnotateOverlayProps) {
       onPointerMove={onPointerMove}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
-      style={{ cursor: mode === "element" ? "pointer" : "crosshair" }}
+      onWheel={(event: ReactWheelEvent<HTMLDivElement>) => {
+        const el = layerRef.current;
+        if (!el) return;
+        const prev = el.style.pointerEvents;
+        el.style.pointerEvents = "none";
+        const under = document.elementFromPoint(event.clientX, event.clientY);
+        el.style.pointerEvents = prev;
+        if (under && under !== el) {
+          under.dispatchEvent(
+            new WheelEvent("wheel", {
+              deltaX: event.deltaX,
+              deltaY: event.deltaY,
+              deltaZ: event.deltaZ,
+              deltaMode: event.deltaMode,
+              clientX: event.clientX,
+              clientY: event.clientY,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+              shiftKey: event.shiftKey,
+              altKey: event.altKey,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+      }}
+      style={{
+        cursor: spacePan ? "grab" : mode === "element" ? "pointer" : "crosshair",
+        pointerEvents: spacePan ? "none" : undefined,
+      }}
     >
       <canvas ref={drawCanvas} className="annotate-canvas" />
 

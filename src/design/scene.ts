@@ -231,7 +231,9 @@ export function loadDesignScene(projectDir: string | null): DesignScene {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return EMPTY_SCENE;
     const map = JSON.parse(raw) as Record<string, DesignScene>;
-    return map[projectDir] ?? EMPTY_SCENE;
+    if (map[projectDir]) return map[projectDir];
+    const legacyDir = projectDir.replace(/([\\/])_concepts(?=$|[\\/])/, "$1_design-concept");
+    return legacyDir !== projectDir ? (map[legacyDir] ?? EMPTY_SCENE) : EMPTY_SCENE;
   } catch {
     return EMPTY_SCENE;
   }

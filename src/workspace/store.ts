@@ -1,17 +1,26 @@
 import { chatReducer, initialChat, type ChatAction, type ChatState } from "../chat/model";
 
-export const DEFAULT_TITLE = "Proyek baru";
+export const DEFAULT_TITLE = "Konsep baru";
 
 export type Source = "draft" | "folder";
 
 /**
+ * Migrate legacy `/_design-concept` project paths to `/_concepts` so existing chats, frames, and trust settings survive the folder rename.
+ */
+export function migrateConceptPath(path: string): string {
+  return path.replace(/([\\/])_design-concept(?=$|[\\/])/, "$1_concepts");
+}
+
+/**
  * A design project, shown in the sidebar and as a tab.
- * `id` is the absolute folder path, so drafts and folders share one key.
- * Drafts live in the app store; folders live in the root folder on disk.
+ * `id` is the absolute folder path, so concepts and projects share one key.
+ * Concepts live in the app store; projects live in the root folder or user-added repo on disk.
  */
 export interface Project {
   id: string;
   dir: string;
+  /** Root repository/project folder on disk (same as `dir` unless `dir` is `_concepts`). */
+  repoDir?: string;
   title: string;
   source: Source;
   external: boolean;
@@ -24,12 +33,15 @@ export interface Session {
   projectId: string;
   sessionId: string;
   started: boolean;
+  worktreeDir?: string;
+  branch?: string;
   chat: ChatState;
   updatedAt: number;
 }
 
 export interface FolderInfo {
   dir: string;
+  repoDir?: string;
   name: string;
   external: boolean;
 }
@@ -54,6 +66,7 @@ export type WorkspaceAction =
   | { type: "removeProject"; id: string }
   | { type: "syncFolders"; folders: FolderInfo[] }
   | { type: "selectSession"; sessionId: string }
+  | { type: "setSessionWorktree"; id: string; worktreeDir?: string; branch?: string }
   | { type: "started"; id: string }
   | { type: "chat"; id: string; action: ChatAction };
 
@@ -160,11 +173,17 @@ export function workspaceReducer(state: Workspace, action: WorkspaceAction): Wor
       for (const folder of action.folders) {
         const existing = projects[folder.dir];
         if (existing) {
-          projects[folder.dir] = { ...existing, title: folder.name, external: folder.external };
+          projects[folder.dir] = {
+            ...existing,
+            repoDir: folder.repoDir ?? existing.repoDir ?? folder.dir,
+            title: folder.name,
+            external: folder.external,
+          };
         } else {
           projects[folder.dir] = {
             id: folder.dir,
             dir: folder.dir,
+            repoDir: folder.repoDir ?? folder.dir,
             title: folder.name,
             external: folder.external,
             source: "folder",
@@ -201,6 +220,16 @@ export function workspaceReducer(state: Workspace, action: WorkspaceAction): Wor
       if (!session || session.started) return state;
       return withSession(state, { ...session, started: true });
     }
+    case "setSessionWorktree": {
+      const session = state.sessions[action.id];
+      if (!session) return state;
+      return withSession(state, {
+        ...session,
+        worktreeDir: action.worktreeDir,
+        branch: action.branch,
+        updatedAt: Date.now(),
+      });
+    }
     case "chat": {
       const session = state.sessions[action.id];
       if (!session) return state;
@@ -228,21 +257,32 @@ export function loadWorkspace(): Workspace {
   if (!raw) return EMPTY_WORKSPACE;
   try {
     const saved = JSON.parse(raw) as Partial<Workspace>;
-    const projects = saved.projects ?? {};
+    const projects: Record<string, Project> = {};
+    for (const [key, project] of Object.entries(saved.projects ?? {})) {
+      const nextId = migrateConceptPath(project.id ?? key);
+      const nextDir = migrateConceptPath(project.dir ?? key);
+      projects[nextId] = { ...project, id: nextId, dir: nextDir };
+    }
     const sessions: Record<string, Session> = {};
     for (const [id, session] of Object.entries(saved.sessions ?? {})) {
-      if (!projects[session.projectId]) continue;
-      sessions[id] = { ...session, chat: { ...session.chat, runId: null } };
+      const projectId = migrateConceptPath(session.projectId);
+      if (!projects[projectId]) continue;
+      sessions[id] = { ...session, projectId, chat: { ...session.chat, runId: null } };
     }
     const projectOrder = [
-      ...new Set([...(saved.projectOrder ?? []), ...Object.keys(projects)]),
+      ...new Set([
+        ...(saved.projectOrder ?? []).map(migrateConceptPath),
+        ...Object.keys(projects),
+      ]),
     ].filter((id) => projects[id]);
-    const open = (saved.open ?? []).filter((id) => projects[id]);
+    const open = [...new Set((saved.open ?? []).map(migrateConceptPath))].filter((id) => projects[id]);
     const current: Record<string, string> = {};
     for (const [projectId, sessionId] of Object.entries(saved.current ?? {})) {
-      if (sessions[sessionId]?.projectId === projectId) current[projectId] = sessionId;
+      const nextProjectId = migrateConceptPath(projectId);
+      if (sessions[sessionId]?.projectId === nextProjectId) current[nextProjectId] = sessionId;
     }
-    const active = saved.active && projects[saved.active] ? saved.active : (open[0] ?? null);
+    const savedActive = saved.active ? migrateConceptPath(saved.active) : null;
+    const active = savedActive && projects[savedActive] ? savedActive : (open[0] ?? null);
     return { projects, projectOrder, sessions, open, active, current };
   } catch {
     return EMPTY_WORKSPACE;

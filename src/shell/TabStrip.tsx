@@ -14,6 +14,8 @@ interface TabStripProps {
   toolsRef: (el: HTMLDivElement | null) => void;
   /** Canvas mode switch, shown at the start of the tools slot so it stays visible in Design too. */
   modeSwitch?: ReactNode;
+  /** Optional actions on the far right of the header (e.g., Repo panel toggle or Turn into Project). */
+  rightSlot?: ReactNode;
   /** Width of the chat column under this strip; null when no chat column is shown. */
   chatWidth: number | null;
   chatSide: "left" | "right";
@@ -32,6 +34,7 @@ export function TabStrip({
   onOpenFolder,
   toolsRef,
   modeSwitch,
+  rightSlot,
   chatWidth,
   chatSide,
   running,
@@ -44,6 +47,11 @@ export function TabStrip({
         style={chatWidth !== null ? { flex: `0 0 ${chatWidth}px` } : undefined}
         data-tauri-drag-region
       >
+        {modeSwitch && (
+          <div className="tabstrip-mode" data-tauri-drag-region>
+            {modeSwitch}
+          </div>
+        )}
         {title && (
           <button
             type="button"
@@ -78,12 +86,12 @@ export function TabStrip({
       </div>
       {/* Tauri's drag region is per element, not inherited: every wrapper that fills space in the bar carries it (the buttons inside do not). */}
       <div className="tabstrip-tools" data-tauri-drag-region>
-        {modeSwitch && (
-          <div className="tabstrip-mode" data-tauri-drag-region>
-            {modeSwitch}
+        <div className="tabstrip-slot" ref={toolsRef} data-tauri-drag-region />
+        {rightSlot && (
+          <div className="tabstrip-right-actions" data-tauri-drag-region>
+            {rightSlot}
           </div>
         )}
-        <div className="tabstrip-slot" ref={toolsRef} data-tauri-drag-region />
       </div>
     </header>
   );

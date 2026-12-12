@@ -7,13 +7,15 @@ use tauri::{AppHandle, Manager};
 
 const ROOT_NAME: &str = "Kanvas Desain";
 /// Work subfolder inside an added folder. An existing one is reused and never deleted.
-const DESIGN_WORK_SUBDIR: &str = "_design-concept";
+const DESIGN_WORK_SUBDIR: &str = "_concepts";
+const LEGACY_WORK_SUBDIR: &str = "_design-concept";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Folder {
     name: String,
     dir: String,
+    repo_dir: String,
     has_index: bool,
     external: bool,
 }
@@ -32,6 +34,14 @@ fn drafts_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .app_data_dir()
         .map_err(|error| error.to_string())?;
     Ok(data.join("projects"))
+}
+
+pub fn worktrees_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    Ok(data.join("worktrees"))
 }
 
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -93,7 +103,7 @@ fn validate_name(name: &str) -> Result<&str, String> {
 /// or folders the user added explicitly.
 fn ensure_allowed(app: &AppHandle, dir: &str) -> Result<PathBuf, String> {
     let path = fs::canonicalize(dir).map_err(|_| "Folder proyek tidak ditemukan".to_string())?;
-    for base in [root_dir(app)?, drafts_dir(app)?] {
+    for base in [root_dir(app)?, drafts_dir(app)?, worktrees_dir(app)?] {
         let Ok(base) = fs::canonicalize(&base) else {
             continue;
         };
@@ -120,8 +130,14 @@ fn work_dir_for(base: &Path, origin: &Origin) -> PathBuf {
 
 fn ensure_work_dir(base: &Path, origin: &Origin) -> Result<PathBuf, String> {
     let work = work_dir_for(base, origin);
-    if matches!(origin, Origin::External) && !work.exists() {
-        fs::create_dir_all(&work).map_err(|error| error.to_string())?;
+    if matches!(origin, Origin::External) {
+        let legacy = base.join(LEGACY_WORK_SUBDIR);
+        if legacy.is_dir() && !work.exists() {
+            let _ = fs::rename(&legacy, &work);
+        }
+        if !work.exists() {
+            fs::create_dir_all(&work).map_err(|error| error.to_string())?;
+        }
     }
     Ok(work)
 }
@@ -129,7 +145,11 @@ fn ensure_work_dir(base: &Path, origin: &Origin) -> Result<PathBuf, String> {
 fn is_external(app: &AppHandle, path: &Path) -> bool {
     external_dirs(app).iter().any(|dir| {
         fs::canonicalize(dir)
-            .map(|base| base == path || base.join(DESIGN_WORK_SUBDIR) == path)
+            .map(|base| {
+                base == path
+                    || base.join(DESIGN_WORK_SUBDIR) == path
+                    || base.join(LEGACY_WORK_SUBDIR) == path
+            })
             .unwrap_or(false)
     })
 }
@@ -171,6 +191,7 @@ fn folder_entry(path: &Path, origin: Origin) -> Folder {
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_default(),
         dir: work.display().to_string(),
+        repo_dir: path.display().to_string(),
         has_index: work.join("index.html").is_file(),
         external: matches!(origin, Origin::External),
     }
@@ -253,7 +274,7 @@ pub fn folder_add(app: AppHandle, dir: String) -> Result<Folder, String> {
 pub fn folder_forget(app: AppHandle, dir: String) -> Result<(), String> {
     let path = fs::canonicalize(&dir).map_err(|_| "Folder tidak ditemukan".to_string())?;
     let name = path.file_name().and_then(|n| n.to_str());
-    let target = if name == Some(DESIGN_WORK_SUBDIR) {
+    let target = if name == Some(DESIGN_WORK_SUBDIR) || name == Some(LEGACY_WORK_SUBDIR) {
         path.parent().unwrap_or(&path).to_path_buf()
     } else {
         path
@@ -279,6 +300,106 @@ pub fn project_remove(app: AppHandle, dir: String) -> Result<(), String> {
 /// Shared check for commands that read or write inside a project folder.
 pub fn allowed_dir(app: &AppHandle, dir: &str) -> Result<PathBuf, String> {
     ensure_allowed(app, dir)
+}
+
+pub fn default_projects_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let root = root_dir(app)?;
+    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    Ok(root)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            fs::copy(entry.path(), &target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// Promote a Concept (`draft_dir`) into a real Project folder (`<target>/_concepts/`), optionally initializing Git and moving vs copying.
+#[tauri::command]
+pub fn concept_promote(
+    app: AppHandle,
+    draft_dir: String,
+    target_parent: Option<String>,
+    name: String,
+    init_git: bool,
+    move_source: bool,
+) -> Result<Folder, String> {
+    let src = ensure_allowed(&app, &draft_dir)?;
+    let clean_name = validate_name(&name)?;
+    let root = default_projects_dir(&app)?;
+    let (parent, origin) = match target_parent {
+        Some(p) if !p.trim().is_empty() => {
+            let custom = fs::canonicalize(p.trim()).map_err(|_| "Folder tujuan tidak ditemukan".to_string())?;
+            if !custom.is_dir() {
+                return Err("Tujuan harus berupa folder".into());
+            }
+            let is_root = fs::canonicalize(&root).map(|r| r == custom).unwrap_or(false);
+            (custom, if is_root { Origin::Root } else { Origin::External })
+        }
+        _ => (root, Origin::Root),
+    };
+
+    let project_dir = parent.join(clean_name);
+    if project_dir.exists() {
+        return Err("Nama folder proyek sudah dipakai".into());
+    }
+    fs::create_dir_all(&project_dir).map_err(|e| e.to_string())?;
+    let concepts_dir = project_dir.join(DESIGN_WORK_SUBDIR);
+    copy_dir_recursive(&src, &concepts_dir)?;
+
+    if init_git {
+        let _ = std::process::Command::new("git")
+            .current_dir(&project_dir)
+            .arg("init")
+            .output();
+    }
+
+    if matches!(origin, Origin::External) {
+        let canonical = fs::canonicalize(&project_dir).map_err(|e| e.to_string())?;
+        let display = canonical.display().to_string();
+        let mut dirs = external_dirs(&app);
+        if !dirs.contains(&display) {
+            dirs.push(display);
+            save_external(&app, &dirs)?;
+        }
+    }
+
+    if move_source {
+        let _ = remove_project_dir(&src);
+    }
+
+    Ok(Folder {
+        name: clean_name.to_string(),
+        dir: concepts_dir.display().to_string(),
+        repo_dir: project_dir.display().to_string(),
+        has_index: concepts_dir.join("index.html").is_file(),
+        external: matches!(origin, Origin::External),
+    })
+}
+
+/// Copy a Concept folder's files into `<target_repo_dir>/_concepts/<slug>/` for handoff into an existing Project.
+#[tauri::command]
+pub fn concept_handoff(
+    app: AppHandle,
+    source_dir: String,
+    target_repo_dir: String,
+    slug: String,
+) -> Result<String, String> {
+    let src = ensure_allowed(&app, &source_dir)?;
+    let target_repo = ensure_allowed(&app, &target_repo_dir)?;
+    let clean_slug = validate_name(&slug)?;
+    let dest = target_repo.join(DESIGN_WORK_SUBDIR).join(clean_slug);
+    copy_dir_recursive(&src, &dest)?;
+    Ok(dest.display().to_string())
 }
 
 /// A page is one HTML file name at the top level of a project folder.

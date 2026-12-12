@@ -95,8 +95,8 @@ export function CanvasModeSwitch({
           }}
         />
       )}
-      {tab("live", liveLabel, "globe")}
       {tab("frame", frameLabel, "frame")}
+      {tab("live", liveLabel, "globe")}
     </div>
   );
 }

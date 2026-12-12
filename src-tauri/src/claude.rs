@@ -11,12 +11,15 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const SYSTEM_PROMPT: &str = include_str!("system_prompt.md");
+const SYSTEM_PROMPT_REPO: &str = include_str!("system_prompt_repo.md");
 /// The locked design system of a project: the spec agents must follow, and the same tokens as plain CSS.
 const DESIGN_FILE: &str = "DESIGN.md";
 const TOKENS_FILE: &str = "design-tokens.css";
 const DESIGN_PROMPT_CHARS: usize = 24_000;
 const TOOLS: &str = "Read,Write,Edit,Glob,Grep";
+const TOOLS_REPO: &str = "Read,Write,Edit,Glob,Grep,Bash";
 const MAX_TURNS: &str = "12";
+const MAX_TURNS_REPO: &str = "35";
 const STDERR_TAIL_BYTES: usize = 2000;
 const MODEL_IDS: &[&str] = &[
     "claude-fable-5-2",
@@ -213,6 +216,7 @@ pub struct RunRequest {
     effort: Option<String>,
     permission: String,
     prompt: String,
+    scope: Option<String>,
 }
 
 #[tauri::command]
@@ -231,7 +235,9 @@ pub fn agent_run(
         effort,
         permission,
         prompt,
+        scope,
     } = request;
+    let is_repo_scope = scope.as_deref() == Some("repo");
     let bin = find_claude(&app).ok_or("Claude CLI belum terpasang")?;
     let session = safe_session(&session_id)?;
     let dir = workspace::allowed_dir(&app, &project_dir)?;
@@ -284,6 +290,14 @@ pub fn agent_run(
         "mcp__kanvas__*"
     };
 
+    let active_tools = if is_repo_scope { TOOLS_REPO } else { TOOLS };
+    let active_turns = if is_repo_scope { MAX_TURNS_REPO } else { MAX_TURNS };
+    let active_prompt = if is_repo_scope {
+        SYSTEM_PROMPT_REPO.to_string()
+    } else {
+        system_prompt_for(&dir)
+    };
+
     // Project-only settings and strict MCP keep the user's global hooks and servers out of the app's agent.
     let mut command = Command::new(bin);
     command
@@ -297,12 +311,12 @@ pub fn agent_run(
             "--include-partial-messages",
         ])
         .args(["--model", model])
-        .args(["--append-system-prompt", &system_prompt_for(&dir)])
-        .args(["--tools", TOOLS, "--permission-mode", permission])
+        .args(["--append-system-prompt", &active_prompt])
+        .args(["--tools", active_tools, "--permission-mode", permission])
         .args(["--allowedTools", allowed_mcp])
         .args(["--setting-sources", "project", "--strict-mcp-config"])
         .args(["--mcp-config", &mcp_config])
-        .args(["--max-turns", MAX_TURNS])
+        .args(["--max-turns", active_turns])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -391,6 +405,32 @@ pub fn design_scene_write(
 
 /// The base prompt, plus the project's `DESIGN.md` when one has been locked in, so the agent
 /// follows it without having to remember to open the file.
+/// Lightweight one-shot prompt using the active Claude CLI binary & chosen model (e.g. AI commit message).
+pub(crate) fn run_one_shot(app: &AppHandle, cwd: &Path, prompt: &str, model: Option<&str>) -> Result<String, String> {
+    let bin = find_claude(app).ok_or("Claude CLI belum terpasang")?;
+    let chosen_model = model
+        .and_then(|m| MODEL_IDS.iter().copied().find(|id| *id == m))
+        .unwrap_or("claude-haiku-5-5");
+    let output = Command::new(bin)
+        .current_dir(cwd)
+        .arg("-p")
+        .arg(prompt)
+        .args(["--model", chosen_model, "--max-turns", "1", "--tools", ""])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Gagal menjalankan Claude: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "Gagal membuat ringkasan dengan AI".into()
+        } else {
+            stderr
+        });
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok(text.lines().next().unwrap_or("").trim().to_string())
+}
+
 fn system_prompt_for(dir: &Path) -> String {
     match fs::read_to_string(dir.join(DESIGN_FILE)) {
         Ok(design) if !design.trim().is_empty() => {

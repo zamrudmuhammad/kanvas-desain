@@ -46,6 +46,8 @@ interface WebStudioProps {
   onAddBlank: () => void;
   onAddUrl: () => void;
   onReloadPreview: () => void;
+  canvasMode?: "frame" | "live";
+  onCanvasModeChange?: (mode: "frame" | "live") => void;
 }
 
 const VIEWPORT_WIDTHS: Record<ViewportMode, string> = {
@@ -76,6 +78,8 @@ export function WebStudio({
   onAddBlank,
   onAddUrl,
   onReloadPreview,
+  canvasMode = "live",
+  onCanvasModeChange,
 }: WebStudioProps) {
   const { tr } = useLang();
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
@@ -123,7 +127,7 @@ export function WebStudio({
     const activeBtn = container.querySelector<HTMLButtonElement>('[aria-selected="true"]');
     if (activeBtn) ro.observe(activeBtn);
     return () => ro.disconnect();
-  }, [view, toolbarTarget]);
+  }, [view, canvasMode, toolbarTarget]);
 
   const pickDropdownItem = (key: string) => {
     skipBlurCommitRef.current = true;
@@ -477,6 +481,7 @@ export function WebStudio({
             <div
               ref={viewTabsRef}
               className="ws-view-tabs"
+              data-design={canvasMode === "frame" ? "1" : undefined}
               role="tablist"
               aria-label={tr("Studio view", "Tampilan studio")}
               data-tauri-drag-region
@@ -492,28 +497,49 @@ export function WebStudio({
                   }}
                 />
               )}
+              {onCanvasModeChange && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={canvasMode === "frame"}
+                  className={canvasMode === "frame" ? "ws-view-btn active" : "ws-view-btn"}
+                  data-tooltip={tr("Design Canvas", "Kanvas Desain")}
+                  data-tooltip-align="left"
+                  onClick={() => onCanvasModeChange("frame")}
+                >
+                  <Icon name="frame" size={14} />
+                  <span>Design</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="tab"
-                aria-selected={view === "preview"}
-                className={view === "preview" ? "ws-view-btn active" : "ws-view-btn"}
-                data-tooltip={tr("Live & HTML Preview", "Pratinjau Live & HTML")}
-                data-tooltip-align="left"
-                onClick={() => setView("preview")}
+                aria-selected={canvasMode !== "frame" && view === "preview"}
+                className={canvasMode !== "frame" && view === "preview" ? "ws-view-btn active" : "ws-view-btn"}
+                data-tooltip={tr("Interactive Prototype & Live Preview", "Prototype Interaktif & Live Preview")}
+                data-tooltip-align={onCanvasModeChange ? undefined : "left"}
+                onClick={() => {
+                  onCanvasModeChange?.("live");
+                  setView("preview");
+                }}
               >
-                <Icon name="eye" size={14} />
-                <span>Preview</span>
+                <Icon name="play" size={14} />
+                <span>Prototype</span>
               </button>
               {STUDIO_TABS.map(({ id, label, icon }) => (
                 <button
                   key={id}
                   type="button"
                   role="tab"
-                  aria-selected={view === id}
+                  aria-selected={canvasMode !== "frame" && view === id}
                   className={
-                    view === id ? "ws-view-btn ws-view-icon active" : "ws-view-btn ws-view-icon"
+                    canvasMode !== "frame" && view === id ? "ws-view-btn ws-view-icon active" : "ws-view-btn ws-view-icon"
                   }
-                  onClick={() => setView((prev) => (prev === id ? "preview" : id))}
+                  onClick={() => {
+                    const alreadyLive = canvasMode !== "frame";
+                    onCanvasModeChange?.("live");
+                    setView((prev) => (alreadyLive && prev === id ? "preview" : id));
+                  }}
                   data-tooltip={label}
                   aria-label={label}
                 >
@@ -523,6 +549,7 @@ export function WebStudio({
             </div>
           </div>
 
+          {canvasMode !== "frame" && (
           <div className="ws-center-actions" data-tauri-drag-region>
             {view === "preview" ? (
               <form
@@ -731,49 +758,52 @@ export function WebStudio({
               })()
             )}
           </div>
+          )}
 
           <div className="ws-right-actions" data-tauri-drag-region>
-            {view === "preview" && (() => {
+            {canvasMode !== "frame" && view === "preview" && (() => {
               const activeVp =
                 VIEWPORT_OPTIONS.find((opt) => opt.mode === viewport) ?? VIEWPORT_OPTIONS[0];
               return (
-                <>
-                  <button
-                    type="button"
-                    className="ws-vp-btn ws-vp-icon"
-                    aria-label={tr("Switch viewport", "Ganti ukuran layar")}
-                    data-tooltip={`${activeVp.label} · ${tr("click to switch", "klik untuk ganti")}`}
-                    onClick={() => {
-                      const i = VIEWPORT_OPTIONS.findIndex((o) => o.mode === viewport);
-                      setViewport(VIEWPORT_OPTIONS[(i + 1) % VIEWPORT_OPTIONS.length].mode);
-                    }}
-                  >
-                    <Icon name={activeVp.icon} size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      annotateOpen ? "ws-vp-btn ws-annotate-btn active" : "ws-vp-btn ws-annotate-btn"
-                    }
-                    onClick={onToggleAnnotate}
-                    data-tooltip={
-                      annotateOpen
-                        ? tr("Cancel annotation (Esc)", "Batalkan anotasi (Esc)")
-                        : tr("Annotate element", "Annotate elemen")
-                    }
-                    data-tooltip-align={annotateOpen ? undefined : "right"}
-                    aria-label={
-                      annotateOpen
-                        ? tr("Cancel annotation", "Batalkan anotasi")
-                        : tr("Annotate element", "Annotate elemen")
-                    }
-                  >
-                    <Icon name="annotate" size={14} />
-                    <span className="ws-annotate-label">{annotateOpen ? "Selecting" : "Annotate"}</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="ws-vp-btn ws-vp-icon"
+                  aria-label={tr("Switch viewport", "Ganti ukuran layar")}
+                  data-tooltip={`${activeVp.label} · ${tr("click to switch", "klik untuk ganti")}`}
+                  onClick={() => {
+                    const i = VIEWPORT_OPTIONS.findIndex((o) => o.mode === viewport);
+                    setViewport(VIEWPORT_OPTIONS[(i + 1) % VIEWPORT_OPTIONS.length].mode);
+                  }}
+                >
+                  <Icon name={activeVp.icon} size={15} />
+                </button>
               );
             })()}
+            {(canvasMode === "frame" || view === "preview") && (
+              <button
+                type="button"
+                className={
+                  annotateOpen ? "ws-vp-btn ws-annotate-btn active" : "ws-vp-btn ws-annotate-btn"
+                }
+                onClick={onToggleAnnotate}
+                data-tooltip={
+                  annotateOpen
+                    ? tr("Cancel annotation (Esc)", "Batalkan anotasi (Esc)")
+                    : canvasMode === "frame"
+                      ? tr("Annotate region / drawing on canvas", "Anotasi area / coret di kanvas")
+                      : tr("Annotate element", "Annotate elemen")
+                }
+                data-tooltip-align={annotateOpen ? undefined : "right"}
+                aria-label={
+                  annotateOpen
+                    ? tr("Cancel annotation", "Batalkan anotasi")
+                    : tr("Annotate", "Annotate")
+                }
+              >
+                <Icon name="annotate" size={14} />
+                <span className="ws-annotate-label">{annotateOpen ? "Selecting" : "Annotate"}</span>
+              </button>
+            )}
           </div>
         </header>,
             toolbarTarget,

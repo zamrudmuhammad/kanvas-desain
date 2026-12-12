@@ -55,6 +55,7 @@ export function useWorkspace() {
   /** Attachments, keyed by project. */
   const [attachments, setAttachments] = useState<Record<string, string[]>>({});
   const [queuedBySession, setQueuedBySession] = useState<Record<string, QueuedMessage[]>>({});
+  const [agentScope, setAgentScope] = useState<"concept" | "repo">("concept");
   const queueRef = useRef<Record<string, QueuedMessage[]>>({});
   const lastAttemptRef = useRef<
     Record<string, { text: string; contextInfo?: string; attachments: string[] }>
@@ -76,6 +77,7 @@ export function useWorkspace() {
     const entries = await folderProjects();
     const folders = entries.map((entry) => ({
       dir: entry.dir,
+      repoDir: entry.repoDir,
       name: entry.name,
       external: entry.external,
     }));
@@ -221,15 +223,18 @@ export function useWorkspace() {
         setAttachments((prev) => ({ ...prev, [project.id]: [] }));
       }
       try {
+        const useRepo = project.source === "folder" && agentScope === "repo";
+        const targetDir = useRepo ? (session.worktreeDir ?? project.repoDir ?? project.dir) : project.dir;
         await runAgent({
           runId,
-          projectDir: project.dir,
+          projectDir: targetDir,
           sessionId: session.sessionId,
           resume: session.started,
           model: selection.model as ModelId,
           effort: modelInfo(selection.model as ModelId).effort ? effort : null,
           permission,
           prompt: outgoing,
+          scope: useRepo ? "repo" : "concept",
         });
         dispatch({ type: "started", id: session.id });
       } catch (error) {
@@ -241,7 +246,7 @@ export function useWorkspace() {
         });
       }
     },
-    [attachments, selection, effort, permission],
+    [attachments, selection, effort, permission, agentScope],
   );
 
   useEffect(() => {
@@ -659,5 +664,11 @@ export function useWorkspace() {
     skipQuestions,
     attach,
     detach,
+    agentScope,
+    setAgentScope,
+    setSessionWorktree: useCallback((sessionId: string, worktreeDir?: string, branch?: string) => {
+      dispatch({ type: "setSessionWorktree", id: sessionId, worktreeDir, branch });
+    }, []),
+    syncFolders,
   };
 }

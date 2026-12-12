@@ -33,6 +33,9 @@ interface SectionLayerProps {
   gaps: Record<string, { x: number; y: number }>;
   gapShownFor: string[];
   onGap: (id: string, axis: "x" | "y", value: number) => void;
+  /** Sections whose prototype flow arrows are currently hidden (shown by default). */
+  hiddenFlows: Record<string, boolean>;
+  onToggleFlow: (id: string) => void;
 }
 
 export const GAP_MIN = 0.4;
@@ -70,7 +73,7 @@ function GapSlider({ axis, value, onChange }: { axis: "x" | "y"; value: number; 
  * Below CHIP_HIDE the designs are too small to be worked on, so the controls are not drawn at all: otherwise they would swell up
  * beside the designs, which are tiny by then.
  */
-export const CHIP_MIN = 0.4;
+export const CHIP_MIN = 0.95;
 export const CHIP_HIDE = 0.12;
 export const chipScale = (z: number) => Math.min(1, Math.max(CHIP_MIN, z));
 
@@ -78,7 +81,7 @@ export const chipScale = (z: number) => Math.min(1, Math.max(CHIP_MIN, z));
  * Each design in the project as a named area on the canvas: a soft panel around its pages and, above it, its label (kind, name,
  * number of pages) with Play, Arrange and a flag when its flow has a problem. Dragging the label moves the whole section.
  */
-export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild, onQuickAction, gaps, gapShownFor, onGap }: SectionLayerProps) {
+export function SectionLayer({ part, sections, camera, selectedId, issues, onSelect, onMove, onArrange, onPlay, onFix, onRebuild, onQuickAction, gaps, gapShownFor, onGap, hiddenFlows, onToggleFlow }: SectionLayerProps) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
@@ -121,13 +124,18 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
               </div>
             )}
             {part === "front" && (
-              <div className="sec-chip">
+              <div
+                className="sec-chip"
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => event.stopPropagation()}
+              >
                 <button
                   type="button"
                   className="sec-name"
                   title={`${section.name}: drag to move this design; click to select it`}
                   onPointerDown={(event) => {
                     if (event.button !== 0) return;
+                    event.stopPropagation();
                     const el = (event.currentTarget.closest("[data-sec]") as HTMLElement) ?? event.currentTarget;
                     event.currentTarget.setPointerCapture(event.pointerId);
                     drag.current = { id: section.id, x: event.clientX, y: event.clientY, scale: camera.latest.current.scale, el };
@@ -179,16 +187,25 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
                   >
                     <Icon name="zap" size={14} />
                     <span>Quick actions</span>
-                  </button>
-                )}
-                {section.kind !== "banner" && (
-                  <button type="button" className="sec-btn" data-tooltip="Rebuild the prototype with the agent" aria-label="Rebuild prototype" onClick={() => onRebuild(section.id)}>
-                    <Icon name="sparkle" size={14} />
+                    <Icon name={menu?.id === section.id ? "chevronUp" : "chevronDown"} size={12} />
                   </button>
                 )}
                 <button type="button" className="sec-btn" data-tooltip="Arrange pages in order" aria-label="Arrange" onClick={() => onArrange(section.id)}>
                   <Icon name="layout" size={14} />
                 </button>
+                {(section.kind === "app" || section.kind === "web") && (
+                  <button
+                    type="button"
+                    className={hiddenFlows[section.id] ? "sec-btn sec-proto muted" : "sec-btn sec-proto active"}
+                    data-tooltip={hiddenFlows[section.id] ? "Show prototype flows" : "Hide prototype flows"}
+                    aria-label={hiddenFlows[section.id] ? "Show prototype flows" : "Hide prototype flows"}
+                    aria-pressed={!hiddenFlows[section.id]}
+                    onClick={() => onToggleFlow(section.id)}
+                  >
+                    <Icon name={hiddenFlows[section.id] ? "eyeOff" : "eye"} size={14} />
+                    <span>Prototype</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -197,6 +214,21 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
       {menu &&
         createPortal(
           <div ref={menuRef} className="sec-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+            <button
+              type="button"
+              role="menuitem"
+              className="sec-menu-item"
+              onClick={() => {
+                setMenu(null);
+                onRebuild(menu.id);
+              }}
+            >
+              <span className="sec-menu-label">
+                <Icon name="sparkle" size={13} />
+                <span>Rebuild prototype</span>
+              </span>
+              <span className="sec-menu-hint">Rebuild the prototype with the agent</span>
+            </button>
             {QUICK_ACTIONS.map((action) => (
               <button
                 key={action.id}
@@ -208,7 +240,10 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
                   onQuickAction(menu.id, action.id);
                 }}
               >
-                <span className="sec-menu-label">{action.label}</span>
+                <span className="sec-menu-label">
+                  <Icon name="sparkle" size={13} />
+                  <span>{action.label}</span>
+                </span>
                 <span className="sec-menu-hint">{action.hint}</span>
               </button>
             ))}

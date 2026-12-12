@@ -1,30 +1,33 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { isTauri, pickFolder } from "../agent";
+import { gitClone, isTauri, pickFolder, type FolderEntry } from "../agent";
 import { useLang } from "../i18n";
 import { Icon } from "../icons";
 
-type Mode = "existing" | "new";
+type Mode = "existing" | "new" | "clone";
 
 /** Work subfolder the app creates inside an added folder; keep in sync with `DESIGN_WORK_SUBDIR` in Rust. */
-const WORK_SUBDIR = "_design-concept";
+const WORK_SUBDIR = "_concepts";
 
 interface AddProjectDialogProps {
   onClose: () => void;
   onExisting: (dir: string) => Promise<void>;
   onNew: (name: string) => Promise<void>;
+  onCloned?: (folder: FolderEntry) => Promise<void>;
 }
 
-export function AddProjectDialog({ onClose, onExisting, onNew }: AddProjectDialogProps) {
+export function AddProjectDialog({ onClose, onExisting, onNew, onCloned }: AddProjectDialogProps) {
   const { tr } = useLang();
   const [mode, setMode] = useState<Mode>("existing");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [cloneUrl, setCloneUrl] = useState("");
 
   const tabs: { value: Mode; label: string }[] = [
     { value: "existing", label: tr("Existing project", "Proyek yang ada") },
     { value: "new", label: tr("New project", "Proyek baru") },
+    { value: "clone", label: tr("Clone Git", "Clone Git") },
   ];
 
   /** Runs one action; closes the dialog on success, shows the message on failure. */
@@ -194,6 +197,58 @@ export function AddProjectDialog({ onClose, onExisting, onNew }: AddProjectDialo
             <div className="dialog-actions">
               <button type="submit" className="btn primary" disabled={busy || name.trim() === ""}>
                 {tr("Create project", "Buat proyek")}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === "clone" && (
+          <form
+            className="add-pane"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (cloneUrl.trim() === "") return;
+              void run(async () => {
+                const entry = await gitClone(cloneUrl.trim(), undefined, name.trim() || undefined);
+                await onCloned?.(entry);
+              });
+            }}
+          >
+            <div className="add-lead">
+              <strong>{tr("Clone GitHub repository", "Clone repository Git")}</strong>
+              <p>
+                {tr(
+                  "Clone a remote repo into your Projects folder with _concepts ready.",
+                  "Clone repo remote ke folder Projects dengan _concepts siap pakai.",
+                )}
+              </p>
+            </div>
+            <label className="add-field">
+              <span>Repository URL</span>
+              <input
+                type="text"
+                value={cloneUrl}
+                placeholder="https://github.com/user/repo.git"
+                spellCheck={false}
+                autoFocus
+                disabled={busy}
+                onChange={(event) => setCloneUrl(event.target.value)}
+              />
+            </label>
+            <label className="add-field">
+              <span>{tr("Folder name (optional)", "Nama folder (opsional)")}</span>
+              <input
+                type="text"
+                value={name}
+                placeholder={tr("Default from repo URL", "Otomatis dari URL repo")}
+                spellCheck={false}
+                disabled={busy}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+            <div className="dialog-actions">
+              <button type="submit" className="btn primary" disabled={busy || cloneUrl.trim() === ""}>
+                {busy ? tr("Cloning...", "Meng-clone...") : tr("Clone repository", "Clone repository")}
               </button>
             </div>
           </form>

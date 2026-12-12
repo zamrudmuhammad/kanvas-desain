@@ -43,10 +43,15 @@ export interface SessionItem {
 
 interface ChatPaneProps {
   width?: number;
+  fullWidth?: boolean;
   side: "left" | "right";
   onToggleSide: () => void;
   projectDir: string;
   projectKind: "draft" | "folder";
+  repoMode?: boolean;
+  worktreeBranch?: string;
+  onSelectCheckout?: () => void;
+  onCreateWorktree?: () => Promise<void> | void;
   chat: ChatState;
   sessions: SessionItem[];
   activeSessionId: string;
@@ -101,10 +106,15 @@ interface ChatPaneProps {
 export function ChatPane(props: ChatPaneProps) {
   const {
     width,
+    fullWidth,
     side,
     onToggleSide,
     projectDir,
     projectKind,
+    repoMode = false,
+    worktreeBranch,
+    onSelectCheckout,
+    onCreateWorktree,
     chat,
     sessions,
     activeSessionId,
@@ -165,6 +175,7 @@ export function ChatPane(props: ChatPaneProps) {
   const [generatingTitle, setGeneratingTitle] = useState(false);
   const folderMenuRef = useRef<HTMLDivElement>(null);
   const chatBodyRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
   useDismiss(folderMenu, folderMenuRef, () => setFolderMenu(false));
   const ready = status?.installed === true && status.loggedIn;
   const openQuestions = openQuestionsOf(chat.items);
@@ -189,12 +200,22 @@ export function ChatPane(props: ChatPaneProps) {
   useEffect(() => {
     if (!annotateDraft) return;
     setHistory(false);
+    const photoLine = annotateDraft.photo
+      ? tr(
+          `Place the attached photo in the annotated area (${annotateDraft.label}).`,
+          `Pasang foto terlampir di area anotasi (${annotateDraft.label}).`,
+        )
+      : "";
+    const noteText = [annotateDraft.description.trim(), photoLine]
+      .filter((part) => part !== "")
+      .join(" · ");
     updateAnnotateTags((prev) => {
       if (prev.some((item) => item.id === annotateDraft.nonce)) return prev;
-      const added = [
+      const added: AnnotateTag[] = [
         {
           id: annotateDraft.nonce,
           label: annotateDraft.label,
+          description: noteText || undefined,
           attachment: annotateDraft.attachment,
         },
       ];
@@ -207,18 +228,6 @@ export function ChatPane(props: ChatPaneProps) {
       }
       return [...prev, ...added];
     });
-    const photoLine = annotateDraft.photo
-      ? tr(
-          `Place the attached photo in the annotated area (${annotateDraft.label}).`,
-          `Pasang foto terlampir di area anotasi (${annotateDraft.label}).`,
-        )
-      : "";
-    const noteText = [annotateDraft.description.trim(), photoLine]
-      .filter((part) => part !== "")
-      .join("\n");
-    if (noteText !== "") {
-      setDraft(draft.trim() === "" ? noteText : `${draft.trimEnd()}\n${noteText}`);
-    }
   }, [annotateDraft]);
 
   const handleDetach = (name: string) => {
@@ -229,22 +238,46 @@ export function ChatPane(props: ChatPaneProps) {
   const buildOutgoingPayload = () => {
     const annotateNote =
       annotateTags.length > 0
-        ? `Anotasi elemen: ${annotateTags.map((tag) => tag.label).join(", ")}`
+        ? `Anotasi elemen:\n${annotateTags
+            .map((tag) => (tag.description ? `- ${tag.label}: ${tag.description}` : `- ${tag.label}`))
+            .join("\n")}`
         : undefined;
     const contextParts = [...(selectedFrames ?? []).map((frame) => frame.promptInfo), annotateNote].filter(Boolean);
-    const message = draft.trim() !== "" ? draft : "Lihat anotasi elemen yang dilampirkan.";
+    const notesOnly = annotateTags.map((t) => t.description).filter(Boolean).join("\n");
+    const message =
+      draft.trim() !== ""
+        ? draft
+        : notesOnly || "Lihat anotasi elemen yang dilampirkan.";
     return {
       message,
       contextInfo: contextParts.length > 0 ? contextParts.join("\n") : undefined,
     };
   };
 
+  const scrollToBottom = () => {
+    requestAnimationFrame(() => {
+      const el = chatBodyRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  };
+
+  useEffect(() => {
+    stickToBottomRef.current = true;
+    scrollToBottom();
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    if (stickToBottomRef.current) scrollToBottom();
+  }, [chat.items, chat.steps, running, queued.length, openQuestions?.id]);
+
   const dispatchComposer = (handler: (text: string, contextInfo?: string) => void) => {
     if (!ready || blocked || (draft.trim() === "" && annotateTags.length === 0)) return;
     const { message, contextInfo } = buildOutgoingPayload();
+    stickToBottomRef.current = true;
     handler(message, contextInfo);
     setDraft("");
     updateAnnotateTags(() => []);
+    scrollToBottom();
   };
 
   const submit = () => dispatchComposer(onSend);
@@ -275,7 +308,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   return (
     <section
-      className="chat"
+      className={fullWidth ? "chat repo-full" : "chat"}
       aria-label={tr("Conversation", "Percakapan")}
       style={width !== undefined ? { width } : undefined}
     >
@@ -422,7 +455,14 @@ export function ChatPane(props: ChatPaneProps) {
             })}
           </nav>
         )}
-        <div ref={chatBodyRef} className="chat-body">
+        <div
+          ref={chatBodyRef}
+          className="chat-body"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          }}
+        >
         {status?.installed === false && (
           <Notice tone="error">
             {tr("Claude CLI is not installed. Open the account menu to install it.", "Claude CLI belum terpasang. Buka menu akun untuk memasangnya.")}
@@ -649,13 +689,45 @@ export function ChatPane(props: ChatPaneProps) {
               onClick={() => setFolderMenu((open) => !open)}
               title={projectDir}
             >
-              <Icon name="folder" size={13} />
+              <Icon name={worktreeBranch ? "gitBranch" : "folder"} size={13} />
               <span className="chat-project-name">
-                {projectDir.split(/[\\/]/).filter(Boolean).pop() || projectDir}
+                {repoMode
+                  ? worktreeBranch
+                    ? `Worktree · ${worktreeBranch}`
+                    : "Current checkout"
+                  : projectDir.split(/[\\/]/).filter(Boolean).pop() || projectDir}
               </span>
             </button>
             {folderMenu && (
-              <div className="chat-project-popover" role="dialog" aria-label="Info folder proyek">
+              <div className="chat-project-popover" role="dialog" aria-label={repoMode ? "Workspace" : "Info folder proyek"}>
+                {repoMode && (
+                  <>
+                    <div className="chat-project-section-title">Workspace</div>
+                    <button
+                      type="button"
+                      className={`chat-project-action${!worktreeBranch ? " active" : ""}`}
+                      onClick={() => {
+                        setFolderMenu(false);
+                        onSelectCheckout?.();
+                      }}
+                    >
+                      <Icon name="folder" size={13} />
+                      <span>Current checkout</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`chat-project-action${worktreeBranch ? " active" : ""}`}
+                      onClick={() => {
+                        setFolderMenu(false);
+                        void onCreateWorktree?.();
+                      }}
+                    >
+                      <Icon name="gitBranch" size={13} />
+                      <span>New worktree</span>
+                    </button>
+                    <div className="chat-project-divider" />
+                  </>
+                )}
                 <div className="chat-project-path" title={projectDir}>
                   {projectDir.replace(/^\/Users\/[^/]+/, "~")}
                 </div>
@@ -675,7 +747,7 @@ export function ChatPane(props: ChatPaneProps) {
             )}
           </div>
           <span className="chat-project-meta">
-            {projectKind === "draft" ? "Draft" : "Folder lokal"}
+            {repoMode ? (worktreeBranch ? "Worktree" : "Repo lokal") : projectKind === "draft" ? "Draft" : "Folder lokal"}
           </span>
         </div>
       </div>

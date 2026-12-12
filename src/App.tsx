@@ -1,28 +1,26 @@
-import { useLang } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { claudeStatus, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus } from "./agent";
+import { claudeStatus, gitWorktreeAdd, gitWorktreeRemove, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus } from "./agent";
 import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
 import { AnnotateOverlay, type AnnotateResult } from "./annotate/AnnotateOverlay";
-import { ChatPane, openQuestionsOf, type SessionItem } from "./chat/ChatPane";
-import { displayChatTitle } from "./chat/model";
-import { Composer, type AnnotateTag, type SelectedFrameInfo } from "./chat/Composer";
-import { Message } from "./chat/Message";
-import { QuestionDock } from "./chat/QuestionDock";
-import { ThinkingStrip } from "./chat/ThinkingStrip";
-import { useDismiss } from "./chat/useDismiss";
+import { ChatPane, type SessionItem } from "./chat/ChatPane";
+import { type AnnotateTag, type SelectedFrameInfo } from "./chat/Composer";
 import { Icon } from "./icons";
+import { ErrorToastHost, notifyError } from "./components/ErrorToast";
 import { Canvas, type CanvasHandle } from "./preview/Canvas";
 import { DesignPageChrome, DesignPages, FRAME_BAR, FRAME_PAD, PageLayer } from "./preview/DesignPages";
 import { usePreview } from "./preview/usePreview";
 import { AddProjectDialog } from "./shell/AddProjectDialog";
+import { PromoteConceptDialog } from "./shell/PromoteConceptDialog";
+import { RepoWorkspacePane } from "./repo/RepoWorkspacePane";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
 import { Sidebar, type SidebarItem } from "./shell/Sidebar";
 import { TabStrip } from "./shell/TabStrip";
-import { CanvasModeSwitch, type CanvasMode } from "./shell/CanvasModeSwitch";
-import { projectIsRunning, sessionsOf, type Workspace } from "./workspace/store";
+import { type CanvasMode } from "./shell/CanvasModeSwitch";
+import { projectIsRunning, sessionsOf, migrateConceptPath, type Workspace } from "./workspace/store";
 import { useWorkspace } from "./workspace/useWorkspace";
 import { ChatResizer } from "./chat/ChatResizer";
+import { type FrameStore } from "./preview/frames";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
 import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
@@ -34,7 +32,6 @@ import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
 import { parsePageMeta, PRESENTABLE } from "./flow/meta";
 import { isVariant, parentFile, stateOfFile, variantFrames, withVariantHtml } from "./flow/variants";
-import { useComposerDock } from "./design/useComposerDock";
 import { buildNewPage } from "./flow/newPage";
 import { buildSections, exactSizes, layoutSections, pointBeforeGap, type Links } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
@@ -46,7 +43,6 @@ import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
 import { DesignDock } from "./design/DesignDock";
 import { DesignToolbar } from "./design/DesignToolbar";
-import { DesignTurnToast } from "./design/DesignTurnToast";
 import { extractStreamingDesignEdit, extractStreamingDesignScene } from "./design/streamParser";
 import {
   cloneSelectedPayload,
@@ -72,13 +68,14 @@ function loadTrustedDirs(): string[] {
   try {
     const raw = localStorage.getItem(TRUSTED_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+    return Array.isArray(parsed)
+      ? [...new Set(parsed.filter((v): v is string => typeof v === "string").map(migrateConceptPath))]
+      : [];
   } catch {
     return [];
   }
 }
 const SIDEBAR_KEY = "kanvas.sidebar";
-const ROOT_NAME = "Kanvas Desain";
 const CHAT_WIDTH_KEY = "kanvas.chatWidth";
 const CHAT_DEFAULT = 380;
 const CHAT_MIN = 320;
@@ -148,7 +145,6 @@ export default function App() {
   const [chatWidth, setChatWidth] = useState<number>(storedChatWidth);
   const [providers, setProviders] = useState<Provider[]>(loadProviders);
   const { workspace, activeProject, activeSession } = w;
-  const { tr } = useLang();
   const preview = usePreview(activeProject?.dir ?? null);
   const frames = useFrames(activeProject?.dir ?? null);
   const [designScene, setDesignScene] = useState<DesignScene>(() =>
@@ -156,8 +152,8 @@ export default function App() {
   );
   const [designTool, setDesignTool] = useState<DesignTool>("select");
   const [designSelection, setDesignSelection] = useState<DesignSelection>([]);
-  const [historyPast, setHistoryPast] = useState<DesignScene[]>([]);
-  const [historyFuture, setHistoryFuture] = useState<DesignScene[]>([]);
+  const [historyPast, setHistoryPast] = useState<{ scene: DesignScene; frames: FrameStore }[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<{ scene: DesignScene; frames: FrameStore }[]>([]);
   const [spacePanning, setSpacePanning] = useState(false);
   const clipboardRef = useRef<ReturnType<typeof cloneSelectedPayload> | null>(null);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>(() =>
@@ -168,17 +164,41 @@ export default function App() {
     localStorage.getItem(CHAT_SIDE_KEY) === "right" ? "right" : "left",
   );
   const [trustedDirs, setTrustedDirs] = useState<string[]>(loadTrustedDirs);
+  const [projectViews, setProjectViews] = useState<Record<string, "concepts" | "repo">>(() => {
+    try {
+      const raw = localStorage.getItem("kanvas.projectViews.v1");
+      return raw ? (JSON.parse(raw) as Record<string, "concepts" | "repo">) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("kanvas.projectViews.v1", JSON.stringify(projectViews));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [projectViews]);
+  const [repoPaneOpen, setRepoPaneOpen] = useState(true);
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      if (event.message?.includes("ResizeObserver")) return;
+      notifyError("Terjadi error pada aplikasi", event.message || "Error tidak diketahui");
+    };
+    const onRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason instanceof Error ? event.reason.message : String(event.reason ?? "Promise rejected");
+      notifyError("Proses terhenti karena error", reason);
+    };
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
+  }, []);
   const [composerDraft, setComposerDraft] = useState("");
   const [annotateTags, setAnnotateTags] = useState<AnnotateTag[]>([]);
-  const [toastProgress, setToastProgress] = useState<number | null>(null);
-  const [designDrawerOpen, setDesignDrawerOpen] = useState(false);
-  const [designSessionOpen, setDesignSessionOpen] = useState(false);
-  const designFloatRef = useRef<HTMLDivElement>(null);
-  const composerDock = useComposerDock(designFloatRef);
-  const designDrawerBodyRef = useRef<HTMLDivElement>(null);
-  const designSessionRef = useRef<HTMLDivElement>(null);
-  useDismiss(designDrawerOpen, designFloatRef, () => setDesignDrawerOpen(false));
-  useDismiss(designSessionOpen, designSessionRef, () => setDesignSessionOpen(false));
   const [pendingTrustSend, setPendingTrustSend] = useState<{
     dir: string;
     text: string;
@@ -341,7 +361,10 @@ export default function App() {
   }, [activeProject?.dir, designScene]);
 
   const pushHistory = () => {
-    setHistoryPast((prev) => [...prev.slice(-49), structuredClone(designScene)]);
+    setHistoryPast((prev) => [
+      ...prev.slice(-49),
+      { scene: structuredClone(designScene), frames: structuredClone(frames.store) },
+    ]);
     setHistoryFuture([]);
   };
 
@@ -349,8 +372,12 @@ export default function App() {
     if (historyPast.length === 0) return;
     const prev = historyPast[historyPast.length - 1];
     setHistoryPast((p) => p.slice(0, -1));
-    setHistoryFuture((f) => [...f, structuredClone(designScene)]);
-    setDesignScene(prev);
+    setHistoryFuture((f) => [
+      ...f,
+      { scene: structuredClone(designScene), frames: structuredClone(frames.store) },
+    ]);
+    setDesignScene(prev.scene);
+    frames.restoreStore(prev.frames);
     setDesignSelection([]);
   };
 
@@ -358,8 +385,12 @@ export default function App() {
     if (historyFuture.length === 0) return;
     const next = historyFuture[historyFuture.length - 1];
     setHistoryFuture((f) => f.slice(0, -1));
-    setHistoryPast((p) => [...p, structuredClone(designScene)]);
-    setDesignScene(next);
+    setHistoryPast((p) => [
+      ...p,
+      { scene: structuredClone(designScene), frames: structuredClone(frames.store) },
+    ]);
+    setDesignScene(next.scene);
+    frames.restoreStore(next.frames);
     setDesignSelection([]);
   };
 
@@ -448,8 +479,6 @@ export default function App() {
 
       if (k === "v") setDesignTool("select");
       else if (k === "f") setDesignTool("frame");
-      else if (k === "r") setDesignTool("rect");
-      else if (k === "t") setDesignTool("text");
       else if ((e.key === "Backspace" || e.key === "Delete") && designSelection.length > 0) {
         e.preventDefault();
         deleteDesignSelection();
@@ -481,10 +510,10 @@ export default function App() {
       if (e.code === "Space") setSpacePanning(false);
     };
 
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp);
     };
   }, [designSelection, designScene, historyPast, historyFuture, canvasMode]);
@@ -722,6 +751,8 @@ export default function App() {
     [designPlaced, pageHeights, pageHtmls, exact],
   );
   const flowEdges = useMemo(() => buildEdges(flowPages, sections), [flowPages, sections]);
+  const [hiddenFlows, setHiddenFlows] = useState<Record<string, boolean>>({});
+  const visibleFlowEdges = useMemo(() => flowEdges.filter((edge) => !hiddenFlows[edge.sectionId]), [flowEdges, hiddenFlows]);
   const flowIssues = useMemo(() => (everyPageMeasured ? checkFlow(flowPages, sections) : []), [flowPages, sections, everyPageMeasured]);
   const projectMap = useMemo(() => describeProject(flowPages, sections, flowIssues), [flowPages, sections, flowIssues]);
   const [designPageKey, setDesignPageKey] = useState<string | null>(null);
@@ -729,6 +760,8 @@ export default function App() {
   const [designSectionId, setDesignSectionId] = useState<string | null>(null);
   /** Set once the Design canvas has been opened: from then on it stays mounted (hidden) while Live Web is shown. */
   const [designKept, setDesignKept] = useState(false);
+  const [liveKept, setLiveKept] = useState(false);
+  const [repoKept, setRepoKept] = useState(false);
   useEffect(() => {
     if (canvasMode === "frame") setDesignKept(true);
   }, [canvasMode]);
@@ -778,7 +811,32 @@ export default function App() {
       frames: prev.frames.map((f) => (overlapsHtml(f) ? { ...f, y: htmlBottom + 160 } : f)),
     }));
   }, [placed, designScene.frames, frames.store.design]);
-  const currentKey = placed.some((item) => item.key === activeKey) ? activeKey : null;
+  const { flowByPage, sectionByPage, firstFlowStartKey } = useMemo(() => {
+    const flowMap: Record<string, { sectionId: string; label: string }> = {};
+    const secMap: Record<string, string> = {};
+    let flowIndex = 1;
+    let firstKey: string | null = null;
+    for (const entry of sectionLayout.laid) {
+      for (const pageKey of entry.section.pages) {
+        secMap[pageKey] = entry.section.id;
+      }
+      if (PRESENTABLE.includes(entry.section.kind) || entry.section.pages.length === 0) continue;
+      const saved = frames.store.flowStarts?.[entry.section.id];
+      const startKey = saved && entry.section.pages.includes(saved) ? saved : entry.section.pages[0];
+      if (startKey) {
+        if (!firstKey) firstKey = startKey;
+        flowMap[startKey] = { sectionId: entry.section.id, label: `Flow ${flowIndex}` };
+        flowIndex += 1;
+      }
+    }
+    return { flowByPage: flowMap, sectionByPage: secMap, firstFlowStartKey: firstKey };
+  }, [sectionLayout.laid, frames.store.flowStarts]);
+
+  const currentKey = placed.some((item) => item.key === activeKey)
+    ? activeKey
+    : firstFlowStartKey && placed.some((item) => item.key === firstFlowStartKey)
+      ? firstFlowStartKey
+      : null;
   const selectedItem = placed.find((item) => item.key === currentKey) ?? null;
   const firstDesignSel = designSelection[0] ?? null;
   const selectedDesignFrame = firstDesignSel
@@ -793,14 +851,15 @@ export default function App() {
     setContextDismissed(false);
   }, [activeKey, canvasMode, placed.length, firstDesignSel?.frameId, firstDesignSel?.kind]);
 
-  // Pilihan halaman Live Web tidak ikut terbawa ke mode Design (termasuk saat agent pindah ke Design sendiri).
+  // Pilihan halaman Prototype di-reset saat masuk Design agar kembali ke Flow Start saat kembali ke Prototype (kecuali jika dibuka langsung lewat Play Flow).
   useEffect(() => {
-    setActiveKey(null);
+    if (canvasMode === "frame") setActiveKey(null);
   }, [canvasMode]);
 
   const effectiveLiveItem =
-    selectedItem ??
-    (canvasMode === "live" && !contextDismissed && !selectedDesignFrame ? (placed[0] ?? null) : null);
+    canvasMode === "live"
+      ? (selectedItem ?? (!contextDismissed && !selectedDesignFrame ? (placed[0] ?? null) : null))
+      : null;
 
   // An HTML page picked on the Design canvas (not a drawn frame): it is the agent's context like a frame is.
   const selectedDesignSection = canvasMode === "frame" && designSectionId ? sectionLayout.laid.find((item) => item.section.id === designSectionId) : undefined;
@@ -939,7 +998,9 @@ export default function App() {
         setPresenting(id);
         return;
       }
-      setActiveKey(item.section.pages[0] ?? null);
+      const savedStart = frames.store.flowStarts?.[id];
+      const startKey = savedStart && item.section.pages.includes(savedStart) ? savedStart : (item.section.pages[0] ?? null);
+      setActiveKey(startKey);
       setCanvasMode("live");
     },
     onQuickAction: (id: string, actionId: string) => {
@@ -948,6 +1009,7 @@ export default function App() {
       if (item && action) dispatchSendOrSteer("send", action.prompt(item.section.name));
     },
     onGap: (id: string, axis: "x" | "y", value: number) => frames.setSectionGap(id, axis, value),
+    onToggleFlow: (id: string) => setHiddenFlows((prev) => ({ ...prev, [id]: !prev[id] })),
     onRebuild: (id: string) => {
       const item = sectionLayout.laid.find((entry) => entry.section.id === id);
       if (!item) return;
@@ -1178,15 +1240,6 @@ export default function App() {
     if (!canAnnotate && annotateOpen) setAnnotateOpen(false);
   }, [canAnnotate, annotateOpen]);
 
-  useEffect(() => {
-    if (!designDrawerOpen) return;
-    const el = designDrawerBodyRef.current;
-    if (!el) return;
-    requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight;
-    });
-  }, [designDrawerOpen, activeSession?.id, activeSession?.chat.items.length, activeSession?.chat.steps.length]);
-
   const dispatchSendOrSteer = (mode: "send" | "steer", text: string, contextInfo?: string) => {
     if (!activeProject) return;
     const frameSummary =
@@ -1226,26 +1279,6 @@ export default function App() {
     else w.send(text, combinedContext);
   };
 
-  const submitFloatingComposer = (mode: "send" | "steer") => {
-    if (
-      !(status?.installed === true && status.loggedIn) ||
-      w.blocked ||
-      (composerDraft.trim() === "" && annotateTags.length === 0)
-    ) {
-      return;
-    }
-    const annotateNote =
-      annotateTags.length > 0
-        ? `Annotated elements: ${annotateTags.map((tag) => tag.label).join(", ")}`
-        : undefined;
-    const contextParts = [...selectedFrames.map((frame) => frame.promptInfo), annotateNote].filter(Boolean);
-    const message =
-      composerDraft.trim() !== "" ? composerDraft : "Lihat anotasi elemen yang dilampirkan.";
-    dispatchSendOrSteer(mode, message, contextParts.length > 0 ? contextParts.join("\n") : undefined);
-    setComposerDraft("");
-    setAnnotateTags([]);
-  };
-
   // Folder the app works in, shown beside the project name; hidden when it only repeats the name.
   /** Fades the workspace out, swaps the project while hidden, then fades it back in. */
   const openWithFade = (projectId: string) => {
@@ -1260,6 +1293,15 @@ export default function App() {
     }, 160);
   };
 
+  const activeProjectView: "concepts" | "repo" =
+    activeProject?.source === "folder" ? (projectViews[activeProject.id] ?? "concepts") : "concepts";
+
+  useEffect(() => {
+    w.setAgentScope(activeProjectView === "repo" ? "repo" : "concept");
+    if (activeProjectView === "repo") setRepoKept(true);
+    else if (canvasMode !== "frame") setLiveKept(true);
+  }, [activeProjectView, canvasMode, w.setAgentScope]);
+
   const workDirName = activeProject?.dir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
   const headerFolder =
     activeProject?.source === "folder" && workDirName && workDirName !== activeProject.title
@@ -1268,16 +1310,22 @@ export default function App() {
 
   return (
     <div className="app">
+      <ErrorToastHost />
       <Sidebar
         collapsed={!sidebarOpen}
         drafts={sidebarItems(workspace, "draft", workspace.active)}
         folders={sidebarItems(workspace, "folder", workspace.active)}
-        rootName={ROOT_NAME}
-        canvasMode={activeProject && activeSession ? canvasMode : null}
-        onCanvasMode={setCanvasMode}
+        projectModes={projectViews}
         userEmail={status?.email}
         userOnline={Boolean(status?.loggedIn)}
         onOpen={openWithFade}
+        onOpenProjectMode={(projectId, mode) => {
+          setProjectViews((prev) => ({ ...prev, [projectId]: mode }));
+          if (mode === "repo") setRepoPaneOpen(true);
+          if (workspace.active !== projectId) {
+            openWithFade(projectId);
+          }
+        }}
         onNewDraft={() => void w.createDraft()}
         onAddProject={() => setAddOpen(true)}
         onDelete={w.removeProject}
@@ -1288,7 +1336,7 @@ export default function App() {
       <div className={switching ? "main switching" : "main"}>
         <TabStrip
           title={activeProject?.title ?? null}
-          folder={headerFolder}
+          folder={activeProjectView === "repo" ? null : headerFolder}
           onOpenProject={() => {
             if (!activeProject) return;
             // Added folders work in a subfolder; the project itself is its parent.
@@ -1301,12 +1349,52 @@ export default function App() {
             if (activeProject) projectReveal(activeProject.dir, "").catch((error) => window.alert(String(error)));
           }}
           toolsRef={setToolbarSlot}
-          modeSwitch={
+          modeSwitch={null}
+          rightSlot={
             activeProject && activeSession ? (
-              <CanvasModeSwitch mode={canvasMode} onChange={setCanvasMode} />
+              activeProject.source === "draft" ? (
+                <button
+                  type="button"
+                  className="tabstrip-action-btn"
+                  data-tooltip="Pindahkan konsep ini ke folder/repo nyata"
+                  onClick={() => setPromoteOpen(true)}
+                >
+                  <Icon name="folder" size={14} />
+                  <span>Jadikan Project</span>
+                </button>
+              ) : activeProjectView === "repo" ? (
+                <button
+                  type="button"
+                  className={repoPaneOpen ? "icon-btn active" : "icon-btn"}
+                  aria-label="Toggle Workspace Panel (Browser, Files, Diff & Git)"
+                  data-tooltip="Browser, Files & Git"
+                  onClick={() => setRepoPaneOpen((o) => !o)}
+                >
+                  <Icon name="panelRight" size={16} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="tabstrip-action-btn"
+                  data-tooltip="Buka Repo Mode (Agent Chat + Browser, Files & Git)"
+                  onClick={() => {
+                    setProjectViews((prev) => ({ ...prev, [activeProject.id]: "repo" }));
+                    setRepoPaneOpen(true);
+                  }}
+                >
+                  <Icon name="code" size={14} />
+                  <span>Buka Repo</span>
+                </button>
+              )
             ) : null
           }
-          chatWidth={activeProject && activeSession && canvasMode !== "frame" ? chatWidth : null}
+          chatWidth={
+            activeProject && activeSession
+              ? activeProjectView === "repo" && !repoPaneOpen
+                ? null
+                : chatWidth
+              : null
+          }
           chatSide={chatSide}
           running={w.running}
         />
@@ -1316,12 +1404,12 @@ export default function App() {
             ref={workspaceRef}
             style={{ ["--chat-w" as string]: `${chatWidth}px` }}
           >
-            {/* The Design canvas stays mounted (hidden) once it has been opened, so coming back from Live Web finds its pictures, camera and selection as they were. */}
+            {/* The Design canvas stays mounted (hidden) once it has been opened, so coming back from Live Web or Repo finds its pictures, camera and selection as they were. */}
             {(canvasMode === "frame" || designKept) && (
-              <div className="mode-keep" hidden={canvasMode !== "frame"}>
+              <div className="mode-keep" hidden={activeProjectView !== "concepts" || canvasMode !== "frame"}>
               <Canvas
                 ref={canvas}
-                active={canvasMode === "frame"}
+                active={activeProjectView === "concepts" && canvasMode === "frame"}
                 menuExtras={(close) => (
                   <>
                     <button
@@ -1363,20 +1451,27 @@ export default function App() {
                 }}
                 renderOverlay={(camera) => (
                   <>
-                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={[]} {...sectionHandlers} />
-                    <FlowLayer part="back" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
+                    <SectionLayer part="back" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={[]} hiddenFlows={hiddenFlows} {...sectionHandlers} />
+                    <FlowLayer part="back" edges={visibleFlowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
                     <PageLayer items={designPlaced} htmls={pageHtmls} stamps={pageStamps} camera={camera} />
-                    <FlowLayer part="front" edges={flowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
-                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={gapShownFor} {...sectionHandlers} />
+                    <FlowLayer part="front" edges={visibleFlowEdges} pages={flowPages} camera={camera} selectedKey={designPageKey} selectedSectionId={designSectionId} />
+                    <SectionLayer part="front" sections={sectionLayout.laid} camera={camera} selectedId={designSectionId} issues={issuesBySection} gaps={gapShares} gapShownFor={gapShownFor} hiddenFlows={hiddenFlows} {...sectionHandlers} />
                     <DesignPageChrome
                       items={designPlaced}
                       selectedKey={designPageKey}
                       camera={camera}
-                      onWidth={(key, width) => frames.setDesignBox(key, { width })}
-                      onSize={(key, size) => frames.setDesignBox(key, { size })}
+                      onWidth={(key, width) => {
+                        pushHistory();
+                        frames.setDesignBox(key, { width });
+                      }}
+                      onSize={(key, size) => {
+                        pushHistory();
+                        frames.setDesignBox(key, { size });
+                      }}
                       hoverKey={designHoverKey}
                       onHover={hoverDesignPage}
                       onMove={(key, position) => {
+                        pushHistory();
                         // A page put by hand is kept as it would be at the usual gap: the gap adjuster then moves it with the rest.
                         const owner = sectionLayout.laid.find((entry) => entry.section.pages.includes(key));
                         const share = owner ? gapShares[owner.section.id] : undefined;
@@ -1391,6 +1486,16 @@ export default function App() {
                       onSelect={(key) => {
                         setDesignPageKey(key);
                         setDesignSelection([]);
+                      }}
+                      flowByPage={flowByPage}
+                      sectionByPage={sectionByPage}
+                      onSetFlowStart={(sectionId, pageKey) => {
+                        pushHistory();
+                        frames.setFlowStart(sectionId, pageKey);
+                      }}
+                      onPlayFlow={(pageKey) => {
+                        setActiveKey(pageKey);
+                        setCanvasMode("live");
                       }}
                     />
                   </>
@@ -1435,230 +1540,9 @@ export default function App() {
                       onChangeScene={setDesignScene}
                       onDuplicateSelection={duplicateDesignSelection}
                       onDeleteSelection={deleteDesignSelection}
+                      annotateOpen={annotateOpen}
+                      onToggleAnnotate={() => setAnnotateOpen((open) => !open)}
                     />
-                    {composerDock.ghost && (
-                      <div
-                        className="design-composer-float design-dock-ghost"
-                        data-h={composerDock.ghost.h}
-                        data-v={composerDock.ghost.v}
-                        style={{ height: composerDock.ghost.height }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <div
-                      ref={designFloatRef}
-                      className={composerDock.dragging ? "design-composer-float dragging" : "design-composer-float"}
-                      data-h={composerDock.spot.h}
-                      data-v={composerDock.spot.v}
-                      onPointerDown={(e) => e.stopPropagation()}
-                    >
-                      {!designDrawerOpen && (
-                        <DesignTurnToast
-                          sessionId={activeSession.id}
-                          items={activeSession.chat.items}
-                          running={w.running}
-                          onProgress={setToastProgress}
-                        />
-                      )}
-                      {(() => {
-                        const openQuestions = openQuestionsOf(activeSession.chat.items);
-                        return openQuestions ? (
-                          <QuestionDock
-                            key={openQuestions.id}
-                            item={openQuestions}
-                            onAnswer={w.answer}
-                            onSubmit={w.submitAnswers}
-                            onSaveAssets={w.saveAssets}
-                            onSkip={w.skipQuestions}
-                          />
-                        ) : null;
-                      })()}
-                      <div className="design-composer-tray">
-                        <div
-                          className={
-                            designDrawerOpen
-                              ? "design-chat-drawer-wrap open"
-                              : "design-chat-drawer-wrap"
-                          }
-                          aria-hidden={!designDrawerOpen}
-                        >
-                          <div className="design-chat-drawer-inner">
-                            <div ref={designDrawerBodyRef} className="design-chat-drawer">
-                              {activeSession.chat.items.length === 0 ? (
-                                <div className="design-chat-drawer-empty">
-                                  No messages in this session yet.
-                                </div>
-                              ) : (
-                                activeSession.chat.items.map((item) =>
-                                  item.kind === "questions" ? null : (
-                                    <Message key={item.id} item={item} onRetry={w.retryLast} />
-                                  ),
-                                )
-                              )}
-                              {(w.running || activeSession.chat.steps.length > 0) && (
-                                <ThinkingStrip
-                                  steps={activeSession.chat.steps}
-                                  running={w.running}
-                                />
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="design-composer-card">
-                          {toastProgress !== null && (
-                            <div className="design-turn-progress" aria-hidden="true">
-                              <span style={{ width: `${Math.round(toastProgress * 1000) / 10}%` }} />
-                            </div>
-                          )}
-                          <div className="design-card-tools">
-                            <button
-                              type="button"
-                              className="design-dock-grip"
-                              aria-label="Move the composer"
-                              title="Drag to move the composer"
-                              onPointerDown={composerDock.onGripDown}
-                            >
-                              <Icon name="move" size={14} />
-                            </button>
-    <button
-                                type="button"
-                                className={
-                                  designDrawerOpen ? "design-drawer-handle open" : "design-drawer-handle"
-                                }
-                                aria-expanded={designDrawerOpen}
-                                aria-label={
-                                  designDrawerOpen ? "Collapse session chat" : "Expand session chat"
-                                }
-                                onClick={() => setDesignDrawerOpen((o) => !o)}
-                              >
-                                <span>Chat</span>
-                                <Icon name={designDrawerOpen ? "chevronDown" : "chevronUp"} size={12} />
-                              </button>
-                          </div>
-                          <Composer
-                          value={composerDraft}
-                          onChange={setComposerDraft}
-                          onSubmit={() => submitFloatingComposer("send")}
-                          onSteer={() => submitFloatingComposer("steer")}
-                          onStop={w.stop}
-                          running={w.running}
-                          disabled={!(status?.installed === true && status.loggedIn) || w.blocked}
-                          selection={w.selection}
-                          providers={[CLAUDE_PROVIDER, ...providers]}
-                          effort={w.effort}
-                          permission={w.permission}
-                          onSelect={w.setSelection}
-                          onAddProvider={addProvider}
-                          onEffort={w.setEffort}
-                          onPermission={w.setPermission}
-                          usage={w.usage}
-                          onRefreshStatus={() => void refreshStatus()}
-                          attachments={w.attachments}
-                          annotateTags={annotateTags}
-                          selectedFrames={selectedFrames}
-                          onClearSelectedFrame={() => {
-                            setActiveKey(null);
-                            setDesignPageKey(null);
-                            setDesignSelection([]);
-                            setContextDismissed(true);
-                          }}
-                          externalThumbs={attachThumbs}
-                          focusNonce={annotateDraft?.nonce}
-                          onAttach={w.attach}
-                          onDetach={(name) => {
-                            setAnnotateTags((prev) => prev.filter((item) => item.attachment !== name));
-                            w.detach(name);
-                          }}
-                            onRemoveAnnotate={(id) =>
-                              setAnnotateTags((prev) => prev.filter((item) => item.id !== id))
-                            }
-                          />
-                        </div>
-                        <div className="design-composer-meta">
-                          <span className="design-composer-meta-item" title={activeProject.dir}>
-                            <Icon name="folder" size={13} />
-                            <span>
-                              {activeProject.dir.split(/[\\/]/).filter(Boolean).pop() ||
-                                activeProject.dir}
-                            </span>
-                          </span>
-                          <span className="design-composer-meta-sep" aria-hidden="true">
-                            ·
-                          </span>
-                          <div className="design-session-anchor" ref={designSessionRef}>
-                            <button
-                              type="button"
-                              className="design-composer-meta-btn"
-                              aria-expanded={designSessionOpen}
-                              title={displayChatTitle(activeSession.chat, tr("New chat", "Chat baru"))}
-                              onClick={() => setDesignSessionOpen((o) => !o)}
-                            >
-                              {w.running && (
-                                <span className="design-composer-dot" aria-hidden="true" />
-                              )}
-                              <Icon name="history" size={12} />
-                              <span className="design-composer-session-label">
-                                {displayChatTitle(activeSession.chat, tr("New chat", "Chat baru"))}
-                              </span>
-                              <Icon name="chevronDown" size={11} />
-                            </button>
-                            {designSessionOpen && (
-                              <div
-                                className="design-session-popover"
-                                role="menu"
-                                aria-label="Session history"
-                              >
-                                <div className="design-session-popover-head">
-                                  <span>Session history</span>
-                                  <button
-                                    type="button"
-                                    className="design-session-new-btn"
-                                    onClick={() => {
-                                      void w.newSession();
-                                      setDesignSessionOpen(false);
-                                    }}
-                                  >
-                                    <Icon name="plus" size={12} />
-                                    <span>New</span>
-                                  </button>
-                                </div>
-                                <div className="design-session-popover-list">
-                                  {sessionItems(workspace, activeProject.id).map((s) => (
-                                    <button
-                                      key={s.id}
-                                      type="button"
-                                      role="menuitem"
-                                      className={
-                                        s.id === activeSession.id
-                                          ? "design-session-popover-item active"
-                                          : "design-session-popover-item"
-                                      }
-                                      onClick={() => {
-                                        w.selectSession(s.id);
-                                        setDesignSessionOpen(false);
-                                      }}
-                                    >
-                                      <span className="design-session-item-title">{s.title}</span>
-                                      {s.running && (
-                                        <span className="design-composer-dot" aria-hidden="true" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                          {w.queued.length > 0 && (
-                            <span className="design-composer-meta-badge">
-                              {w.queued.length} queued
-                            </span>
-                          )}
-                          <span className="design-composer-meta-kind">
-                            {activeProject.source === "folder" ? "Local" : "Draft"}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
                   </>
                 }
                 renderBottom={() => (
@@ -1681,12 +1565,18 @@ export default function App() {
               >
                 <DesignPages
                   items={designPlaced}
-                  htmls={preview.htmls}
+                  htmls={pageHtmls}
                   selectedKey={designPageKey}
                   panning={spacePanning}
                   onSelect={(key) => {
                     setDesignPageKey(key);
                     setDesignSelection([]);
+                  }}
+                  onOpen={(key) => {
+                    const item = designPlaced.find((entry) => entry.key === key);
+                    const targetKey = item?.page && isVariant(item.page) ? parentFile(item.page) : key;
+                    setActiveKey(targetKey);
+                    setCanvasMode("live");
                   }}
                   onHover={hoverDesignPage}
                 />
@@ -1705,11 +1595,13 @@ export default function App() {
               />
               </div>
             )}
-            {canvasMode !== "frame" && (
-              <>
+            {(activeProjectView === "concepts" || liveKept) && (
+              <div className="mode-keep" hidden={activeProjectView !== "concepts" || canvasMode === "frame"}>
               <WebStudio
                 placed={placed}
-                toolbarTarget={toolbarSlot}
+                toolbarTarget={activeProjectView === "concepts" ? toolbarSlot : null}
+                canvasMode={canvasMode}
+                onCanvasModeChange={setCanvasMode}
                 htmls={preview.htmls}
                 fixedSizes={exact}
                 projectDir={activeProject.dir}
@@ -1735,25 +1627,50 @@ export default function App() {
                   setDesignSelection([]);
                 }}
               />
-              </>
+              </div>
             )}
-            {canvasMode !== "frame" && (
-              <>
-                <ChatResizer
-                  width={chatWidth}
-                  side={chatSide}
-                  min={CHAT_MIN}
-                  limit={() =>
-                    Math.min(CHAT_MAX, (workspaceRef.current?.clientWidth ?? CHAT_MAX) - CANVAS_MIN)
-                  }
-                  onWidth={setChatWidth}
-                />
-                <ChatPane
-                  width={chatWidth}
+            {!(activeProjectView === "repo" && !repoPaneOpen) && (
+              <ChatResizer
+                width={chatWidth}
+                side={chatSide}
+                min={CHAT_MIN}
+                limit={() =>
+                  Math.min(CHAT_MAX, (workspaceRef.current?.clientWidth ?? CHAT_MAX) - CANVAS_MIN)
+                }
+                onWidth={setChatWidth}
+              />
+            )}
+            <ChatPane
+                  width={activeProjectView === "repo" && !repoPaneOpen ? undefined : chatWidth}
+                  fullWidth={activeProjectView === "repo" && !repoPaneOpen}
                   side={chatSide}
                   onToggleSide={() => setChatSide((prev) => (prev === "left" ? "right" : "left"))}
-                  projectDir={activeProject.dir}
+                  projectDir={
+                    activeProjectView === "repo"
+                      ? (activeSession.worktreeDir ?? activeProject.repoDir ?? activeProject.dir)
+                      : activeProject.dir
+                  }
                   projectKind={activeProject.source}
+                  repoMode={activeProjectView === "repo"}
+                  worktreeBranch={activeSession.branch}
+                  onSelectCheckout={() => {
+                    if (!activeSession.worktreeDir) return;
+                    const baseRepo = activeProject.repoDir ?? activeProject.dir;
+                    const oldWt = activeSession.worktreeDir;
+                    w.setSessionWorktree(activeSession.id, undefined, undefined);
+                    void gitWorktreeRemove(baseRepo, oldWt, false).catch(() => {
+                      // Leave dirty worktree on disk if uncommitted changes exist.
+                    });
+                  }}
+                  onCreateWorktree={async () => {
+                    try {
+                      const baseRepo = activeProject.repoDir ?? activeProject.dir;
+                      const wt = await gitWorktreeAdd(baseRepo);
+                      w.setSessionWorktree(activeSession.id, wt.worktreeDir, wt.branch);
+                    } catch (err) {
+                      notifyError("Gagal membuat worktree", String(err));
+                    }
+                  }}
                   chat={activeSession.chat}
                   sessions={sessionItems(workspace, activeProject.id)}
                   activeSessionId={activeSession.id}
@@ -1767,7 +1684,7 @@ export default function App() {
                   usage={w.usage}
                   attachments={w.attachments}
                   queued={w.queued}
-                  selectedFrames={selectedFrames}
+                  selectedFrames={activeProjectView === "concepts" ? selectedFrames : []}
                   onClearSelectedFrame={() => {
                     setActiveKey(null);
                     setDesignPageKey(null);
@@ -1803,7 +1720,26 @@ export default function App() {
                   onSaveAssets={w.saveAssets}
                   onSkip={w.skipQuestions}
                 />
-              </>
+            {((activeProjectView === "repo" && repoPaneOpen) || repoKept) && (
+              <div className="mode-keep" hidden={activeProjectView !== "repo" || !repoPaneOpen}>
+              <RepoWorkspacePane
+                repoDir={activeSession.worktreeDir ?? activeProject.repoDir ?? activeProject.dir}
+                active={activeProjectView === "repo" && repoPaneOpen}
+                toolbarTarget={activeProjectView === "repo" && repoPaneOpen ? toolbarSlot : null}
+                annotateOpen={annotateOpen}
+                onToggleAnnotate={() => setAnnotateOpen((open) => !open)}
+                activeModel={w.selection.model}
+                runningAgent={w.running}
+                onBuildInRepo={() => {
+                  w.setAgentScope("repo");
+                  dispatchSendOrSteer(
+                    "send",
+                    `Implementasikan desain dari folder _concepts/ ke kode aplikasi utama di repository ini. Baca file HTML di _concepts/ serta DESIGN.md (jika ada), pelajari package.json dan struktur src/ repo ini, lalu bangun komponen dan halaman aslinya secara rapi dan responsif.`,
+                  );
+                }}
+                onClose={() => setRepoPaneOpen(false)}
+              />
+              </div>
             )}
           </div>
         ) : (
@@ -1821,6 +1757,32 @@ export default function App() {
           onClose={() => setAddOpen(false)}
           onExisting={w.addFolder}
           onNew={w.createFolder}
+          onCloned={async (folder) => {
+            await w.syncFolders();
+            w.openFile(folder.dir);
+          }}
+        />
+      )}
+      {promoteOpen && activeProject && activeProject.source === "draft" && (
+        <PromoteConceptDialog
+          concept={activeProject}
+          existingProjects={Object.values(workspace.projects).filter((p) => p.source === "folder")}
+          onClose={() => setPromoteOpen(false)}
+          onPromoted={async (folder, moved) => {
+            const oldId = activeProject.id;
+            await w.syncFolders();
+            if (moved) void w.removeProject(oldId);
+            w.openFile(folder.dir);
+          }}
+          onHandedOff={(targetProject, conceptsSubdir) => {
+            setProjectViews((prev) => ({ ...prev, [targetProject.id]: "repo" }));
+            setRepoPaneOpen(true);
+            w.openFile(targetProject.id);
+            w.setAgentScope("repo");
+            setComposerDraft(
+              `Implementasikan desain yang baru saja disalin ke ${conceptsSubdir} ke dalam codebase repository utama ini. Baca HTML & DESIGN.md di folder tersebut serta package.json repo, lalu bangun komponen aslinya.`,
+            );
+          }}
         />
       )}
       {pendingTrustSend && (
@@ -1853,6 +1815,7 @@ export default function App() {
       )}
       {annotateOpen && canAnnotate && (
         <AnnotateOverlay
+          defaultMode={activeProjectView === "concepts" && canvasMode === "frame" ? "region" : "element"}
           onClose={() => setAnnotateOpen(false)}
           onAttach={handleAnnotateAttach}
         />

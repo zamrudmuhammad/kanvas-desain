@@ -119,8 +119,8 @@ export function exactSizes(pages: { key: string; file: string; html: string | un
 export const ROW_LENGTH: Record<SectionKind, number> = { app: 6, web: 3, slides: 4, document: 4, social: 5, banner: 4 };
 
 /** Space around a section's pages, with room above for its label, and the space between sections and between its rows. */
-export const SECTION_PAD = 56;
-export const SECTION_HEAD = 140;
+export const SECTION_PAD = 96;
+export const SECTION_HEAD = 168;
 export const SECTION_GAP = 220;
 export const ROW_GAP = 150;
 

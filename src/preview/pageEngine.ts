@@ -16,6 +16,25 @@ import { cacheForget, cacheGet, cachePut, contentKey } from "./pageCache";
 import { PageGL, type PageTexture, type Rect } from "./pageGL";
 import type { PageStage } from "./pageStage";
 import { pageStats, setPageStatus } from "./paintTiming";
+import { notifyError } from "../components/ErrorToast";
+
+const CAPTURE_TIMEOUT_MS = 25000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(`${label} timeout (${Math.round(ms / 1000)}s)`)), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 export interface PageSpec {
   key: string;
@@ -185,7 +204,7 @@ export class PageEngine {
   private pages = new Map<string, Page>();
   private size = { width: 0, height: 0 };
   private density = 1;
-  private radius = 12;
+  private radius = 20;
   private rested = true;
   private restTimer = 0;
   private lastActivity = 0;
@@ -305,14 +324,12 @@ export class PageEngine {
     this.size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
     this.density = Math.min(2, window.devicePixelRatio || 1);
     this.painter.resize(this.size.width, this.size.height, this.density);
+    this.measureRadius();
   }
 
   private measureRadius() {
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:absolute;visibility:hidden;width:var(--radius-control, 12px)";
-    document.body.appendChild(probe);
-    this.radius = probe.getBoundingClientRect().width || 12;
-    probe.remove();
+    const raw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--radius-page"));
+    this.radius = Number.isFinite(raw) && raw > 0 ? raw : 20;
   }
 
   private onCamera = () => {
@@ -332,6 +349,7 @@ export class PageEngine {
   private onLost = (event: Event) => {
     event.preventDefault();
     this.lost = true;
+    notifyError("Render halaman terhenti (WebGL context lost)", "Muat ulang app jika gambar tidak muncul kembali.");
     for (const page of this.pages.values()) {
       page.picture = null;
       for (const small of page.smalls) small.tex = null;
@@ -406,7 +424,10 @@ export class PageEngine {
     try {
       this.paint();
     } catch (error) {
-      if (!this.drawFailed) console.warn("page layer draw failed:", error);
+      if (!this.drawFailed) {
+        console.warn("page layer draw failed:", error);
+        notifyError("Gagal menggambar halaman di canvas", error instanceof Error ? error.message : String(error));
+      }
       this.drawFailed = true;
     }
   }
@@ -706,15 +727,20 @@ export class PageEngine {
 
   private async photograph(page: Page, rect: Rect | null, scale: number, quality: number | null): Promise<Blob> {
     const { spec } = page;
-    const buffer = await invoke<ArrayBuffer>("page_capture", {
-      key: spec.key,
-      html: await inlineAssets(prepareFrameHtml(spec.html ?? "")),
-      width: spec.width,
-      height: spec.height,
-      scale,
-      rect: rect ? [rect.x, rect.y, rect.w, rect.h] : null,
-      quality,
-    });
+    const html = await withTimeout(inlineAssets(prepareFrameHtml(spec.html ?? "")), CAPTURE_TIMEOUT_MS, "inlineAssets");
+    const buffer = await withTimeout(
+      invoke<ArrayBuffer>("page_capture", {
+        key: spec.key,
+        html,
+        width: spec.width,
+        height: spec.height,
+        scale,
+        rect: rect ? [rect.x, rect.y, rect.w, rect.h] : null,
+        quality,
+      }),
+      CAPTURE_TIMEOUT_MS,
+      `page_capture (${spec.key})`,
+    );
     return new Blob([buffer], { type: quality === null ? "image/png" : "image/jpeg" });
   }
 
@@ -844,6 +870,7 @@ export class PageEngine {
       else if (job.kind === "smallres") job.small.blob = null;
       else page.failed = sig;
       console.warn(`page_capture failed for ${page.spec.key}:`, error);
+      notifyError(`Gagal merender ${page.spec.key}`, error instanceof Error ? error.message : String(error));
     }
   }
 

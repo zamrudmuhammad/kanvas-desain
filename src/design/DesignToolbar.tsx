@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SizePicker } from "../flow/SizePicker";
 import { useLang } from "../i18n";
+import { Icon } from "../icons";
 import type { DesignScene, DesignSelection, DesignTool } from "./scene";
 
 export interface FramePreset {
@@ -25,13 +26,13 @@ interface DesignToolbarProps {
   onChangeScene: (updater: (prev: DesignScene) => DesignScene) => void;
   onDuplicateSelection: () => void;
   onDeleteSelection: () => void;
+  annotateOpen?: boolean;
+  onToggleAnnotate?: () => void;
 }
 
 const TOOLS: { id: DesignTool; label: string; keyHint: string }[] = [
   { id: "select", label: "Pilih", keyHint: "V" },
   { id: "frame", label: "Frame", keyHint: "F" },
-  { id: "rect", label: "Kotak", keyHint: "R" },
-  { id: "text", label: "Teks", keyHint: "T" },
 ];
 
 function ToolIcon({ id }: { id: DesignTool | "undo" | "redo" | "addFrame" }) {
@@ -72,6 +73,8 @@ export function DesignToolbar({
   onChangeScene,
   onDuplicateSelection,
   onDeleteSelection,
+  annotateOpen = false,
+  onToggleAnnotate,
 }: DesignToolbarProps) {
   const { tr } = useLang();
   const [frameMenuOpen, setFrameMenuOpen] = useState(false);
@@ -153,6 +156,17 @@ export function DesignToolbar({
               }}
             />
           </div>
+        )}
+        {onToggleAnnotate && (
+          <button
+            type="button"
+            className={annotateOpen ? "design-tool-btn icon active" : "design-tool-btn icon"}
+            onClick={onToggleAnnotate}
+            aria-label={annotateOpen ? "Batalkan anotasi (Esc)" : "Annotate area / coret"}
+            data-tooltip={annotateOpen ? "Batalkan anotasi (Esc)" : "Annotate"}
+          >
+            <Icon name="annotate" size={16} />
+          </button>
         )}
         <span className="design-toolbar-sep" />
         <button

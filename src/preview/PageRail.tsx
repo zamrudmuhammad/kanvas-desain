@@ -48,7 +48,7 @@ export function PageRail({ pages, sections, activeKey, thumbs, onSelect }: PageR
             title={name}
             onClick={() => onSelect(item.key)}
           >
-            <span className="pr-thumb" style={{ aspectRatio: thumb ? `${thumb.width} / ${Math.min(thumb.height, thumb.width * 2.6)}` : "3 / 4" }}>
+            <span className="pr-thumb" style={{ aspectRatio: thumb ? `${thumb.width} / ${Math.min(thumb.height, thumb.width * 1.25)}` : "4 / 5" }}>
               {thumb && <img src={thumb.url} alt="" draggable={false} />}
             </span>
             <span className="pr-name">{name.replace(/\.html?$/i, "")}</span>

@@ -1,13 +1,16 @@
 mod capture;
 mod claude;
+mod git;
 mod mcp;
 mod proxy;
+mod repo;
 mod watch;
 mod workspace;
 
 use claude::AgentState;
 use mcp::McpState;
 use proxy::ProxyState;
+use repo::RepoState;
 use watch::WatchState;
 
 /// macOS opens the window on whichever screen it likes, which is usually the laptop's, and at its default size. When an
@@ -48,6 +51,7 @@ pub fn run() {
         .manage(McpState::default())
         .manage(WatchState::default())
         .manage(ProxyState::default())
+        .manage(RepoState::default())
         .setup(|app| {
             use tauri::Manager;
             if let Some(window) = app.get_webview_window("main") {
@@ -81,6 +85,32 @@ pub fn run() {
             workspace::project_remove,
             workspace::project_reveal,
             workspace::project_page_create,
+            workspace::concept_promote,
+            workspace::concept_handoff,
+            git::git_info,
+            git::git_diff,
+            git::git_commit,
+            git::git_discard,
+            git::git_fetch,
+            git::git_pull,
+            git::git_push,
+            git::git_checkout,
+            git::git_init,
+            git::git_exclude_concepts,
+            git::git_create_pr,
+            git::git_checkout_pr,
+            git::git_clone,
+            git::git_generate_commit_message,
+            git::git_worktree_add,
+            git::git_worktree_remove,
+            repo::repo_files,
+            repo::repo_read_file,
+            repo::repo_scripts,
+            repo::repo_script_start,
+            repo::repo_script_stop,
+            repo::repo_script_list,
+            repo::repo_local_servers,
+            repo::repo_open_external,
             proxy::proxy_url,
             capture::page_capture,
             capture::page_cache_get,
@@ -88,10 +118,16 @@ pub fn run() {
             capture::page_cache_prune,
             capture::page_cache_forget,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .unwrap_or_else(|error| {
             eprintln!("Kanvas Desain gagal dijalankan: {error}");
             std::process::exit(1);
+        })
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                app.state::<RepoState>().stop_all();
+            }
         });
 }
 

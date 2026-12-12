@@ -37,11 +37,13 @@ export interface RunRequest {
   effort: Effort | null;
   permission: Permission;
   prompt: string;
+  scope?: "concept" | "repo";
 }
 
 export interface FolderEntry {
   name: string;
   dir: string;
+  repoDir?: string;
   hasIndex: boolean;
   external: boolean;
 }
@@ -421,3 +423,276 @@ export async function listenAgent(
     browserDoneListeners.delete(onDone);
   };
 }
+
+export interface GitFileChange {
+  path: string;
+  status: string;
+  staged: boolean;
+  unstaged: boolean;
+  additions: number;
+  deletions: number;
+  conflict: boolean;
+}
+
+export interface GitPrInfo {
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  isDraft: boolean;
+  baseRef: string;
+}
+
+export interface GitInfo {
+  isRepo: boolean;
+  root: string;
+  branch: string;
+  detached: boolean;
+  unborn: boolean;
+  branches: string[];
+  ahead: number;
+  behind: number;
+  remoteUrl: string | null;
+  githubUrl: string | null;
+  hasConflicts: boolean;
+  conceptsIgnored: boolean;
+  ghAvailable: boolean;
+  activePr: GitPrInfo | null;
+  files: GitFileChange[];
+  totalAdditions: number;
+  totalDeletions: number;
+  truncated: boolean;
+}
+
+export interface GitDiffResult {
+  path: string;
+  diff: string;
+  omittedReason: string | null;
+}
+
+export interface RepoFileEntry {
+  path: string;
+  size: number;
+}
+
+export interface RepoFileContent {
+  path: string;
+  content: string;
+  omittedReason: string | null;
+}
+
+export interface ProjectScript {
+  name: string;
+  command: string;
+}
+
+export interface RunningScriptInfo {
+  id: string;
+  dir: string;
+  name: string;
+  running: boolean;
+  logs: string[];
+}
+
+export interface LocalServerInfo {
+  port: number;
+  url: string;
+}
+
+const EMPTY_GIT: GitInfo = {
+  isRepo: false,
+  root: "",
+  branch: "",
+  detached: false,
+  unborn: true,
+  branches: [],
+  ahead: 0,
+  behind: 0,
+  remoteUrl: null,
+  githubUrl: null,
+  hasConflicts: false,
+  conceptsIgnored: false,
+  ghAvailable: false,
+  activePr: null,
+  files: [],
+  totalAdditions: 0,
+  totalDeletions: 0,
+  truncated: false,
+};
+
+export const gitInfo = async (dir: string): Promise<GitInfo> => {
+  if (isTauri()) return invoke<GitInfo>("git_info", { dir });
+  return { ...EMPTY_GIT, root: dir };
+};
+
+export const gitDiff = async (dir: string, path: string, staged?: boolean): Promise<GitDiffResult> => {
+  if (isTauri()) return invoke<GitDiffResult>("git_diff", { dir, path, staged: staged ?? null });
+  return { path, diff: "", omittedReason: "Mode desktop Tauri diperlukan untuk Git diff." };
+};
+
+export const gitCommit = async (
+  dir: string,
+  message: string,
+  paths?: string[],
+  amend?: boolean,
+): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_commit", { dir, message, paths: paths ?? null, amend: amend ?? null });
+};
+
+export const gitDiscard = async (dir: string, path: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_discard", { dir, path });
+};
+
+export const gitFetch = async (dir: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_fetch", { dir });
+};
+
+export const gitPull = async (dir: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_pull", { dir });
+};
+
+export const gitPush = async (dir: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_push", { dir });
+};
+
+export const gitCheckout = async (
+  dir: string,
+  branch: string,
+  create: boolean,
+  stashDirty?: boolean,
+): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_checkout", { dir, branch, create, stashDirty: stashDirty ?? null });
+};
+
+export const gitInit = async (dir: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_init", { dir });
+};
+
+export const gitExcludeConcepts = async (dir: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi Git memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_exclude_concepts", { dir });
+};
+
+export const gitCreatePr = async (
+  dir: string,
+  title: string,
+  body: string,
+  draft: boolean,
+): Promise<string> => {
+  if (!isTauri()) throw new Error("Operasi GitHub PR memerlukan aplikasi desktop Tauri");
+  return invoke<string>("git_create_pr", { dir, title, body, draft });
+};
+
+export const gitCheckoutPr = async (dir: string, prRef: string): Promise<GitInfo> => {
+  if (!isTauri()) throw new Error("Operasi GitHub PR memerlukan aplikasi desktop Tauri");
+  return invoke<GitInfo>("git_checkout_pr", { dir, prRef });
+};
+
+export const gitClone = async (
+  url: string,
+  targetParent?: string,
+  name?: string,
+): Promise<FolderEntry> => {
+  if (!isTauri()) throw new Error("Git clone memerlukan aplikasi desktop Tauri");
+  return invoke<FolderEntry>("git_clone", {
+    url,
+    targetParent: targetParent ?? null,
+    name: name ?? null,
+  });
+};
+
+export const gitGenerateCommitMessage = async (dir: string, model?: string): Promise<string> => {
+  if (!isTauri()) throw new Error("AI Commit Message memerlukan aplikasi desktop Tauri");
+  return invoke<string>("git_generate_commit_message", { dir, model: model ?? null });
+};
+
+export const repoFiles = async (dir: string): Promise<RepoFileEntry[]> => {
+  if (isTauri()) return invoke<RepoFileEntry[]>("repo_files", { dir });
+  return [];
+};
+
+export const repoReadFile = async (dir: string, path: string): Promise<RepoFileContent> => {
+  if (isTauri()) return invoke<RepoFileContent>("repo_read_file", { dir, path });
+  return { path, content: "", omittedReason: "Desktop Tauri diperlukan untuk membaca berkas repo." };
+};
+
+export const repoScripts = async (dir: string): Promise<ProjectScript[]> => {
+  if (isTauri()) return invoke<ProjectScript[]>("repo_scripts", { dir });
+  return [];
+};
+
+export const repoScriptStart = async (dir: string, name: string): Promise<RunningScriptInfo> => {
+  if (!isTauri()) throw new Error("Script runner memerlukan aplikasi desktop Tauri");
+  return invoke<RunningScriptInfo>("repo_script_start", { dir, name });
+};
+
+export const repoScriptStop = async (id: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_script_stop", { id });
+};
+
+export const repoScriptList = async (dir?: string): Promise<RunningScriptInfo[]> => {
+  if (isTauri()) return invoke<RunningScriptInfo[]>("repo_script_list", { dir: dir ?? null });
+  return [];
+};
+
+export const repoLocalServers = async (): Promise<LocalServerInfo[]> => {
+  if (isTauri()) return invoke<LocalServerInfo[]>("repo_local_servers");
+  return [];
+};
+
+export const repoOpenExternal = async (dir: string, target: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_open_external", { dir, target });
+  if (target.startsWith("http")) window.open(target, "_blank", "noopener");
+};
+
+export const conceptPromote = async (
+  draftDir: string,
+  name: string,
+  initGit: boolean,
+  moveSource: boolean,
+  targetParent?: string,
+): Promise<FolderEntry> => {
+  if (!isTauri()) throw new Error("Promote ke Project memerlukan aplikasi desktop Tauri");
+  return invoke<FolderEntry>("concept_promote", {
+    draftDir,
+    targetParent: targetParent ?? null,
+    name,
+    initGit,
+    moveSource,
+  });
+};
+
+export const conceptHandoff = async (
+  sourceDir: string,
+  targetRepoDir: string,
+  slug: string,
+): Promise<string> => {
+  if (!isTauri()) throw new Error("Handoff ke Project memerlukan aplikasi desktop Tauri");
+  return invoke<string>("concept_handoff", { sourceDir, targetRepoDir, slug });
+};
+
+export interface WorktreeInfo {
+  worktreeDir: string;
+  branch: string;
+}
+
+export const gitWorktreeAdd = async (dir: string, branchName?: string): Promise<WorktreeInfo> => {
+  if (!isTauri()) throw new Error("Git worktree memerlukan aplikasi desktop Tauri");
+  return invoke<WorktreeInfo>("git_worktree_add", { dir, branchName: branchName ?? null });
+};
+
+export const gitWorktreeRemove = async (
+  dir: string,
+  worktreeDir: string,
+  force = false,
+): Promise<void> => {
+  if (!isTauri()) return;
+  return invoke<void>("git_worktree_remove", { dir, worktreeDir, force });
+};

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent } from "react";
 import { Icon } from "../icons";
+import { notifyError } from "../components/ErrorToast";
 import { PageEngine, type PageCamera, type PageSpec } from "./pageEngine";
 import { PageStage } from "./pageStage";
 import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "./overscan";
@@ -30,6 +31,10 @@ interface DesignPageChromeProps {
   /** The page the pointer is over, and a way to say the pointer is over the page's handle (it counts as over the page). */
   hoverKey: string | null;
   onHover: (key: string | null) => void;
+  flowByPage?: Record<string, { sectionId: string; label: string }>;
+  sectionByPage?: Record<string, string>;
+  onSetFlowStart?: (sectionId: string, pageKey: string) => void;
+  onPlayFlow?: (pageKey: string) => void;
 }
 
 /**
@@ -39,10 +44,11 @@ interface DesignPageChromeProps {
  * Labels and the selection ring of the pages. They live above the canvas, in screen pixels, instead of inside the scaled
  * world: WebKit stretches the world as a bitmap once a page makes it a GPU layer, which blurred them when zoomed in.
  */
-export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, onMove, onSelect, hoverKey, onHover }: DesignPageChromeProps) {
+export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, onMove, onSelect, hoverKey, onHover, flowByPage, sectionByPage, onSetFlowStart, onPlayFlow }: DesignPageChromeProps) {
   const [menuKey, setMenuKey] = useState<string | null>(null);
   /** The page being moved by its handle: its outline and handle stay while the pointer leaves it. */
   const [movingKey, setMovingKey] = useState<string | null>(null);
+  const [flowDrag, setFlowDrag] = useState<{ label: string; x: number; y: number; overKey: string | null } | null>(null);
   // The device menu closes on a press anywhere outside it (and its button), on Escape, and when another page is picked.
   useEffect(() => {
     if (menuKey === null) return;
@@ -201,6 +207,52 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
     target.addEventListener("pointercancel", end);
   };
 
+  /** Drags a Flow Starting Point pill onto another page to reassign it, or clicks to play Prototype from that page. */
+  const startFlowDrag = (event: PointerEvent<HTMLElement>, pageKey: string, flow: { sectionId: string; label: string }) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let moved = false;
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+
+    const findTargetKey = (clientX: number, clientY: number): string | null => {
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (const el of els) {
+        const hit = (el as HTMLElement).closest?.<HTMLElement>(".canvas-world .design-page[data-key]");
+        if (hit?.dataset.key) return hit.dataset.key;
+      }
+      return null;
+    };
+
+    const move = (e: globalThis.PointerEvent) => {
+      if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+      moved = true;
+      setFlowDrag({ label: flow.label, x: e.clientX, y: e.clientY, overKey: findTargetKey(e.clientX, e.clientY) });
+    };
+
+    const end = (e: globalThis.PointerEvent) => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+      setFlowDrag(null);
+      if (!moved) {
+        onPlayFlow?.(pageKey);
+        return;
+      }
+      const dropKey = findTargetKey(e.clientX, e.clientY);
+      if (dropKey && dropKey !== pageKey) {
+        onSetFlowStart?.(flow.sectionId, dropKey);
+      }
+    };
+
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  };
+
   /** The device button and its menu: it lives in the frame's bar and nowhere else. */
   const deviceChip = (item: PlacedFrame) =>
     item.fixed ? (
@@ -277,9 +329,29 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
       {items.map((item) => {
         const selected = item.key === selectedKey;
         const status = pageStatusOf(item.key);
+        const flow = flowByPage?.[item.key];
+        const secId = sectionByPage?.[item.key];
+        const isDropTarget = flowDrag?.overKey === item.key;
         return (
-          <div key={item.key} data-chrome={item.key} data-loading={status === "loading" ? "1" : undefined} className={selected ? "dp-chrome selected" : "dp-chrome"}>
+          <div
+            key={item.key}
+            data-chrome={item.key}
+            data-loading={status === "loading" ? "1" : undefined}
+            data-flow-target={isDropTarget ? "1" : undefined}
+            className={selected ? "dp-chrome selected" : "dp-chrome"}
+          >
             <div className="dp-edge" />
+            {flow && (
+              <button
+                type="button"
+                className="dp-flow-pill"
+                title="Klik untuk jalankan Prototype, atau seret ke halaman lain untuk memindah start flow"
+                onPointerDown={(event) => startFlowDrag(event, item.key, flow)}
+              >
+                <span>{flow.label}</span>
+                <Icon name="play" size={11} />
+              </button>
+            )}
             {status === "loading" && (
               <div className="dp-loader" role="status" aria-label="Memuat halaman">
                 <i />
@@ -288,22 +360,38 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
                 <i />
               </div>
             )}
-            <div className="dp-label">
-              <Icon name="file" size={14} />
-              <span className="dp-name">{item.page?.replace("#", " · ")}</span>
-              {status === "detail" && (
-                <span className="dp-busy" role="status" aria-label="Menyiapkan detail" title="Menyiapkan detail untuk zoom">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                </span>
+            {(hoverKey === item.key || movingKey === item.key) && !selected && <div className="dp-hover" />}
+            <div className="dp-header-row">
+              <div className="dp-label">
+                <Icon name="file" size={14} />
+                <span className="dp-name">{item.page?.replace("#", " · ")}</span>
+                {status === "detail" && (
+                  <span className="dp-busy" role="status" aria-label="Menyiapkan detail" title="Menyiapkan detail untuk zoom">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
+              </div>
+              {selected && (
+                <div className="dp-bar-slot">
+                  {!flow && secId && onSetFlowStart && (
+                    <button
+                      type="button"
+                      className="dp-flow-set"
+                      title="Jadikan halaman ini sebagai start flow"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={() => onSetFlowStart(secId, item.key)}
+                    >
+                      <Icon name="play" size={11} />
+                      <span>Set Flow</span>
+                    </button>
+                  )}
+                  {deviceChip(item)}
+                </div>
               )}
-            </div>
-            {selected && <div className="dp-bar-slot">{deviceChip(item)}</div>}
-            {(hoverKey === item.key || movingKey === item.key) && (
-              <>
-                <div className="dp-hover" />
+              {(hoverKey === item.key || movingKey === item.key) && (
                 <button
                   type="button"
                   className="dp-move"
@@ -314,15 +402,25 @@ export function DesignPageChrome({ items, selectedKey, camera, onWidth, onSize, 
                   onPointerLeave={() => onHover(null)}
                 >
                   {/* Nine dots, three by three: the grip. */}
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     {[5, 12, 19].flatMap((cy) => [5, 12, 19].map((cx) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2" />))}
                   </svg>
                 </button>
-              </>
-            )}
+              )}
+            </div>
           </div>
         );
       })}
+      {flowDrag && (
+        <div
+          className="dp-flow-pill floating"
+          style={{ left: flowDrag.x + 10, top: flowDrag.y - 12 }}
+          aria-hidden="true"
+        >
+          <span>{flowDrag.label}</span>
+          <Icon name="play" size={11} />
+        </div>
+      )}
     </div>
   );
 }
@@ -334,6 +432,8 @@ interface DesignPagesProps {
   /** True while Space is held: the canvas pans instead of the press picking a page. */
   panning: boolean;
   onSelect: (key: string) => void;
+  /** Open the page in Live Web on double-click. */
+  onOpen?: (key: string) => void;
   /** The page the pointer is over (its frame counts), or null. */
   onHover: (key: string | null) => void;
 }
@@ -343,7 +443,7 @@ interface DesignPagesProps {
  * done with the handle at the corner of its frame (see DesignPageChrome), never by dragging the page itself. Live URLs and
  * dev servers are not shown here: they only live in Live Web.
  */
-export function DesignPages({ items, htmls, selectedKey, panning, onSelect, onHover }: DesignPagesProps) {
+export function DesignPages({ items, htmls, selectedKey, panning, onSelect, onOpen, onHover }: DesignPagesProps) {
   return (
     <>
       {items.map((item) => (
@@ -354,6 +454,7 @@ export function DesignPages({ items, htmls, selectedKey, panning, onSelect, onHo
           selected={item.key === selectedKey}
           panning={panning}
           onSelect={onSelect}
+          onOpen={onOpen}
           onHover={onHover}
         />
       ))}
@@ -367,10 +468,11 @@ interface DesignPageProps {
   selected: boolean;
   panning: boolean;
   onSelect: (key: string) => void;
+  onOpen?: (key: string) => void;
   onHover: (key: string | null) => void;
 }
 
-function DesignPage({ item, html, selected, panning, onSelect, onHover }: DesignPageProps) {
+function DesignPage({ item, html, selected, panning, onSelect, onOpen, onHover }: DesignPageProps) {
   const root = useRef<HTMLDivElement>(null);
   const press = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || panning) return;
@@ -392,6 +494,11 @@ function DesignPage({ item, html, selected, panning, onSelect, onHover }: Design
       className={selected ? "frame design-page selected" : "frame design-page"}
       style={vars}
       onPointerDown={press}
+      onDoubleClick={(event) => {
+        if (panning) return;
+        event.stopPropagation();
+        onOpen?.(item.key);
+      }}
       onPointerEnter={() => onHover(item.key)}
       onPointerLeave={() => onHover(null)}
     >
@@ -503,6 +610,7 @@ export function PageLayer({ items, htmls, stamps, camera }: PageLayerProps) {
       }
     } catch (error) {
       console.warn("Page layer unavailable:", error);
+      notifyError("Render canvas Design Mode terhenti", error instanceof Error ? error.message : String(error));
     }
     applyRef.current();
     return () => {

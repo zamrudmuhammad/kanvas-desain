@@ -1,3 +1,5 @@
+import { migrateConceptPath } from "../workspace/store";
+
 export interface Preset {
   id: string;
   label: string;
@@ -63,6 +65,8 @@ export interface FrameStore {
   sections?: Record<string, { x: number; y: number }>;
   /** How far apart the pages of a section are, as a share of the usual gap (1 = as laid out), across (`x`) and down (`y`), keyed by section id. */
   gaps?: Record<string, number | { x?: number; y?: number }>;
+  /** Starting page key for each section/app flow, keyed by section id. */
+  flowStarts?: Record<string, string>;
 }
 
 export interface DesignBox {
@@ -81,7 +85,13 @@ const STORAGE_KEY = "kanvas.frames.v1";
 function readAll(): Record<string, FrameStore> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, FrameStore>) : {};
+    if (!parsed || typeof parsed !== "object") return {};
+    const out: Record<string, FrameStore> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, FrameStore>)) {
+      const nextKey = migrateConceptPath(key);
+      if (!out[nextKey] || key === nextKey) out[nextKey] = value;
+    }
+    return out;
   } catch {
     return {};
   }

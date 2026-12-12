@@ -131,5 +131,23 @@ export function useFrames(projectDir: string | null) {
     return id;
   }, [update]);
 
-  return { store, setPreset, setUrl, removeUrl, addUrl, setDesignBox, setSectionOrigins, setSectionGap, moveSection, arrangeSection };
+  const setFlowStart = useCallback(
+    (sectionId: string, pageKey: string) => {
+      update((prev) => ({
+        ...prev,
+        flowStarts: { ...prev.flowStarts, [sectionId]: pageKey },
+      }));
+    },
+    [update],
+  );
+
+  const restoreStore = useCallback(
+    (snapshot: FrameStore) => {
+      setStore(snapshot);
+      if (projectDir !== null) saveFrames(projectDir, snapshot);
+    },
+    [projectDir],
+  );
+
+  return { store, restoreStore, setPreset, setUrl, removeUrl, addUrl, setDesignBox, setSectionOrigins, setSectionGap, moveSection, arrangeSection, setFlowStart };
 }

@@ -46,6 +46,7 @@ export interface SelectedFrameInfo {
 export interface AnnotateTag {
   id: number;
   label: string;
+  description?: string;
   attachment?: string;
 }
 
@@ -248,6 +249,7 @@ export function Composer({
             <span key={tag.id} className="annotate-context-chip">
               <Icon name="annotate" size={12} />
               <span className="annotate-chip-label">{tag.label}</span>
+              {tag.description && <span className="annotate-chip-note">{tag.description}</span>}
               {onRemoveAnnotate && (
                 <button
                   type="button"
