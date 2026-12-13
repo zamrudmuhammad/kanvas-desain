@@ -856,7 +856,7 @@ export default function App() {
 
   const currentKey = placed.some((item) => item.key === activeKey)
     ? activeKey
-    : firstFlowStartKey && placed.some((item) => item.key === firstFlowStartKey)
+    : !contextDismissed && !designSectionId && firstFlowStartKey && placed.some((item) => item.key === firstFlowStartKey)
       ? firstFlowStartKey
       : null;
   const selectedItem = placed.find((item) => item.key === currentKey) ?? null;
@@ -870,8 +870,8 @@ export default function App() {
       : null;
 
   useEffect(() => {
-    setContextDismissed(false);
-  }, [activeKey, canvasMode, placed.length, firstDesignSel?.frameId, firstDesignSel?.kind]);
+    if (activeKey !== null || firstDesignSel !== null) setContextDismissed(false);
+  }, [activeKey, firstDesignSel?.frameId, firstDesignSel?.kind]);
 
   // Pilihan halaman Prototype di-reset saat masuk Design agar kembali ke Flow Start saat kembali ke Prototype (kecuali jika dibuka langsung lewat Play Flow).
   useEffect(() => {
@@ -880,11 +880,11 @@ export default function App() {
 
   const effectiveLiveItem =
     canvasMode === "live"
-      ? (selectedItem ?? (!contextDismissed && !selectedDesignFrame ? (placed[0] ?? null) : null))
+      ? (selectedItem ?? (!contextDismissed && !selectedDesignFrame && !designSectionId ? (placed[0] ?? null) : null))
       : null;
 
-  // An HTML page picked on the Design canvas (not a drawn frame): it is the agent's context like a frame is.
-  const selectedDesignSection = canvasMode === "frame" && designSectionId ? sectionLayout.laid.find((item) => item.section.id === designSectionId) : undefined;
+  // An HTML page or section picked on the canvas / Pages view: it is the agent's context.
+  const selectedDesignSection = designSectionId ? sectionLayout.laid.find((item) => item.section.id === designSectionId) : undefined;
   const selectedDesignPage =
     canvasMode === "frame" && designPageKey ? designPlaced.find((item) => item.key === designPageKey && item.page !== undefined) : undefined;
 
@@ -1640,6 +1640,7 @@ export default function App() {
                 fixedSizes={exact}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
+                selectedSectionId={designSectionId}
                 sections={sections}
                 thumbs={pageThumbs}
                 flowEdges={visibleFlowEdges}
@@ -1651,7 +1652,21 @@ export default function App() {
                 onQuickAction={sectionHandlers.onQuickAction}
                 annotateOpen={annotateOpen}
                 onSelect={(key) => {
+                  setContextDismissed(false);
                   setActiveKey(key);
+                  setDesignSectionId(null);
+                  setDesignSelection([]);
+                }}
+                onSelectSection={(sectionId) => {
+                  setContextDismissed(true);
+                  setActiveKey(null);
+                  setDesignSectionId(sectionId);
+                  setDesignSelection([]);
+                }}
+                onClearSelection={() => {
+                  setContextDismissed(true);
+                  setActiveKey(null);
+                  setDesignSectionId(null);
                   setDesignSelection([]);
                 }}
                 onToggleAnnotate={() => setAnnotateOpen((open) => !open)}

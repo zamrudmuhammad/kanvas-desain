@@ -18,11 +18,13 @@ interface PagesFlowTreeProps {
   flowStarts?: Record<string, string>;
   activeKey: string | null;
   liveCardKey?: string | null;
+  selectedSectionId?: string | null;
   thumbs?: Record<string, Thumb>;
   fixedSizes: Record<string, { width: number; height: number }>;
   htmls: Record<string, string>;
   liveHtml?: boolean;
   onSelect: (key: string) => void;
+  onSelectSection?: (sectionId: string) => void;
   onOpen?: (key: string) => void;
   onStyle?: (group: PageGroup) => void;
   renderGroupActions?: (group: PageGroup) => ReactNode;
@@ -168,11 +170,13 @@ function TreeGroupSection({
   startId,
   activeKey,
   liveCardKey,
+  selectedSectionId = null,
   thumbs,
   fixedSizes,
   htmls,
   liveHtml = false,
   onSelect,
+  onSelectSection,
   onOpen,
   onStyle,
   renderGroupActions,
@@ -183,11 +187,13 @@ function TreeGroupSection({
   startId?: string;
   activeKey: string | null;
   liveCardKey?: string | null;
+  selectedSectionId?: string | null;
   thumbs?: Record<string, Thumb>;
   fixedSizes: Record<string, { width: number; height: number }>;
   htmls: Record<string, string>;
   liveHtml?: boolean;
   onSelect: (key: string) => void;
+  onSelectSection?: (sectionId: string) => void;
   onOpen?: (key: string) => void;
   onStyle?: (group: PageGroup) => void;
   renderGroupActions?: (group: PageGroup) => ReactNode;
@@ -319,7 +325,13 @@ function TreeGroupSection({
   }, [columns, groupEdges, focusKey, group.id, flowPages]);
 
   return (
-    <section className="ws-pages-group">
+    <section
+      className={group.id === selectedSectionId ? "ws-pages-group selected" : "ws-pages-group"}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (group.id !== "other") onSelectSection?.(group.id);
+      }}
+    >
       {group.name && (
         <div className="ws-pages-group-head">
           <span className="ws-pages-group-title">{group.name}</span>
@@ -408,7 +420,7 @@ function TreeGroupSection({
   );
 }
 
-export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activeKey, liveCardKey, thumbs, fixedSizes, htmls, liveHtml = false, onSelect, onOpen, onStyle, renderGroupActions }: PagesFlowTreeProps) {
+export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activeKey, liveCardKey, selectedSectionId = null, thumbs, fixedSizes, htmls, liveHtml = false, onSelect, onSelectSection, onOpen, onStyle, renderGroupActions }: PagesFlowTreeProps) {
   return (
     <div className="ws-pages-groups" role="listbox" aria-label="Prototype flow tree">
       {groups.map((group) => (
@@ -420,11 +432,13 @@ export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activ
           startId={flowStarts?.[group.id]}
           activeKey={activeKey}
           liveCardKey={liveCardKey}
+          selectedSectionId={selectedSectionId}
           thumbs={thumbs}
           fixedSizes={fixedSizes}
           htmls={htmls}
           liveHtml={liveHtml}
           onSelect={onSelect}
+          onSelectSection={onSelectSection}
           onOpen={onOpen}
           onStyle={onStyle}
           renderGroupActions={renderGroupActions}

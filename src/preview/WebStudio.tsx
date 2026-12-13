@@ -47,8 +47,11 @@ interface WebStudioProps {
   fixedSizes: Record<string, { width: number; height: number }>;
   projectDir: string;
   selectedKey: string | null;
+  selectedSectionId?: string | null;
   annotateOpen: boolean;
   onSelect: (key: string) => void;
+  onSelectSection?: (sectionId: string) => void;
+  onClearSelection?: () => void;
   onToggleAnnotate: () => void;
   onUrl: (id: string, url: string) => void;
   onAddBlank: () => void;
@@ -97,8 +100,11 @@ export function WebStudio({
   fixedSizes,
   projectDir,
   selectedKey,
+  selectedSectionId = null,
   annotateOpen,
   onSelect,
+  onSelectSection,
+  onClearSelection,
   onToggleAnnotate,
   onUrl,
   onAddBlank,
@@ -657,7 +663,7 @@ export function WebStudio({
 
       const renderHtmlCard = (item: PlacedFrame) => {
         const isLive = item.key === liveCardKey;
-        const isSelected = isLive || (liveCardKey === null && item.key === active?.key);
+        const isSelected = isLive || (liveCardKey === null && selectedKey !== null && item.key === selectedKey);
         const thumb = thumbs?.[item.key];
         const fixed = fixedSizes[item.key];
         const html = item.page ? htmls[item.page] : undefined;
@@ -699,7 +705,14 @@ export function WebStudio({
       };
 
       return (
-        <div className="ws-panel ws-pages-panel" style={panelStyle} onClick={() => setLiveCardKey(null)}>
+        <div
+          className="ws-panel ws-pages-panel"
+          style={panelStyle}
+          onClick={() => {
+            setLiveCardKey(null);
+            onClearSelection?.();
+          }}
+        >
           <div className="ws-sec-head">
             <div className="ws-pages-head-left">
               <span>{tr("HTML PAGES", "HALAMAN HTML")}</span>
@@ -777,8 +790,9 @@ export function WebStudio({
               edges={flowEdges}
               flowPages={flowPages}
               flowStarts={flowStarts}
-              activeKey={active?.key ?? null}
+              activeKey={selectedKey}
               liveCardKey={liveCardKey}
+              selectedSectionId={selectedSectionId}
               thumbs={thumbs}
               fixedSizes={fixedSizes}
               htmls={htmls}
@@ -789,6 +803,10 @@ export function WebStudio({
                 setLiveCardKey(key);
                 onSelect(key);
               }}
+              onSelectSection={(sectionId) => {
+                setLiveCardKey(null);
+                onSelectSection?.(sectionId);
+              }}
               onOpen={(key) => {
                 onSelect(key);
                 setView("preview");
@@ -797,7 +815,16 @@ export function WebStudio({
           ) : (
             <div className="ws-pages-groups" role="listbox" aria-label={tr("HTML pages", "Daftar halaman HTML")}>
               {groups.map((group) => (
-                <section key={group.id} className="ws-pages-group">
+                <section
+                  key={group.id}
+                  className={group.id === selectedSectionId ? "ws-pages-group selected" : "ws-pages-group"}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setLiveCardKey(null);
+                    if (group.id !== "other") onSelectSection?.(group.id);
+                    else onClearSelection?.();
+                  }}
+                >
                   {group.name && (
                     <div className="ws-pages-group-head">
                       <span className="ws-pages-group-title">{group.name}</span>
@@ -1420,7 +1447,7 @@ export function WebStudio({
           </div>
         )}
         {(view === "pages" || pagesKept) && (
-          <div ref={fullpageRef} className="ws-fullpage" hidden={view !== "pages"}>
+          <div ref={fullpageRef} className="ws-fullpage ws-fullpage-pages" hidden={view !== "pages"}>
             <div className="ws-fullpage-inner ws-fullpage-wide">{renderInspectorContent("pages")}</div>
           </div>
         )}
