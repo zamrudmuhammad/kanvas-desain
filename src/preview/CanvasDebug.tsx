@@ -67,7 +67,6 @@ const stats = (frames: number[]) => {
  * transform mode). Copy puts the whole log on the clipboard so it can be pasted into a bug report.
  */
 export function CanvasDebug({ latest }: CanvasDebugProps) {
-  const enabled = localStorage.getItem("kanvas.debug") !== "0";
   const [fps, setFps] = useState(0);
   const [mode, setMode] = useState("idle");
   const [lines, setLines] = useState<string[]>([]);
@@ -225,8 +224,6 @@ export function CanvasDebug({ latest }: CanvasDebugProps) {
     setHidden(next);
     localStorage.setItem(HIDDEN_KEY, next ? "1" : "0");
   };
-
-  if (!enabled) return null;
 
   return (
     <div className={hidden ? "canvas-debug collapsed" : "canvas-debug"}>

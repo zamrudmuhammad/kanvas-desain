@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ClaudeStatus } from "../agent";
 import { useLang, type Lang } from "../i18n";
 import { Icon, type IconName } from "../icons";
+import { getShowFps, setShowFps } from "../settings/general";
 
 export type ThemeChoice = "light" | "system" | "dark";
 
@@ -37,6 +38,7 @@ export function AccountMenu({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showFps, setFps] = useState(getShowFps);
 
   const themes: { value: ThemeChoice; label: string; icon: IconName }[] = [
     { value: "light", label: tr("Light", "Terang"), icon: "sun" },
@@ -135,6 +137,25 @@ export function AccountMenu({
             </button>
           ))}
         </div>
+      </div>
+      <div className="account-section">
+        <span className="section-label">{tr("General", "Umum")}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={showFps}
+          className="account-switch"
+          onClick={() => {
+            const next = !showFps;
+            setShowFps(next);
+            setFps(next);
+          }}
+        >
+          <span>{tr("Show FPS counter", "Tampilkan penghitung FPS")}</span>
+          <span className="switch-track" data-on={showFps}>
+            <span className="switch-knob" />
+          </span>
+        </button>
       </div>
       <div className="account-section">
         <span className="section-label">Claude CLI</span>

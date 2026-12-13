@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { CanvasDebug } from "./CanvasDebug";
+import { useShowFps } from "../settings/general";
 import { paintTiming } from "./paintTiming";
 
 interface View {
@@ -106,6 +107,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   ref,
 ) {
   const root = useRef<HTMLDivElement>(null);
+  const showFps = useShowFps();
   const activeRef = useRef(active);
   activeRef.current = active;
   const world = useRef<HTMLDivElement>(null);
@@ -572,7 +574,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
         <div className="canvas-chrome">{renderOverlay({ latest, subscribe: subscribeCamera })}</div>
       )}
       {SHOW_FPS && <span ref={fps} className="fps-hud" aria-hidden="true" />}
-      <CanvasDebug latest={latest} />
+      {showFps && <CanvasDebug latest={latest} />}
       {overlay}
       {zoomControl}
     </div>
