@@ -15,7 +15,7 @@ interface PageCardThumbProps {
   interactive?: boolean;
 }
 
-const PAUSE_STYLE = `<style data-ws-pause>*,*::before,*::after{animation-play-state:paused!important;transition:none!important;}</style>`;
+const PAUSE_STYLE = `<style data-ws-pause>*,*::before,*::after{animation:none!important;transition:none!important;}</style>`;
 
 export function PageCardThumb({ html, thumb, width, height, liveHtml, interactive = false }: PageCardThumbProps) {
   const boxRef = useRef<HTMLSpanElement>(null);
