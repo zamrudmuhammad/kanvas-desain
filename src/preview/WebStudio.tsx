@@ -912,6 +912,7 @@ export function WebStudio({
                 onClick={() => {
                   onCanvasModeChange?.("live");
                   setView("preview");
+                  if (selectedKey === null && active) onSelect(active.key);
                 }}
               >
                 <Icon name="play" size={14} />

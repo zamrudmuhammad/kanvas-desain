@@ -1632,7 +1632,10 @@ export default function App() {
                       }
                     }
                     const target = candidates.find((k) => placed.some((entry) => entry.key === k));
-                    if (target) setActiveKey(target);
+                    if (target) {
+                      setActiveKey(target);
+                      setDesignSectionId(null);
+                    }
                   }
                   setCanvasMode(mode);
                 }}
