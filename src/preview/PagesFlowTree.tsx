@@ -1,4 +1,16 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import type { FlowEdge, FlowPage } from "../flow/graph";
 import { Icon } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
@@ -22,11 +34,13 @@ interface PagesFlowTreeProps {
   thumbs?: Record<string, Thumb>;
   fixedSizes: Record<string, { width: number; height: number }>;
   htmls: Record<string, string>;
+  cardW?: number;
   liveHtml?: boolean;
   onSelect: (key: string) => void;
   onSelectSection?: (sectionId: string) => void;
   onOpen?: (key: string) => void;
   onStyle?: (group: PageGroup) => void;
+  onReorderPage?: (groupId: string, fromKey: string, toKey: string) => void;
   renderGroupActions?: (group: PageGroup) => ReactNode;
 }
 
@@ -163,6 +177,49 @@ function edgePath(
   return { start: [x0, sy], d: `M${x0} ${sy}C${bend} ${sy} ${bend} ${ey} ${ex} ${ey}L${x1} ${ey}` };
 }
 
+function SortableTreeCard({
+  id,
+  disabled,
+  className,
+  onMouseEnter,
+  onMouseLeave,
+  onClick,
+  onDoubleClick,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  className: string;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+  onClick: (event: MouseEvent) => void;
+  onDoubleClick: (event: MouseEvent) => void;
+  children: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
+  const style: CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition: transition ?? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+  };
+  return (
+    <button
+      ref={setNodeRef}
+      style={style}
+      type="button"
+      data-tree-key={id}
+      className={isDragging ? `${className} dragging-slot` : className}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      {...attributes}
+      {...listeners}
+    >
+      {children}
+    </button>
+  );
+}
+
 function TreeGroupSection({
   group,
   edges,
@@ -174,11 +231,13 @@ function TreeGroupSection({
   thumbs,
   fixedSizes,
   htmls,
+  cardW,
   liveHtml = false,
   onSelect,
   onSelectSection,
   onOpen,
   onStyle,
+  onReorderPage,
   renderGroupActions,
 }: {
   group: PageGroup;
@@ -191,25 +250,80 @@ function TreeGroupSection({
   thumbs?: Record<string, Thumb>;
   fixedSizes: Record<string, { width: number; height: number }>;
   htmls: Record<string, string>;
+  cardW?: number;
   liveHtml?: boolean;
   onSelect: (key: string) => void;
   onSelectSection?: (sectionId: string) => void;
   onOpen?: (key: string) => void;
   onStyle?: (group: PageGroup) => void;
+  onReorderPage?: (groupId: string, fromKey: string, toKey: string) => void;
   renderGroupActions?: (group: PageGroup) => ReactNode;
 }) {
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [panning, setPanning] = useState(false);
+  const [spacePan, setSpacePan] = useState(false);
+  const [activeDragKey, setActiveDragKey] = useState<string | null>(null);
+  const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const boardRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const panRef = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
+  const didCenterRef = useRef(false);
+
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target as HTMLElement).isContentEditable;
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || isTyping(event.target)) return;
+      event.preventDefault();
+      setSpacePan(true);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "Space") setSpacePan(false);
+    };
+    const onBlur = () => setSpacePan(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
+  // Allow smooth 2D MacBook trackpad pan (horizontal + vertical together) without WebKit scroll-axis latching.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) return;
+      if (el.scrollWidth <= el.clientWidth || event.deltaX === 0) return;
+      event.preventDefault();
+      el.scrollLeft += event.deltaX;
+      const fullpage = el.closest<HTMLElement>(".ws-fullpage");
+      if (fullpage && event.deltaY !== 0) fullpage.scrollTop += event.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   const { rootKey, columns, groupEdges } = useMemo(
     () => buildGroupColumns(group.items, edges, startId),
     [group.items, edges, startId],
   );
+
+  useLayoutEffect(() => {
+    if (didCenterRef.current) return;
+    const scroll = scrollRef.current;
+    if (!scroll || scroll.scrollWidth <= scroll.clientWidth) return;
+    didCenterRef.current = true;
+    scroll.scrollLeft = Math.max(0, (scroll.scrollWidth - scroll.clientWidth) / 2);
+  }, [columns]);
 
   const focusKey = hoverKey ?? (group.items.some((item) => item.key === activeKey) ? activeKey : null);
   const connectedKeys = useMemo(() => {
@@ -362,11 +476,11 @@ function TreeGroupSection({
       )}
       <div
         ref={scrollRef}
-        className={panning ? "ws-tree-scroll panning" : "ws-tree-scroll"}
+        className={panning ? "ws-tree-scroll panning" : spacePan ? "ws-tree-scroll space-pan" : "ws-tree-scroll"}
         onPointerDown={(event) => {
           const isMiddle = event.button === 1;
           const onCard = (event.target as Element | null)?.closest("[data-tree-key], button");
-          if (!isMiddle && (event.button !== 0 || onCard)) return;
+          if (!isMiddle && (event.button !== 0 || (onCard && !spacePan))) return;
           const el = scrollRef.current;
           if (!el) return;
           if (isMiddle) event.preventDefault();
@@ -408,74 +522,124 @@ function TreeGroupSection({
           setPanning(false);
         }}
       >
-        <div ref={boardRef} className="ws-tree-board">
-          <svg ref={svgRef} className="ws-tree-svg" aria-hidden="true" />
-          {columns.map((col, colIdx) => (
-            <div key={colIdx} className="ws-tree-col">
-              {col.map((item) => {
-                const isSelected = item.key === activeKey;
-                const isDimmed = connectedKeys !== null && !connectedKeys.has(item.key);
-                const thumb = thumbs?.[item.key];
-                const fixed = fixedSizes[item.key];
-                const dev = deviceFromHtml(item.page ? htmls[item.page] : undefined);
-                const w = Math.round(fixed?.width ?? thumb?.width ?? dev?.width ?? item.width);
-                const h = Math.round(fixed?.height ?? thumb?.height ?? item.height);
-                const label = (item.page ?? item.key).replace(/\.html?$/i, "");
-                const isRoot = item.key === rootKey && group.items.length > 1;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    data-tree-key={item.key}
-                    className={[
-                      "ws-page-card",
-                      "ws-tree-card",
-                      isSelected ? "active" : "",
-                      isDimmed ? "dimmed" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                    onMouseEnter={() => setHoverKey(item.key)}
-                    onMouseLeave={() => setHoverKey((cur) => (cur === item.key ? null : cur))}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onSelect(item.key);
-                    }}
-                    onDoubleClick={(event) => {
-                      event.stopPropagation();
-                      onOpen?.(item.key);
-                    }}
-                  >
-                    {isRoot && (
-                      <span className="ws-tree-start">
-                        <Icon name="play" size={10} />
-                        <span>Start</span>
+        <DndContext
+          sensors={dndSensors}
+          collisionDetection={closestCenter}
+          onDragStart={(event: DragStartEvent) => setActiveDragKey(String(event.active.id))}
+          onDragEnd={(event: DragEndEvent) => {
+            const { active: dragActive, over } = event;
+            setActiveDragKey(null);
+            if (!over || dragActive.id === over.id) return;
+            onReorderPage?.(group.id, String(dragActive.id), String(over.id));
+          }}
+          onDragCancel={() => setActiveDragKey(null)}
+        >
+          <div ref={boardRef} className="ws-tree-board">
+            <svg ref={svgRef} className="ws-tree-svg" aria-hidden="true" />
+            {columns.map((col, colIdx) => (
+              <SortableContext key={colIdx} items={col.map((item) => item.key)} strategy={verticalListSortingStrategy}>
+                <div className="ws-tree-col">
+                  {col.map((item) => {
+                    const isSelected = item.key === activeKey;
+                    const isDimmed = connectedKeys !== null && !connectedKeys.has(item.key);
+                    const thumb = thumbs?.[item.key];
+                    const fixed = fixedSizes[item.key];
+                    const dev = deviceFromHtml(item.page ? htmls[item.page] : undefined);
+                    const w = Math.round(fixed?.width ?? thumb?.width ?? dev?.width ?? item.width);
+                    const h = Math.round(fixed?.height ?? thumb?.height ?? item.height);
+                    const label = (item.page ?? item.key).replace(/\.html?$/i, "");
+                    const isRoot = item.key === rootKey && group.items.length > 1;
+                    return (
+                      <SortableTreeCard
+                        key={item.key}
+                        id={item.key}
+                        disabled={spacePan || !onReorderPage}
+                        className={[
+                          "ws-page-card",
+                          "ws-tree-card",
+                          isSelected ? "active" : "",
+                          isDimmed ? "dimmed" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        onMouseEnter={() => setHoverKey(item.key)}
+                        onMouseLeave={() => setHoverKey((cur) => (cur === item.key ? null : cur))}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onSelect(item.key);
+                        }}
+                        onDoubleClick={(event) => {
+                          event.stopPropagation();
+                          onOpen?.(item.key);
+                        }}
+                      >
+                        {isRoot && (
+                          <span className="ws-tree-start">
+                            <Icon name="play" size={10} />
+                            <span>Start</span>
+                          </span>
+                        )}
+                        <PageCardThumb
+                          html={item.page ? htmls[item.page] : undefined}
+                          thumb={thumb}
+                          width={w}
+                          height={h}
+                          cardW={cardW}
+                          liveHtml={liveHtml}
+                          interactive={item.key === liveCardKey}
+                        />
+                        <span className="ws-page-card-foot">
+                          <span className="ws-page-card-name">{label}</span>
+                          <span className="ws-page-card-size">{`${w}×${h}`}</span>
+                        </span>
+                      </SortableTreeCard>
+                    );
+                  })}
+                </div>
+              </SortableContext>
+            ))}
+          </div>
+          <DragOverlay dropAnimation={{ duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}>
+            {activeDragKey
+              ? (() => {
+                  const item = group.items.find((i) => i.key === activeDragKey);
+                  if (!item) return null;
+                  const thumb = thumbs?.[item.key];
+                  const fixed = fixedSizes[item.key];
+                  const dev = deviceFromHtml(item.page ? htmls[item.page] : undefined);
+                  const w = Math.round(fixed?.width ?? thumb?.width ?? dev?.width ?? item.width);
+                  const h = Math.round(fixed?.height ?? thumb?.height ?? item.height);
+                  const label = (item.page ?? item.key).replace(/\.html?$/i, "");
+                  return (
+                    <div
+                      className="ws-page-card ws-tree-card drag-ghost"
+                      style={{ "--ws-card-w": `${cardW ?? 320}px` } as CSSProperties}
+                    >
+                      <PageCardThumb
+                        html={item.page ? htmls[item.page] : undefined}
+                        thumb={thumb}
+                        width={w}
+                        height={h}
+                        cardW={cardW}
+                        liveHtml={liveHtml}
+                        interactive={false}
+                      />
+                      <span className="ws-page-card-foot">
+                        <span className="ws-page-card-name">{label}</span>
+                        <span className="ws-page-card-size">{`${w}×${h}`}</span>
                       </span>
-                    )}
-                    <PageCardThumb
-                      html={item.page ? htmls[item.page] : undefined}
-                      thumb={thumb}
-                      width={w}
-                      height={h}
-                      liveHtml={liveHtml}
-                      interactive={item.key === liveCardKey}
-                    />
-                    <span className="ws-page-card-foot">
-                      <span className="ws-page-card-name">{label}</span>
-                      <span className="ws-page-card-size">{`${w}×${h}`}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
+                    </div>
+                  );
+                })()
+              : null}
+          </DragOverlay>
+        </DndContext>
       </div>
     </section>
   );
 }
 
-export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activeKey, liveCardKey, selectedSectionId = null, thumbs, fixedSizes, htmls, liveHtml = false, onSelect, onSelectSection, onOpen, onStyle, renderGroupActions }: PagesFlowTreeProps) {
+export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activeKey, liveCardKey, selectedSectionId = null, thumbs, fixedSizes, htmls, cardW, liveHtml = false, onSelect, onSelectSection, onOpen, onStyle, onReorderPage, renderGroupActions }: PagesFlowTreeProps) {
   return (
     <div className="ws-pages-groups" role="listbox" aria-label="Prototype flow tree">
       {groups.map((group) => (
@@ -491,11 +655,13 @@ export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activ
           thumbs={thumbs}
           fixedSizes={fixedSizes}
           htmls={htmls}
+          cardW={cardW}
           liveHtml={liveHtml}
           onSelect={onSelect}
           onSelectSection={onSelectSection}
           onOpen={onOpen}
           onStyle={onStyle}
+          onReorderPage={onReorderPage}
           renderGroupActions={renderGroupActions}
         />
       ))}

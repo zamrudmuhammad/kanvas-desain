@@ -4307,6 +4307,57 @@ html[data-theme="dark"] .ws-stage-blur {
   border-color: rgba(0, 0, 0, 0.16);
 }
 
+.ws-group-reorder {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ws-group-move-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.ws-group-move-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: rgba(0, 0, 0, 0.16);
+}
+
+.ws-group-move-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ws-pages-panel.reordering {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.ws-pages-panel.reordering .ws-page-thumb-frame {
+  pointer-events: none;
+}
+
+.ws-page-card.dragging-slot {
+  opacity: 0.25;
+  border-style: dashed;
+}
+
+.ws-page-card.drag-ghost {
+  cursor: grabbing;
+  pointer-events: none;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.08);
+  transform: scale(1.02);
+}
+
 .ws-group-status {
   display: inline-flex;
   align-items: center;
@@ -4343,7 +4394,8 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .ws-pages-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--ws-card-w, 176px), 1fr));
+  grid-template-columns: repeat(auto-fit, var(--ws-card-w, 320px));
+  justify-content: center;
   gap: var(--ws-grid-gap, 14px);
   align-items: start;
 }
@@ -4538,9 +4590,13 @@ html[data-theme="dark"] .ws-stage-blur {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 28px 8px 8px;
+  padding: 28px max(8px, calc(50% - var(--ws-card-w, 320px) / 2)) 8px;
   cursor: grab;
   user-select: none;
+}
+
+.ws-tree-scroll.space-pan .ws-tree-card {
+  pointer-events: none;
 }
 
 .ws-tree-scroll.panning,
@@ -4550,10 +4606,11 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .ws-tree-board {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: flex-start;
   gap: var(--ws-tree-gap, 64px);
-  min-width: 100%;
+  width: max-content;
+  margin: 0 auto;
 }
 
 .ws-tree-svg {
@@ -4575,7 +4632,7 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .ws-tree-card {
   position: relative;
-  width: var(--ws-card-w, 164px);
+  width: var(--ws-card-w, 320px);
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 

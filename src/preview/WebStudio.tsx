@@ -1,5 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { SortableContext, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { proxyUrl, writeProjectHtml } from "../agent";
 import type { AnnotateTarget } from "../annotate/AnnotateOverlay";
 import { useLang } from "../i18n";
@@ -80,12 +92,95 @@ const VIEWPORT_WIDTHS: Record<ViewportMode, string> = {
   mobile: "464px",
 };
 
-const PAGES_ZOOM_STEPS = [
-  { label: "75%", cardW: 132, gridGap: 12, treeGap: 48, treeRowGap: 16 },
-  { label: "100%", cardW: 176, gridGap: 14, treeGap: 64, treeRowGap: 20 },
-  { label: "150%", cardW: 264, gridGap: 18, treeGap: 88, treeRowGap: 28 },
-  { label: "200%", cardW: 352, gridGap: 22, treeGap: 112, treeRowGap: 36 },
+function SortableGridPageCard({
+  id,
+  groupId,
+  className,
+  ariaSelected,
+  onClick,
+  onDoubleClick,
+  children,
+}: {
+  id: string;
+  groupId: string;
+  className: string;
+  ariaSelected: boolean;
+  onClick: (event: MouseEvent) => void;
+  onDoubleClick: (event: MouseEvent) => void;
+  children: ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    data: { groupId },
+  });
+  const style: CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition: transition ?? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+  };
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      aria-selected={ariaSelected}
+      className={isDragging ? `${className} dragging-slot` : className}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      {...attributes}
+      {...listeners}
+      role="option"
+    >
+      {children}
+    </div>
+  );
+}
+
+const PAGES_ORDER_STORAGE_PREFIX = "kanvas.pagesOrder.v1:";
+
+interface PagesOrderState {
+  sections: string[];
+  pages: Record<string, string[]>;
+}
+
+function loadPagesOrder(projectDir: string): PagesOrderState {
+  try {
+    const raw = localStorage.getItem(`${PAGES_ORDER_STORAGE_PREFIX}${projectDir}`);
+    if (!raw) return { sections: [], pages: {} };
+    const parsed = JSON.parse(raw) as Partial<PagesOrderState>;
+    return {
+      sections: Array.isArray(parsed.sections) ? parsed.sections : [],
+      pages: parsed.pages && typeof parsed.pages === "object" ? parsed.pages : {},
+    };
+  } catch {
+    return { sections: [], pages: {} };
+  }
+}
+
+function applyOrderByKey<T>(items: T[], order: string[] | undefined, getKey: (item: T) => string): T[] {
+  if (!order || order.length === 0 || items.length < 2) return items;
+  const rank = new Map(order.map((k, idx) => [k, idx]));
+  return [...items].sort((a, b) => {
+    const ra = rank.get(getKey(a));
+    const rb = rank.get(getKey(b));
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return 0;
+  });
+}
+
+const PAGES_ZOOM_PERCENTS = [
+  75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 190, 195, 200,
 ] as const;
+
+const PAGES_ZOOM_DEFAULT = PAGES_ZOOM_PERCENTS.indexOf(100);
+
+const PAGES_ZOOM_STEPS = PAGES_ZOOM_PERCENTS.map((pct) => ({
+  label: `${pct}%`,
+  cardW: Math.round((320 * pct) / 100),
+  gridGap: Math.round((14 * pct) / 100),
+  treeGap: Math.round((64 * pct) / 100),
+  treeRowGap: Math.round((20 * pct) / 100),
+}));
 
 const VIEWPORT_OPTIONS: { mode: ViewportMode; label: string; icon: IconName }[] = [
   { mode: "desktop", label: "Desktop", icon: "monitor" },
@@ -127,9 +222,28 @@ export function WebStudio({
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
   const [view, setView] = useState<StudioView>("preview");
   const [pagesView, setPagesView] = useState<"grid" | "tree">("grid");
-  const [pagesZoomIdx, setPagesZoomIdx] = useState(1);
+  const [pagesZoomIdx, setPagesZoomIdx] = useState(PAGES_ZOOM_DEFAULT);
   const [liveCardKey, setLiveCardKey] = useState<string | null>(null);
+  const [pagesOrder, setPagesOrder] = useState<PagesOrderState>(() => loadPagesOrder(projectDir));
+  const [activeGridDrag, setActiveGridDrag] = useState<{ key: string; groupId: string } | null>(null);
+  const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [pagesKept, setPagesKept] = useState(false);
+
+  useEffect(() => {
+    setPagesOrder(loadPagesOrder(projectDir));
+  }, [projectDir]);
+
+  const updatePagesOrder = (updater: (prev: PagesOrderState) => PagesOrderState) => {
+    setPagesOrder((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(`${PAGES_ORDER_STORAGE_PREFIX}${projectDir}`, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
   useEffect(() => {
     if (view === "pages") setPagesKept(true);
     else setLiveCardKey(null);
@@ -157,7 +271,134 @@ export function WebStudio({
   const urlInputRef = useRef<HTMLInputElement>(null);
   const fullpageRef = useRef<HTMLDivElement>(null);
   const pagesScrollTopRef = useRef<number>(0);
+  const zoomAccumRef = useRef<number>(0);
+  const zoomAnchorRef = useRef<{
+    prevCardW: number;
+    clientX: number | null;
+    clientY: number | null;
+    targetX: number;
+    targetY: number;
+    cardEl: HTMLElement | null;
+    fracX: number;
+    fracY: number;
+    treeOffsets: Array<{ el: HTMLElement; contentLeft: number; anchorX: number }>;
+  } | null>(null);
   const skipBlurCommitRef = useRef(false);
+
+  const stepPagesZoom = (nextIdxOrFn: number | ((idx: number) => number), clientX: number | null = null, clientY: number | null = null) => {
+    setPagesZoomIdx((prevIdx) => {
+      const nextIdx = typeof nextIdxOrFn === "function" ? nextIdxOrFn(prevIdx) : nextIdxOrFn;
+      const clamped = Math.min(PAGES_ZOOM_STEPS.length - 1, Math.max(0, nextIdx));
+      if (clamped !== prevIdx && !zoomAnchorRef.current) {
+        const fp = fullpageRef.current;
+        let cardEl: HTMLElement | null = null;
+        let fracX = 0.5;
+        let fracY = 0.5;
+        let targetX = clientX ?? 0;
+        let targetY = clientY ?? 0;
+        if (fp) {
+          const fpRect = fp.getBoundingClientRect();
+          targetX = clientX ?? fpRect.left + fp.clientWidth / 2;
+          targetY = clientY ?? fpRect.top + fp.clientHeight / 2;
+          const hit = document.elementFromPoint(targetX, targetY)?.closest<HTMLElement>(".ws-page-card");
+          if (hit && fp.contains(hit)) {
+            cardEl = hit;
+          } else {
+            let bestDist = Infinity;
+            fp.querySelectorAll<HTMLElement>(".ws-page-card").forEach((card) => {
+              const r = card.getBoundingClientRect();
+              const cx = Math.max(r.left, Math.min(targetX, r.right));
+              const cy = Math.max(r.top, Math.min(targetY, r.bottom));
+              const dist = Math.hypot(cx - targetX, cy - targetY);
+              if (dist < bestDist) {
+                bestDist = dist;
+                cardEl = card;
+              }
+            });
+          }
+          if (cardEl) {
+            const r = cardEl.getBoundingClientRect();
+            if (r.width > 0) fracX = (targetX - r.left) / r.width;
+            if (r.height > 0) fracY = (targetY - r.top) / r.height;
+          }
+        }
+        const treeOffsets: Array<{ el: HTMLElement; contentLeft: number; anchorX: number }> = [];
+        if (fp) {
+          fp.querySelectorAll<HTMLElement>(".ws-tree-scroll").forEach((tree) => {
+            const tRect = tree.getBoundingClientRect();
+            const board = tree.querySelector<HTMLElement>(".ws-tree-board");
+            const bRect = board?.getBoundingClientRect();
+            const contentLeft = bRect ? bRect.left - tRect.left : -tree.scrollLeft;
+            const anchorX = clientX !== null ? clientX - tRect.left : tree.clientWidth / 2;
+            treeOffsets.push({ el: tree, contentLeft, anchorX });
+          });
+        }
+        zoomAnchorRef.current = {
+          prevCardW: PAGES_ZOOM_STEPS[prevIdx].cardW,
+          clientX,
+          clientY,
+          targetX,
+          targetY,
+          cardEl,
+          fracX,
+          fracY,
+          treeOffsets,
+        };
+      }
+      return clamped;
+    });
+  };
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current;
+    const fp = fullpageRef.current;
+    if (!anchor || !fp) return;
+    zoomAnchorRef.current = null;
+    const ratio = PAGES_ZOOM_STEPS[pagesZoomIdx].cardW / anchor.prevCardW;
+    if (!Number.isFinite(ratio) || ratio === 1) return;
+
+    const card = anchor.cardEl && anchor.cardEl.isConnected ? anchor.cardEl : null;
+    let cardTree: HTMLElement | null = null;
+    if (card) {
+      const r = card.getBoundingClientRect();
+      const dy = r.top + anchor.fracY * r.height - anchor.targetY;
+      fp.scrollTop = Math.max(0, fp.scrollTop + dy);
+      cardTree = card.closest<HTMLElement>(".ws-tree-scroll");
+      if (cardTree && cardTree.scrollWidth > cardTree.clientWidth) {
+        const dx = r.left + anchor.fracX * r.width - anchor.targetX;
+        cardTree.scrollLeft = Math.max(0, cardTree.scrollLeft + dx);
+      }
+    } else {
+      const fpRect = fp.getBoundingClientRect();
+      const anchorY = anchor.clientY !== null ? anchor.clientY - fpRect.top : fp.clientHeight / 2;
+      fp.scrollTop = Math.max(0, (fp.scrollTop + anchorY) * ratio - anchorY);
+    }
+
+    for (const { el: tree, contentLeft, anchorX } of anchor.treeOffsets) {
+      if (tree === cardTree || !tree.isConnected || tree.scrollWidth <= tree.clientWidth) continue;
+      const board = tree.querySelector<HTMLElement>(".ws-tree-board");
+      const padLeft = board ? board.offsetLeft : 0;
+      const worldX = anchorX - contentLeft;
+      const nextContentLeft = anchorX - worldX * ratio;
+      tree.scrollLeft = Math.max(0, padLeft - nextContentLeft);
+    }
+  }, [pagesZoomIdx]);
+
+  useEffect(() => {
+    const el = fullpageRef.current;
+    if (!el || view !== "pages") return;
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      zoomAccumRef.current += event.deltaY;
+      if (Math.abs(zoomAccumRef.current) < 12) return;
+      const dir = zoomAccumRef.current > 0 ? -1 : 1;
+      zoomAccumRef.current = 0;
+      stepPagesZoom((idx) => idx + dir, event.clientX, event.clientY);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [view, pagesKept]);
 
   useLayoutEffect(() => {
     if (view === "pages" && fullpageRef.current) {
@@ -572,7 +813,7 @@ export function WebStudio({
 
       const byKey = new Map(htmlPages.map((item) => [item.key, item]));
       const groupedKeys = new Set<string>();
-      const groups: { id: string; name: string; items: PlacedFrame[] }[] = [];
+      const rawGroups: { id: string; name: string; items: PlacedFrame[] }[] = [];
       for (const section of sections ?? []) {
         const items = section.pages.flatMap((key) => {
           const item = byKey.get(key);
@@ -580,10 +821,50 @@ export function WebStudio({
           groupedKeys.add(key);
           return [item];
         });
-        if (items.length > 0) groups.push({ id: section.id, name: section.name, items });
+        if (items.length > 0) {
+          rawGroups.push({
+            id: section.id,
+            name: section.name,
+            items: applyOrderByKey(items, pagesOrder.pages[section.id], (item) => item.key),
+          });
+        }
       }
       const ungrouped = htmlPages.filter((item) => !groupedKeys.has(item.key));
-      if (ungrouped.length > 0) groups.push({ id: "other", name: groups.length > 0 ? tr("Other", "Lainnya") : "", items: ungrouped });
+      if (ungrouped.length > 0) {
+        rawGroups.push({
+          id: "other",
+          name: rawGroups.length > 0 ? tr("Other", "Lainnya") : "",
+          items: applyOrderByKey(ungrouped, pagesOrder.pages.other, (item) => item.key),
+        });
+      }
+      const groups = applyOrderByKey(rawGroups, pagesOrder.sections, (group) => group.id);
+
+      const moveSection = (groupId: string, dir: -1 | 1) => {
+        const ids = groups.map((g) => g.id);
+        const idx = ids.indexOf(groupId);
+        const nextIdx = idx + dir;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= ids.length) return;
+        const reordered = [...ids];
+        [reordered[idx], reordered[nextIdx]] = [reordered[nextIdx], reordered[idx]];
+        updatePagesOrder((prev) => ({ ...prev, sections: reordered }));
+      };
+
+      const reorderPage = (groupId: string, fromKey: string, toKey: string) => {
+        if (fromKey === toKey) return;
+        const group = groups.find((g) => g.id === groupId);
+        if (!group) return;
+        const keys = group.items.map((item) => item.key);
+        const fromIdx = keys.indexOf(fromKey);
+        const toIdx = keys.indexOf(toKey);
+        if (fromIdx < 0 || toIdx < 0) return;
+        const reordered = [...keys];
+        const [moved] = reordered.splice(fromIdx, 1);
+        reordered.splice(toIdx, 0, moved);
+        updatePagesOrder((prev) => ({
+          ...prev,
+          pages: { ...prev.pages, [groupId]: reordered },
+        }));
+      };
 
       const openGroupStyle = (group: { id: string; items: PlacedFrame[] }) => {
         if (fullpageRef.current) pagesScrollTopRef.current = fullpageRef.current.scrollTop;
@@ -648,6 +929,33 @@ export function WebStudio({
                 <Icon name={menuOpen ? "chevronUp" : "chevronDown"} size={11} />
               </button>
             )}
+            {groups.length > 1 && (() => {
+              const gIdx = groups.findIndex((g) => g.id === group.id);
+              return (
+                <span className="ws-group-reorder" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    className="ws-group-move-btn"
+                    disabled={gIdx <= 0}
+                    title={tr("Move section up", "Geser section ke atas")}
+                    aria-label={tr("Move section up", "Geser section ke atas")}
+                    onClick={() => moveSection(group.id, -1)}
+                  >
+                    <Icon name="chevronUp" size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-group-move-btn"
+                    disabled={gIdx >= groups.length - 1}
+                    title={tr("Move section down", "Geser section ke bawah")}
+                    aria-label={tr("Move section down", "Geser section ke bawah")}
+                    onClick={() => moveSection(group.id, 1)}
+                  >
+                    <Icon name="chevronDown" size={11} />
+                  </button>
+                </span>
+              );
+            })()}
           </>
         );
       };
@@ -661,9 +969,7 @@ export function WebStudio({
         "--ws-tree-row-gap": `${zoom.treeRowGap}px`,
       } as React.CSSProperties;
 
-      const renderHtmlCard = (item: PlacedFrame) => {
-        const isLive = item.key === liveCardKey;
-        const isSelected = isLive || (liveCardKey === null && selectedKey !== null && item.key === selectedKey);
+      const renderCardInner = (item: PlacedFrame, interactive: boolean) => {
         const thumb = thumbs?.[item.key];
         const fixed = fixedSizes[item.key];
         const html = item.page ? htmls[item.page] : undefined;
@@ -672,10 +978,33 @@ export function WebStudio({
         const h = Math.round(fixed?.height ?? thumb?.height ?? item.height);
         const title = labelOf(item);
         return (
-          <div
+          <>
+            <PageCardThumb
+              html={html}
+              thumb={thumb}
+              width={w}
+              height={h}
+              cardW={zoom.cardW}
+              liveHtml={liveHtml}
+              interactive={interactive}
+            />
+            <span className="ws-page-card-foot">
+              <span className="ws-page-card-name">{title.replace(/\.html?$/i, "")}</span>
+              <span className="ws-page-card-size">{`${w}×${h}`}</span>
+            </span>
+          </>
+        );
+      };
+
+      const renderHtmlCard = (item: PlacedFrame, groupId: string) => {
+        const isLive = item.key === liveCardKey;
+        const isSelected = isLive || (liveCardKey === null && selectedKey !== null && item.key === selectedKey);
+        return (
+          <SortableGridPageCard
             key={item.key}
-            role="option"
-            aria-selected={isSelected}
+            id={item.key}
+            groupId={groupId}
+            ariaSelected={isSelected}
             className={isLive ? "ws-page-card active live" : isSelected ? "ws-page-card active" : "ws-page-card"}
             onClick={(event) => {
               event.stopPropagation();
@@ -688,25 +1017,18 @@ export function WebStudio({
               setView("preview");
             }}
           >
-            <PageCardThumb
-              html={html}
-              thumb={thumb}
-              width={w}
-              height={h}
-              liveHtml={liveHtml}
-              interactive={isLive}
-            />
-            <span className="ws-page-card-foot">
-              <span className="ws-page-card-name">{title.replace(/\.html?$/i, "")}</span>
-              <span className="ws-page-card-size">{`${w}×${h}`}</span>
-            </span>
-          </div>
+            {renderCardInner(item, isLive)}
+          </SortableGridPageCard>
         );
       };
 
+      const activeDragItem = activeGridDrag
+        ? groups.find((g) => g.id === activeGridDrag.groupId)?.items.find((i) => i.key === activeGridDrag.key) ?? null
+        : null;
+
       return (
         <div
-          className="ws-panel ws-pages-panel"
+          className={activeGridDrag ? "ws-panel ws-pages-panel reordering" : "ws-panel ws-pages-panel"}
           style={panelStyle}
           onClick={() => {
             setLiveCardKey(null);
@@ -727,8 +1049,10 @@ export function WebStudio({
               thumbs={thumbs}
               fixedSizes={fixedSizes}
               htmls={htmls}
+              cardW={zoom.cardW}
               liveHtml={liveHtml}
               onStyle={openGroupStyle}
+              onReorderPage={reorderPage}
               renderGroupActions={renderGroupActions}
               onSelect={(key) => {
                 setLiveCardKey(key);
@@ -744,29 +1068,58 @@ export function WebStudio({
               }}
             />
           ) : (
-            <div className="ws-pages-groups" role="listbox" aria-label={tr("HTML pages", "Daftar halaman HTML")}>
-              {groups.map((group) => (
-                <section
-                  key={group.id}
-                  className={group.id === selectedSectionId ? "ws-pages-group selected" : "ws-pages-group"}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setLiveCardKey(null);
-                    if (group.id !== "other") onSelectSection?.(group.id);
-                    else onClearSelection?.();
-                  }}
-                >
-                  {group.name && (
-                    <div className="ws-pages-group-head">
-                      <span className="ws-pages-group-title">{group.name}</span>
-                      <span className="ws-pages-group-count">{group.items.length}</span>
-                      {renderGroupActions(group)}
-                    </div>
-                  )}
-                  <div className="ws-pages-grid">{group.items.map(renderHtmlCard)}</div>
-                </section>
-              ))}
-            </div>
+            <DndContext
+              sensors={dndSensors}
+              collisionDetection={closestCenter}
+              onDragStart={(event: DragStartEvent) => {
+                const groupId = String(event.active.data.current?.groupId ?? "");
+                if (!groupId) return;
+                setActiveGridDrag({ key: String(event.active.id), groupId });
+              }}
+              onDragEnd={(event: DragEndEvent) => {
+                const { active: dragActive, over } = event;
+                setActiveGridDrag(null);
+                if (!over || dragActive.id === over.id) return;
+                const fromGroup = String(dragActive.data.current?.groupId ?? "");
+                const toGroup = String(over.data.current?.groupId ?? "");
+                if (!fromGroup || fromGroup !== toGroup) return;
+                reorderPage(fromGroup, String(dragActive.id), String(over.id));
+              }}
+              onDragCancel={() => setActiveGridDrag(null)}
+            >
+              <div className="ws-pages-groups" role="listbox" aria-label={tr("HTML pages", "Daftar halaman HTML")}>
+                {groups.map((group) => (
+                  <section
+                    key={group.id}
+                    className={group.id === selectedSectionId ? "ws-pages-group selected" : "ws-pages-group"}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setLiveCardKey(null);
+                      if (group.id !== "other") onSelectSection?.(group.id);
+                      else onClearSelection?.();
+                    }}
+                  >
+                    {group.name && (
+                      <div className="ws-pages-group-head">
+                        <span className="ws-pages-group-title">{group.name}</span>
+                        <span className="ws-pages-group-count">{group.items.length}</span>
+                        {renderGroupActions(group)}
+                      </div>
+                    )}
+                    <SortableContext items={group.items.map((item) => item.key)} strategy={rectSortingStrategy}>
+                      <div className="ws-pages-grid">{group.items.map((item) => renderHtmlCard(item, group.id))}</div>
+                    </SortableContext>
+                  </section>
+                ))}
+              </div>
+              <DragOverlay dropAnimation={{ duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }}>
+                {activeDragItem ? (
+                  <div className="ws-page-card drag-ghost" style={panelStyle}>
+                    {renderCardInner(activeDragItem, false)}
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
           )}
           {quickMenu &&
             createPortal(
@@ -888,27 +1241,13 @@ export function WebStudio({
               aria-label={tr("Studio view", "Tampilan studio")}
               data-tauri-drag-region
             >
-              {onCanvasModeChange && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={canvasMode === "frame"}
-                  className={canvasMode === "frame" ? "ws-view-btn active" : "ws-view-btn"}
-                  data-tooltip={tr("Design Canvas", "Kanvas Desain")}
-                  data-tooltip-align="left"
-                  onClick={() => onCanvasModeChange("frame")}
-                >
-                  <Icon name="frame" size={14} />
-                  <span>Design</span>
-                </button>
-              )}
               <button
                 type="button"
                 role="tab"
                 aria-selected={canvasMode !== "frame" && view === "preview"}
                 className={canvasMode !== "frame" && view === "preview" ? "ws-view-btn active" : "ws-view-btn"}
                 data-tooltip={tr("Interactive Prototype & Live Preview", "Prototype Interaktif & Live Preview")}
-                data-tooltip-align={onCanvasModeChange ? undefined : "left"}
+                data-tooltip-align="left"
                 onClick={() => {
                   onCanvasModeChange?.("live");
                   setView("preview");
@@ -1394,7 +1733,7 @@ export function WebStudio({
                     type="button"
                     className="ws-pages-zoom-btn"
                     disabled={pagesZoomIdx === 0}
-                    onClick={() => setPagesZoomIdx((i) => Math.max(0, i - 1))}
+                    onClick={() => stepPagesZoom((i) => i - 1)}
                     aria-label={tr("Zoom out", "Perkecil")}
                   >
                     −
@@ -1402,7 +1741,7 @@ export function WebStudio({
                   <button
                     type="button"
                     className="ws-pages-zoom-val"
-                    onClick={() => setPagesZoomIdx(1)}
+                    onClick={() => stepPagesZoom(PAGES_ZOOM_DEFAULT)}
                     title={tr("Reset to 100%", "Reset ke 100%")}
                   >
                     {PAGES_ZOOM_STEPS[pagesZoomIdx].label}
@@ -1411,7 +1750,7 @@ export function WebStudio({
                     type="button"
                     className="ws-pages-zoom-btn"
                     disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
-                    onClick={() => setPagesZoomIdx((i) => Math.min(PAGES_ZOOM_STEPS.length - 1, i + 1))}
+                    onClick={() => stepPagesZoom((i) => i + 1)}
                     aria-label={tr("Zoom in", "Perbesar")}
                   >
                     +

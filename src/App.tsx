@@ -160,9 +160,7 @@ export default function App() {
   const [historyFuture, setHistoryFuture] = useState<{ scene: DesignScene; frames: FrameStore }[]>([]);
   const [spacePanning, setSpacePanning] = useState(false);
   const clipboardRef = useRef<ReturnType<typeof cloneSelectedPayload> | null>(null);
-  const [canvasMode, setCanvasMode] = useState<CanvasMode>(() =>
-    localStorage.getItem(CANVAS_MODE_KEY) === "frame" ? "frame" : "live",
-  );
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>("live");
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [chatSide, setChatSide] = useState<"left" | "right">(() =>
     localStorage.getItem(CHAT_SIDE_KEY) === "right" ? "right" : "left",

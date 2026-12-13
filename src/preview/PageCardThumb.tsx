@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
 import { useInlinedHtml } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
@@ -9,6 +9,8 @@ interface PageCardThumbProps {
   thumb?: Thumb;
   width: number;
   height: number;
+  /** Current zoom card width in px; used to sync iframe scale before paint without 1-frame jitter. */
+  cardW?: number;
   /** When true, mounts a crisp scaled iframe while the card is near the viewport. */
   liveHtml: boolean;
   /** True when the user clicked this card to preview its live animations/interactions in place. */
@@ -17,11 +19,18 @@ interface PageCardThumbProps {
 
 const PAUSE_STYLE = `<style data-ws-pause>*,*::before,*::after{animation:none!important;transition:none!important;}</style>`;
 
-export function PageCardThumb({ html, thumb, width, height, liveHtml, interactive = false }: PageCardThumbProps) {
+export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, interactive = false }: PageCardThumbProps) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [mountedOnce, setMountedOnce] = useState(false);
   const [boxWidth, setBoxWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (el && el.clientWidth > 0 && el.clientWidth !== boxWidth) {
+      setBoxWidth(el.clientWidth);
+    }
+  }, [cardW, boxWidth]);
 
   useEffect(() => {
     if (!liveHtml) {
@@ -93,6 +102,33 @@ export function PageCardThumb({ html, thumb, width, height, liveHtml, interactiv
                   if (link) event.preventDefault();
                 },
                 true,
+              );
+              // Forward pinch / Cmd+wheel zoom gestures from inside the active iframe to the parent Pages container.
+              doc.addEventListener(
+                "wheel",
+                (event) => {
+                  if (!(event.ctrlKey || event.metaKey)) return;
+                  event.preventDefault();
+                  const rect = iframeRef.current?.getBoundingClientRect();
+                  const curScale = scale || 1;
+                  boxRef.current?.dispatchEvent(
+                    new WheelEvent("wheel", {
+                      deltaX: event.deltaX,
+                      deltaY: event.deltaY,
+                      deltaZ: event.deltaZ,
+                      deltaMode: event.deltaMode,
+                      clientX: rect ? rect.left + event.clientX * curScale : 0,
+                      clientY: rect ? rect.top + event.clientY * curScale : 0,
+                      ctrlKey: event.ctrlKey,
+                      metaKey: event.metaKey,
+                      shiftKey: event.shiftKey,
+                      altKey: event.altKey,
+                      bubbles: true,
+                      cancelable: true,
+                    }),
+                  );
+                },
+                { passive: false },
               );
             } catch {
               // ignore cross-origin access
