@@ -19,6 +19,8 @@ export interface Rect {
 export interface CanvasHandle {
   /** Centers a rectangle in world coordinates, at a zoom that fits it (at most 100%). */
   focus(rect: Rect): void;
+  /** Shifts the camera by screen pixels (used when panning from an overlay). */
+  panBy(dx: number, dy: number): void;
 }
 
 const MIN_SCALE = 0.02;
@@ -258,8 +260,15 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
           y: TOP_PAD + availH / 2 - (rect.y + rect.height / 2) * scale,
         });
       },
+      panBy(dx, dy) {
+        stopTween();
+        const current = latest.current;
+        latest.current = { ...current, x: current.x + dx, y: current.y + dy };
+        markMoving();
+        commit();
+      },
     }),
-    [animateTo, leftInset],
+    [animateTo, commit, leftInset, markMoving, stopTween],
   );
 
   // StrictMode runs effects twice. A cancelled frame must clear frame.current, or no later paint is scheduled.
@@ -325,7 +334,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     const onEmpty = !(event.target as HTMLElement).closest(
-      ".artboard, .chat, .canvas-zoom, .design-composer-float, .canvas-debug",
+      ".artboard, .chat, .canvas-zoom, .design-composer-float, .canvas-debug, .design-toolbar, .design-inspector",
     );
     const canPanLeft = event.button === 0 && (spacePanning || (onEmpty && !marqueeMode));
     if (!(event.button === 1 || canPanLeft)) return;

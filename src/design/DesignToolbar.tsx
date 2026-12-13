@@ -81,6 +81,10 @@ export function DesignToolbar({
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (tool !== "frame") setFrameMenuOpen(false);
+  }, [tool]);
+
+  useEffect(() => {
     if (!frameMenuOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (!toolbarRef.current?.contains(e.target as Node)) setFrameMenuOpen(false);
@@ -126,22 +130,29 @@ export function DesignToolbar({
 
   return (
     <>
-      <div ref={toolbarRef} className="design-toolbar" role="toolbar" aria-label={tr("Design tools", "Alat desain")}>
+      <div
+        ref={toolbarRef}
+        className="design-toolbar"
+        role="toolbar"
+        aria-label={tr("Design tools", "Alat desain")}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
         {TOOLS.map((item) => (
           <button
             key={item.id}
             type="button"
-            className={tool === item.id ? "design-tool-btn icon active" : "design-tool-btn icon"}
+            className={!annotateOpen && tool === item.id ? "design-tool-btn icon active" : "design-tool-btn icon"}
             aria-label={`${item.label} (${item.keyHint})`}
             data-tooltip={`${item.label} (${item.keyHint})`}
             aria-expanded={item.id === "frame" ? frameMenuOpen : undefined}
             onClick={() => {
-              onToolChange(item.id);
+              if (annotateOpen) onToggleAnnotate?.();
               if (item.id === "frame") {
-                setFrameMenuOpen((open) => !open);
+                setFrameMenuOpen((open) => (tool === "frame" && !annotateOpen ? !open : true));
               } else {
                 setFrameMenuOpen(false);
               }
+              onToolChange(item.id);
             }}
           >
             <ToolIcon id={item.id} />
@@ -161,7 +172,10 @@ export function DesignToolbar({
           <button
             type="button"
             className={annotateOpen ? "design-tool-btn icon active" : "design-tool-btn icon"}
-            onClick={onToggleAnnotate}
+            onClick={() => {
+              setFrameMenuOpen(false);
+              onToggleAnnotate();
+            }}
             aria-label={annotateOpen ? "Batalkan anotasi (Esc)" : "Annotate area / coret"}
             data-tooltip={annotateOpen ? "Batalkan anotasi (Esc)" : "Annotate"}
           >
@@ -192,7 +206,7 @@ export function DesignToolbar({
       </div>
 
       {activeNode ? (
-        <div className="design-inspector" role="region" aria-label="Properti frame">
+        <div className="design-inspector" role="region" aria-label="Properti frame" onPointerDown={(e) => e.stopPropagation()}>
           <input
             type="text"
             className="design-insp-name"

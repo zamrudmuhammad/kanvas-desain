@@ -58,6 +58,8 @@ interface AnnotateOverlayProps {
   initial?: AnnotateTarget | null;
   onClose: () => void;
   onAttach: (result: AnnotateResult) => Promise<void>;
+  /** Pans the underlying Design canvas by screen pixels (for middle-click drag). */
+  onPanBy?: (dx: number, dy: number) => void;
 }
 
 const MODES: { id: AnnotateMode; label: string }[] = [
@@ -76,7 +78,7 @@ function describeElement(el: Element): string {
 }
 
 const APP_UI_SELECTOR =
-  ".chat, .chat-resizer, .sidebar, .page-dock, .canvas-hud, .frame-head, .dialog-backdrop, .account-menu, .ws-topbar, .ws-inspector";
+  ".chat, .chat-resizer, .sidebar, .page-dock, .canvas-hud, .design-toolbar, .frame-head, .dialog-backdrop, .account-menu, .ws-topbar, .ws-inspector";
 
 function isInsideArtboardPanel(clientX: number, clientY: number): boolean {
   const stack = document.elementsFromPoint(clientX, clientY);
@@ -402,7 +404,7 @@ async function captureAnnotationPng(params: {
   return new File([blob ?? new Blob()], `annotate-${stamp}.png`, { type: "image/png" });
 }
 
-export function AnnotateOverlay({ defaultMode = "element", initial = null, onClose, onAttach }: AnnotateOverlayProps) {
+export function AnnotateOverlay({ defaultMode = "element", initial = null, onClose, onAttach, onPanBy }: AnnotateOverlayProps) {
   const [mode, setMode] = useState<AnnotateMode>(defaultMode);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hovered, setHovered] = useState<ElementHit | null>(null);
@@ -416,7 +418,9 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
   const [attaching, setAttaching] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
   const [spacePan, setSpacePan] = useState(false);
-  const [overStage, setOverStage] = useState(true);
+  const [panning, setPanning] = useState(false);
+  const panStart = useRef<{ x: number; y: number } | null>(null);
+  const [overStage, setOverStage] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const drawCanvas = useRef<HTMLCanvasElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -650,6 +654,13 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
   }, [strokes]);
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (panStart.current) {
+      const dx = event.clientX - panStart.current.x;
+      const dy = event.clientY - panStart.current.y;
+      panStart.current = { x: event.clientX, y: event.clientY };
+      onPanBy?.(dx, dy);
+      return;
+    }
     if (regionStart) {
       const x = Math.min(regionStart.x, event.clientX);
       const y = Math.min(regionStart.y, event.clientY);
@@ -687,6 +698,13 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button === 1 && onPanBy && isInsideArtboardPanel(event.clientX, event.clientY)) {
+      event.preventDefault();
+      panStart.current = { x: event.clientX, y: event.clientY };
+      setPanning(true);
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     if (event.button !== 0) return;
     setMenuOpen(false);
     if (!isInsideArtboardPanel(event.clientX, event.clientY)) return;
@@ -730,6 +748,14 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (panStart.current) {
+      panStart.current = null;
+      setPanning(false);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+      return;
+    }
     if (regionStart) {
       setRegionStart(null);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -846,6 +872,7 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
       onPointerMove={onPointerMove}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
       onWheel={(event: ReactWheelEvent<HTMLDivElement>) => {
         const el = layerRef.current;
         if (!el) return;
@@ -873,8 +900,8 @@ export function AnnotateOverlay({ defaultMode = "element", initial = null, onClo
         }
       }}
       style={{
-        cursor: spacePan ? "grab" : overStage ? (mode === "element" ? "pointer" : "crosshair") : "auto",
-        pointerEvents: spacePan || (!overStage && !regionStart && !drawing) ? "none" : "auto",
+        cursor: panning ? "grabbing" : spacePan ? "grab" : overStage ? (mode === "element" ? "pointer" : "crosshair") : "auto",
+        pointerEvents: spacePan || (!overStage && !regionStart && !drawing && !panning) ? "none" : "auto",
       }}
     >
       <canvas ref={drawCanvas} className="annotate-canvas" />
