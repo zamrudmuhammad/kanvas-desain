@@ -88,7 +88,7 @@ const REST_MS = 150;
 /** Nothing is photographed until the canvas has been idle this long (no pan, zoom, drag or resize). */
 const IDLE_MS = 500;
 /** Whole-page pictures held on the GPU, and the detail tiles held on top of them. */
-const BUDGET = 320 * 1048576;
+const BUDGET = 1024 * 1048576;
 const TILE_BUDGET = 256 * 1048576;
 
 /** Pictures are kept at 0.5x, 1x or 2x; only when the budget is spent is a picture made smaller than the best. */
@@ -594,10 +594,20 @@ export class PageEngine {
     }
     if (this.heldBytes() <= BUDGET) return;
     let bytes = this.heldBytes();
-    const out = [...this.pages.values()].filter((page) => page.picture && !this.visible(this.place(page, view))).sort((a, b) => a.seen - b.seen);
+    const out = [...this.pages.values()].filter((page) => !this.visible(this.place(page, view))).sort((a, b) => a.seen - b.seen);
     for (const page of out) {
       if (bytes <= BUDGET) break;
-      bytes -= (page.picture?.tex.bytes ?? 0) + page.smalls.reduce((sum, small) => sum + (small.tex?.bytes ?? 0), 0);
+      for (const small of page.smalls) {
+        if (!small.tex) continue;
+        bytes -= small.tex.bytes;
+        this.painter.release(small.tex);
+        small.tex = null;
+      }
+    }
+    for (const page of out) {
+      if (bytes <= BUDGET) break;
+      if (!page.picture) continue;
+      bytes -= page.picture.tex.bytes;
       this.dropPicture(page);
     }
   }
@@ -632,12 +642,7 @@ export class PageEngine {
     const over = this.heldBytes() > BUDGET;
 
     const stale = entries
-      .filter(({ page, box }) => {
-        if (page.picture?.sig === page.sig) return false;
-        // A picture given up for memory is made again only when it is in view.
-        const remade = page.blob !== null && page.blobSig === page.sig;
-        return !(remade && over && !this.visible(box));
-      })
+      .filter(({ page }) => page.picture?.sig !== page.sig)
       .sort((a, b) => Number(this.visible(b.box)) - Number(this.visible(a.box)) || b.page.seen - a.page.seen);
     if (stale.length) return { kind: "picture", page: stale[0].page };
 
@@ -776,7 +781,6 @@ export class PageEngine {
           const scale = pictureScale(width, height);
           let blob = await cacheGet(name);
           if (!blob) {
-            await this.untilIdle();
             if (stale()) return;
             const started = performance.now();
             blob = await this.photograph(page, null, scale, null);

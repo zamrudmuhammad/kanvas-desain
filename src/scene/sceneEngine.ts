@@ -30,7 +30,7 @@ interface Page {
 
 
 /** What all pages together may hold on the GPU; pages out of view are given up past it, longest unseen first. */
-const BUDGET = 560 * 1048576;
+const BUDGET = 1024 * 1048576;
 
 const hash = (text: string) => {
   let h = 2166136261;
@@ -230,9 +230,10 @@ export class SceneEngine {
   private pump() {
     if (this.busy || this.disposed) return;
     const view = this.camera.latest.current;
-    const page = [...this.pages.values()].find(
-      (p) => p.sig !== "" && p.failed !== p.sig && p.sigBuilt !== p.sig && (!p.evicted || this.visible(this.place(p, view))),
+    const pending = [...this.pages.values()].filter(
+      (p) => p.sig !== "" && p.failed !== p.sig && p.sigBuilt !== p.sig,
     );
+    const page = pending.find((p) => this.visible(this.place(p, view))) ?? pending[0];
     if (!page) return;
     this.busy = true;
     void this.build(page).finally(() => {
