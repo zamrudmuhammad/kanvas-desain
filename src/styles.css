@@ -9206,7 +9206,8 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .page-rail.row .pr-item {
   align-items: center;
-  max-width: 170px;
+  /* A fixed slot per page: the picture is centred in it and a long name is cut inside it, never over the next page. */
+  width: 150px;
 }
 
 .page-rail.row .pr-thumb {
@@ -9215,5 +9216,5 @@ body:has(.canvas.moving) .design-composer-tray {
 }
 
 .page-rail.row .pr-name {
-  max-width: 150px;
+  max-width: 100%;
 }
