@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentType } from "react";
 import { readProjectDesign, writeProjectDesign } from "../../agent";
 import { useLang } from "../../i18n";
+import { Icon } from "../../icons";
 import { extractDesignSystem } from "../extract";
 import { toSpecMarkdown } from "../markdown";
 import { buildTokens, previewHead, tokensCss } from "../tokens";
@@ -43,9 +44,10 @@ interface StylesPanelProps {
   onChangeHtml: (html: string) => void;
   /** Project folder the design system is locked into. Locking is unavailable without it. */
   projectDir?: string;
+  onBack?: () => void;
 }
 
-export function StylesPanel({ html, canEdit, onChangeHtml, projectDir }: StylesPanelProps) {
+export function StylesPanel({ html, canEdit, onChangeHtml, projectDir, onBack }: StylesPanelProps) {
   const { tr } = useLang();
   const { copied, copy } = useCopy();
   const ds = useMemo(() => extractDesignSystem(html), [html]);
@@ -86,6 +88,14 @@ export function StylesPanel({ html, canEdit, onChangeHtml, projectDir }: StylesP
   if (!ds || html === undefined) {
     return (
       <div className="ws-panel ds-panel">
+        {onBack && (
+          <header className="ds-toolbar">
+            <button type="button" className="ds-back" onClick={onBack}>
+              <Icon name="chevronLeft" size={14} />
+              <span>{tr("Back", "Kembali")}</span>
+            </button>
+          </header>
+        )}
         <p className="ds-empty">{tr("Select an HTML page to inspect its design system.", "Pilih halaman HTML untuk melihat design system-nya.")}</p>
       </div>
     );
@@ -96,7 +106,15 @@ export function StylesPanel({ html, canEdit, onChangeHtml, projectDir }: StylesP
   return (
     <div className="ws-panel ds-panel">
       <header className="ds-toolbar">
-        <strong>DESIGN.md</strong>
+        <div className="ds-toolbar-left">
+          {onBack && (
+            <button type="button" className="ds-back" onClick={onBack} aria-label={tr("Back to Pages", "Kembali ke Pages")}>
+              <Icon name="chevronLeft" size={14} />
+              <span>{tr("Back", "Kembali")}</span>
+            </button>
+          )}
+          <strong>DESIGN.md</strong>
+        </div>
         <div className="ds-lock">
           {projectDir && (
             <span className={`ds-lock-status ${state}`}>

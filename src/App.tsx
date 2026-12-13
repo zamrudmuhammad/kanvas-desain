@@ -481,9 +481,13 @@ export default function App() {
 
       if (mod || e.altKey) return;
 
-      if (k === "v") setDesignTool("select");
-      else if (k === "f") setDesignTool("frame");
-      else if ((e.key === "Backspace" || e.key === "Delete") && designSelection.length > 0) {
+      if (k === "v") {
+        setDesignTool("select");
+        setAnnotateOpen(false);
+      } else if (k === "f") {
+        setDesignTool("frame");
+        setAnnotateOpen(false);
+      } else if ((e.key === "Backspace" || e.key === "Delete") && designSelection.length > 0) {
         e.preventDefault();
         deleteDesignSelection();
       } else if (e.key === "[" && designSelection.length === 1) {
@@ -525,34 +529,45 @@ export default function App() {
     };
   }, [designSelection, designScene, historyPast, historyFuture, canvasMode]);
 
+  /** Creates a blank HTML page from a picked size preset, grouped into the active section if one is selected. */
+  const createBlankHtmlPage = (preset: { name: string; width: number; height: number }, mode: "frame" | "live") => {
+    const dir = activeProject?.dir;
+    if (!dir) return false;
+    const referenceKey = mode === "frame" ? designPageKey : currentKey;
+    const selectedSection =
+      (mode === "frame" ? sectionLayout.laid.find((item) => item.section.id === designSectionId)?.section : undefined) ??
+      sections.find((section) => referenceKey !== null && section.pages.includes(referenceKey));
+    const target = selectedSection
+      ? {
+          section: selectedSection,
+          files: selectedSection.pages.flatMap((key) => {
+            const item = designItems.find((entry) => entry.key === key);
+            return item?.page && !isVariant(item.page) ? [{ file: item.page, html: preview.htmls[item.page] }] : [];
+          }),
+        }
+      : undefined;
+    const made = buildNewPage(preset, target, sections, preview.pages);
+    void writeProjectHtml(dir, made.file, made.html)
+      .then(() => {
+        const key = `page:${made.file}`;
+        setDesignSectionId(null);
+        setDesignSelection([]);
+        if (mode === "frame") {
+          setDesignPageKey(key);
+          setPendingDesignKey(key);
+        } else {
+          setActiveKey(key);
+          setPendingKey(key);
+        }
+        preview.reload();
+      })
+      .catch((error) => window.alert(String(error)));
+    return true;
+  };
+
   /** A size picked in a "+" menu makes a blank page with its tags (section, kind, order, size), in the selected design when it is the same kind. */
   const quickAddDesignFrame = (preset?: { name: string; width: number; height: number }) => {
-    const dir = activeProject?.dir;
-    if (preset && dir) {
-      const selectedSection =
-        sectionLayout.laid.find((item) => item.section.id === designSectionId)?.section ??
-        sections.find((section) => designPageKey !== null && section.pages.includes(designPageKey));
-      const target = selectedSection
-        ? {
-            section: selectedSection,
-            files: selectedSection.pages.flatMap((key) => {
-              const item = designItems.find((entry) => entry.key === key);
-              return item?.page && !isVariant(item.page) ? [{ file: item.page, html: preview.htmls[item.page] }] : [];
-            }),
-          }
-        : undefined;
-      const made = buildNewPage(preset, target, sections, preview.pages);
-      void writeProjectHtml(dir, made.file, made.html)
-        .then(() => {
-          setDesignSectionId(null);
-          setDesignSelection([]);
-          setDesignPageKey(`page:${made.file}`);
-          setPendingDesignKey(`page:${made.file}`);
-          preview.reload();
-        })
-        .catch((error) => window.alert(String(error)));
-      return;
-    }
+    if (preset && createBlankHtmlPage(preset, "frame")) return;
     pushHistory();
     const rightEdge = designScene.frames.reduce(
       (max, f) => Math.max(max, f.x + f.width + 64),
@@ -1585,6 +1600,7 @@ export default function App() {
                 sections={sections}
                 activeKey={designPageKey}
                 thumbs={pageThumbs}
+                onAdd={(size) => createBlankHtmlPage(size, "frame")}
                 onSelect={(key) => {
                   const page = designPlaced.find((item) => item.key === key);
                   setDesignPageKey(key);
@@ -1624,6 +1640,15 @@ export default function App() {
                 fixedSizes={exact}
                 projectDir={activeProject.dir}
                 selectedKey={currentKey}
+                sections={sections}
+                thumbs={pageThumbs}
+                flowEdges={visibleFlowEdges}
+                flowPages={flowPages}
+                flowStarts={frames.store.flowStarts}
+                flowIssues={issuesBySection}
+                onFixFlow={sectionHandlers.onFix}
+                onRebuildFlow={sectionHandlers.onRebuild}
+                onQuickAction={sectionHandlers.onQuickAction}
                 annotateOpen={annotateOpen}
                 onSelect={(key) => {
                   setActiveKey(key);
@@ -1644,6 +1669,7 @@ export default function App() {
                 sections={sections}
                 activeKey={currentKey}
                 thumbs={pageThumbs}
+                onAdd={(size) => createBlankHtmlPage(size, "live")}
                 onSelect={(key) => {
                   setActiveKey(key);
                   setDesignSelection([]);
@@ -1842,6 +1868,7 @@ export default function App() {
           initial={annotateTarget}
           onClose={() => setAnnotateOpen(false)}
           onAttach={handleAnnotateAttach}
+          onPanBy={canvasMode === "frame" ? (dx, dy) => canvas.current?.panBy(dx, dy) : undefined}
         />
       )}
       {presenting !== null && presentedDeck && (

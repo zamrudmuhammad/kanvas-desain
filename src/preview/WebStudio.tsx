@@ -5,6 +5,12 @@ import type { AnnotateTarget } from "../annotate/AnnotateOverlay";
 import { useLang } from "../i18n";
 import { Icon, type IconName } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
+import type { Thumb } from "./pageThumbs";
+import type { FlowEdge, FlowPage } from "../flow/graph";
+import { QUICK_ACTIONS } from "../flow/instructions";
+import { useDismiss } from "../chat/useDismiss";
+import { PagesFlowTree } from "./PagesFlowTree";
+import { PageCardThumb } from "./PageCardThumb";
 import { PageMap } from "./PageMap";
 import { attachInlineTextEditor } from "./inlineTextEdit";
 import { StylesPanel } from "../design-system";
@@ -50,6 +56,15 @@ interface WebStudioProps {
   onReloadPreview: () => void;
   /** The star on an element of the prototype: opens the annotation on it (see AnnotateOverlay). */
   onAnnotateElement?: (target: AnnotateTarget) => void;
+  sections?: { id: string; name: string; pages: string[] }[];
+  thumbs?: Record<string, Thumb>;
+  flowEdges?: FlowEdge[];
+  flowPages?: FlowPage[];
+  flowStarts?: Record<string, string>;
+  flowIssues?: Record<string, number>;
+  onFixFlow?: (sectionId: string) => void;
+  onRebuildFlow?: (sectionId: string) => void;
+  onQuickAction?: (sectionId: string, actionId: string) => void;
   canvasMode?: "frame" | "live";
   onCanvasModeChange?: (mode: "frame" | "live") => void;
 }
@@ -61,6 +76,13 @@ const VIEWPORT_WIDTHS: Record<ViewportMode, string> = {
   /* An iPhone Pro Max screen (440 wide) plus its outline: 10px of bezel and a 2px stroke on each side. */
   mobile: "464px",
 };
+
+const PAGES_ZOOM_STEPS = [
+  { label: "75%", cardW: 132, gridGap: 12, treeGap: 48, treeRowGap: 16 },
+  { label: "100%", cardW: 176, gridGap: 14, treeGap: 64, treeRowGap: 20 },
+  { label: "150%", cardW: 264, gridGap: 18, treeGap: 88, treeRowGap: 28 },
+  { label: "200%", cardW: 352, gridGap: 22, treeGap: 112, treeRowGap: 36 },
+] as const;
 
 const VIEWPORT_OPTIONS: { mode: ViewportMode; label: string; icon: IconName }[] = [
   { mode: "desktop", label: "Desktop", icon: "monitor" },
@@ -83,12 +105,33 @@ export function WebStudio({
   onAddUrl,
   onReloadPreview,
   onAnnotateElement,
+  sections,
+  thumbs,
+  flowEdges = [],
+  flowPages = [],
+  flowStarts,
+  flowIssues = {},
+  onFixFlow,
+  onRebuildFlow,
+  onQuickAction,
   canvasMode = "live",
   onCanvasModeChange,
 }: WebStudioProps) {
   const { tr } = useLang();
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
   const [view, setView] = useState<StudioView>("preview");
+  const [pagesView, setPagesView] = useState<"grid" | "tree">("grid");
+  const [pagesZoomIdx, setPagesZoomIdx] = useState(1);
+  const [liveCardKey, setLiveCardKey] = useState<string | null>(null);
+  const [pagesKept, setPagesKept] = useState(false);
+  useEffect(() => {
+    if (view === "pages") setPagesKept(true);
+    else setLiveCardKey(null);
+  }, [view]);
+  const [quickMenu, setQuickMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const quickMenuRef = useRef<HTMLDivElement>(null);
+  const quickBtnRef = useRef<HTMLElement | null>(null);
+  useDismiss(quickMenu !== null, quickMenuRef, () => setQuickMenu(null), quickBtnRef);
   const [urlDraft, setUrlDraft] = useState("");
   const [proxiedSrc, setProxiedSrc] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -106,35 +149,15 @@ export function WebStudio({
   const pendingState = useRef<string | undefined>(undefined);
   const urlFormRef = useRef<HTMLFormElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
-  const viewTabsRef = useRef<HTMLDivElement>(null);
+  const fullpageRef = useRef<HTMLDivElement>(null);
+  const pagesScrollTopRef = useRef<number>(0);
   const skipBlurCommitRef = useRef(false);
-  const [tabIndicator, setTabIndicator] = useState<{
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  }>({ left: 4, top: 4, width: 0, height: 0 });
 
   useLayoutEffect(() => {
-    const container = viewTabsRef.current;
-    if (!container) return;
-    const sync = () => {
-      const activeBtn = container.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-      if (!activeBtn) return;
-      setTabIndicator({
-        left: activeBtn.offsetLeft,
-        top: activeBtn.offsetTop,
-        width: activeBtn.offsetWidth,
-        height: activeBtn.offsetHeight,
-      });
-    };
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(container);
-    const activeBtn = container.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-    if (activeBtn) ro.observe(activeBtn);
-    return () => ro.disconnect();
-  }, [view, canvasMode, toolbarTarget]);
+    if (view === "pages" && fullpageRef.current) {
+      fullpageRef.current.scrollTop = pagesScrollTopRef.current;
+    }
+  }, [view]);
 
   const pickDropdownItem = (key: string) => {
     skipBlurCommitRef.current = true;
@@ -541,30 +564,298 @@ export function WebStudio({
         );
       };
 
-      return (
-        <div className="ws-panel">
-          <div className="ws-sec-head">
-            <span>{tr("HTML PAGES", "HALAMAN HTML")}</span>
+      const byKey = new Map(htmlPages.map((item) => [item.key, item]));
+      const groupedKeys = new Set<string>();
+      const groups: { id: string; name: string; items: PlacedFrame[] }[] = [];
+      for (const section of sections ?? []) {
+        const items = section.pages.flatMap((key) => {
+          const item = byKey.get(key);
+          if (!item) return [];
+          groupedKeys.add(key);
+          return [item];
+        });
+        if (items.length > 0) groups.push({ id: section.id, name: section.name, items });
+      }
+      const ungrouped = htmlPages.filter((item) => !groupedKeys.has(item.key));
+      if (ungrouped.length > 0) groups.push({ id: "other", name: groups.length > 0 ? tr("Other", "Lainnya") : "", items: ungrouped });
+
+      const openGroupStyle = (group: { id: string; items: PlacedFrame[] }) => {
+        if (fullpageRef.current) pagesScrollTopRef.current = fullpageRef.current.scrollTop;
+        const startKey = flowStarts?.[group.id];
+        const target =
+          (active && group.items.some((item) => item.key === active.key) ? active.key : undefined) ??
+          (startKey && group.items.some((item) => item.key === startKey) ? startKey : undefined) ??
+          group.items[0]?.key;
+        if (target) onSelect(target);
+        setView("styles");
+      };
+
+      const renderGroupActions = (group: { id: string; items: PlacedFrame[] }) => {
+        const groupKeys = new Set(group.items.map((item) => item.key));
+        const edgeCount = flowEdges.filter((edge) => groupKeys.has(edge.from) && groupKeys.has(edge.to) && edge.from !== edge.to).length;
+        const issueCount = flowIssues[group.id] ?? 0;
+        const menuOpen = quickMenu?.id === group.id;
+        return (
+          <>
+            {issueCount > 0 ? (
+              <button
+                type="button"
+                className="ws-group-status warn"
+                onClick={() => onFixFlow?.(group.id)}
+                title={tr("Ask the agent to fix flow issues", "Minta agen perbaiki masalah alur")}
+              >
+                <Icon name="alert" size={11} />
+                <span>{tr(`${issueCount} flow ${issueCount === 1 ? "issue" : "issues"}`, `${issueCount} masalah alur`)}</span>
+              </button>
+            ) : edgeCount > 0 ? (
+              <span className="ws-group-status active">
+                <span className="ws-group-status-dot" aria-hidden="true" />
+                <span>{tr(`Prototype active · ${edgeCount} links`, `Prototipe aktif · ${edgeCount} alur`)}</span>
+              </span>
+            ) : group.items.length > 1 ? (
+              <span className="ws-group-status muted">
+                <span>{tr("No prototype links", "Belum ada alur")}</span>
+              </span>
+            ) : null}
             <button
               type="button"
-              className="ws-mini-btn"
-              onClick={onAddBlank}
-              title={tr("Add HTML page", "Tambah halaman HTML")}
+              className="ws-group-style-btn"
+              onClick={() => openGroupStyle(group)}
             >
-              + HTML
+              <Icon name="sliders" size={11} />
+              <span>Style</span>
             </button>
-          </div>
-          <div className="ws-dir-info" title={projectDir}>
-            <Icon name="folder" size={12} />
-            <span>{shortDir(projectDir)}</span>
-          </div>
-          <div className="ws-pages-list" role="listbox" aria-label={tr("HTML pages", "Daftar halaman HTML")}>
-            {htmlPages.length === 0 ? (
-              <span className="ws-muted">{tr("No HTML pages yet.", "Belum ada halaman HTML.")}</span>
-            ) : (
-              htmlPages.map(renderPageButton)
+            {(onQuickAction || onRebuildFlow) && (
+              <button
+                type="button"
+                className={menuOpen ? "ws-group-style-btn active" : "ws-group-style-btn"}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  quickBtnRef.current = event.currentTarget;
+                  setQuickMenu((open) => (open?.id === group.id ? null : { id: group.id, x: rect.left, y: rect.bottom + 6 }));
+                }}
+              >
+                <Icon name="zap" size={11} />
+                <span>Quick actions</span>
+                <Icon name={menuOpen ? "chevronUp" : "chevronDown"} size={11} />
+              </button>
             )}
+          </>
+        );
+      };
+
+      const zoom = PAGES_ZOOM_STEPS[pagesZoomIdx];
+      const liveHtml = true;
+      const panelStyle = {
+        "--ws-card-w": `${zoom.cardW}px`,
+        "--ws-grid-gap": `${zoom.gridGap}px`,
+        "--ws-tree-gap": `${zoom.treeGap}px`,
+        "--ws-tree-row-gap": `${zoom.treeRowGap}px`,
+      } as React.CSSProperties;
+
+      const renderHtmlCard = (item: PlacedFrame) => {
+        const isLive = item.key === liveCardKey;
+        const isSelected = isLive || (liveCardKey === null && item.key === active?.key);
+        const thumb = thumbs?.[item.key];
+        const fixed = fixedSizes[item.key];
+        const html = item.page ? htmls[item.page] : undefined;
+        const dev = deviceFromHtml(html);
+        const w = Math.round(fixed?.width ?? thumb?.width ?? dev?.width ?? item.width);
+        const h = Math.round(fixed?.height ?? thumb?.height ?? item.height);
+        const title = labelOf(item);
+        return (
+          <div
+            key={item.key}
+            role="option"
+            aria-selected={isSelected}
+            className={isLive ? "ws-page-card active live" : isSelected ? "ws-page-card active" : "ws-page-card"}
+            onClick={(event) => {
+              event.stopPropagation();
+              setLiveCardKey(item.key);
+              onSelect(item.key);
+            }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              onSelect(item.key);
+              setView("preview");
+            }}
+          >
+            <PageCardThumb
+              html={html}
+              thumb={thumb}
+              width={w}
+              height={h}
+              liveHtml={liveHtml}
+              interactive={isLive}
+            />
+            <span className="ws-page-card-foot">
+              <span className="ws-page-card-name">{title.replace(/\.html?$/i, "")}</span>
+              <span className="ws-page-card-size">{`${w}×${h}`}</span>
+            </span>
           </div>
+        );
+      };
+
+      return (
+        <div className="ws-panel ws-pages-panel" style={panelStyle} onClick={() => setLiveCardKey(null)}>
+          <div className="ws-sec-head">
+            <div className="ws-pages-head-left">
+              <span>{tr("HTML PAGES", "HALAMAN HTML")}</span>
+              <span className="ws-dir-pill" title={projectDir}>
+                <Icon name="folder" size={12} />
+                <span>{shortDir(projectDir)}</span>
+              </span>
+            </div>
+            <div className="ws-pages-head-right">
+              <div className="ws-pages-zoom" role="group" aria-label={tr("Page zoom", "Zoom halaman")}>
+                <button
+                  type="button"
+                  className="ws-pages-zoom-btn"
+                  disabled={pagesZoomIdx === 0}
+                  onClick={() => setPagesZoomIdx((i) => Math.max(0, i - 1))}
+                  aria-label={tr("Zoom out", "Perkecil")}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="ws-pages-zoom-val"
+                  onClick={() => setPagesZoomIdx(1)}
+                  title={tr("Reset to 100%", "Reset ke 100%")}
+                >
+                  {zoom.label}
+                </button>
+                <button
+                  type="button"
+                  className="ws-pages-zoom-btn"
+                  disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
+                  onClick={() => setPagesZoomIdx((i) => Math.min(PAGES_ZOOM_STEPS.length - 1, i + 1))}
+                  aria-label={tr("Zoom in", "Perbesar")}
+                >
+                  +
+                </button>
+              </div>
+              <div className="ws-pages-view-toggle" role="tablist" aria-label={tr("Pages view", "Tampilan halaman")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={pagesView === "grid"}
+                  className={pagesView === "grid" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
+                  onClick={() => setPagesView("grid")}
+                >
+                  <Icon name="layout" size={12} />
+                  <span>Grid</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={pagesView === "tree"}
+                  className={pagesView === "tree" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
+                  onClick={() => setPagesView("tree")}
+                >
+                  <Icon name="play" size={11} />
+                  <span>Tree</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                className="ws-mini-btn"
+                onClick={onAddBlank}
+                title={tr("Add HTML page", "Tambah halaman HTML")}
+              >
+                + HTML
+              </button>
+            </div>
+          </div>
+          {htmlPages.length === 0 ? (
+            <span className="ws-muted">{tr("No HTML pages yet.", "Belum ada halaman HTML.")}</span>
+          ) : pagesView === "tree" ? (
+            <PagesFlowTree
+              groups={groups}
+              edges={flowEdges}
+              flowPages={flowPages}
+              flowStarts={flowStarts}
+              activeKey={active?.key ?? null}
+              liveCardKey={liveCardKey}
+              thumbs={thumbs}
+              fixedSizes={fixedSizes}
+              htmls={htmls}
+              liveHtml={liveHtml}
+              onStyle={openGroupStyle}
+              renderGroupActions={renderGroupActions}
+              onSelect={(key) => {
+                setLiveCardKey(key);
+                onSelect(key);
+              }}
+              onOpen={(key) => {
+                onSelect(key);
+                setView("preview");
+              }}
+            />
+          ) : (
+            <div className="ws-pages-groups" role="listbox" aria-label={tr("HTML pages", "Daftar halaman HTML")}>
+              {groups.map((group) => (
+                <section key={group.id} className="ws-pages-group">
+                  {group.name && (
+                    <div className="ws-pages-group-head">
+                      <span className="ws-pages-group-title">{group.name}</span>
+                      <span className="ws-pages-group-count">{group.items.length}</span>
+                      {renderGroupActions(group)}
+                    </div>
+                  )}
+                  <div className="ws-pages-grid">{group.items.map(renderHtmlCard)}</div>
+                </section>
+              ))}
+            </div>
+          )}
+          {quickMenu &&
+            createPortal(
+              <div ref={quickMenuRef} className="sec-menu" role="menu" style={{ left: quickMenu.x, top: quickMenu.y }}>
+                {onRebuildFlow && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sec-menu-item"
+                    onClick={() => {
+                      const id = quickMenu.id;
+                      setQuickMenu(null);
+                      onRebuildFlow(id);
+                    }}
+                  >
+                    <span className="sec-menu-label">
+                      <Icon name="sparkle" size={13} />
+                      <span>Rebuild prototype</span>
+                    </span>
+                    <span className="sec-menu-hint">Rebuild the prototype with the agent</span>
+                  </button>
+                )}
+                {onQuickAction &&
+                  QUICK_ACTIONS.map((action) => (
+                    <button
+                      key={action.id}
+                      type="button"
+                      role="menuitem"
+                      className="sec-menu-item"
+                      onClick={() => {
+                        const id = quickMenu.id;
+                        setQuickMenu(null);
+                        onQuickAction(id, action.id);
+                      }}
+                    >
+                      <span className="sec-menu-label">
+                        <Icon name="sparkle" size={13} />
+                        <span>{action.label}</span>
+                      </span>
+                      <span className="sec-menu-hint">{action.hint}</span>
+                    </button>
+                  ))}
+              </div>,
+              document.body,
+            )}
+
+          <div className="ws-pages-divider" />
 
           <div className="ws-sec-head">
             <span>{tr("LIVE DOMAIN / DEV SERVER", "LIVE DOMAIN / DEV SERVER")}</span>
@@ -599,6 +890,7 @@ export function WebStudio({
           canEdit={active?.kind === "design" && activeHtml !== undefined}
           onChangeHtml={(next) => void commitHtmlUpdate(next)}
           projectDir={projectDir}
+          onBack={() => setView("pages")}
         />
       );
     }
@@ -632,24 +924,12 @@ export function WebStudio({
         <header className={annotateOpen ? "ws-topbar annotating" : "ws-topbar"} data-tauri-drag-region>
           <div className="ws-left-actions" data-tauri-drag-region>
             <div
-              ref={viewTabsRef}
               className="ws-view-tabs"
               data-design={canvasMode === "frame" ? "1" : undefined}
               role="tablist"
               aria-label={tr("Studio view", "Tampilan studio")}
               data-tauri-drag-region
             >
-              {tabIndicator.width > 0 && (
-                <span
-                  className="ws-view-indicator"
-                  aria-hidden="true"
-                  style={{
-                    width: tabIndicator.width,
-                    height: tabIndicator.height,
-                    transform: `translate(${tabIndicator.left}px, ${tabIndicator.top}px)`,
-                  }}
-                />
-              )}
               {onCanvasModeChange && (
                 <button
                   type="button"
@@ -679,26 +959,34 @@ export function WebStudio({
                 <Icon name="play" size={14} />
                 <span>Prototype</span>
               </button>
-              {STUDIO_TABS.map(({ id, label, icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="tab"
-                  aria-selected={canvasMode !== "frame" && view === id}
-                  className={
-                    canvasMode !== "frame" && view === id ? "ws-view-btn ws-view-icon active" : "ws-view-btn ws-view-icon"
-                  }
-                  onClick={() => {
-                    const alreadyLive = canvasMode !== "frame";
-                    onCanvasModeChange?.("live");
-                    setView((prev) => (alreadyLive && prev === id ? "preview" : id));
-                  }}
-                  data-tooltip={label}
-                  aria-label={label}
-                >
-                  <Icon name={icon} size={14} />
-                </button>
-              ))}
+              {STUDIO_TABS.map(({ id, label, icon }) => {
+                const showLabel = id === "pages";
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={canvasMode !== "frame" && view === id}
+                    className={[
+                      "ws-view-btn",
+                      showLabel ? "" : "ws-view-icon",
+                      canvasMode !== "frame" && view === id ? "active" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onClick={() => {
+                      const alreadyLive = canvasMode !== "frame";
+                      onCanvasModeChange?.("live");
+                      setView((prev) => (alreadyLive && prev === id ? "preview" : id));
+                    }}
+                    data-tooltip={showLabel ? undefined : label}
+                    aria-label={label}
+                  >
+                    <Icon name={icon} size={14} />
+                    {showLabel && <span>{label}</span>}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -998,7 +1286,7 @@ export function WebStudio({
             toolbarTarget,
           )}
 
-        {view === "preview" ? (
+        {view === "preview" && (
           <div className="ws-stage" ref={setStageEl}>
             <div
               className={urlMenuOpen ? "ws-stage-blur open" : "ws-stage-blur"}
@@ -1130,15 +1418,19 @@ export function WebStudio({
               </div>
             )}
           </div>
-        ) : (
+        )}
+        {(view === "pages" || pagesKept) && (
+          <div ref={fullpageRef} className="ws-fullpage" hidden={view !== "pages"}>
+            <div className="ws-fullpage-inner ws-fullpage-wide">{renderInspectorContent("pages")}</div>
+          </div>
+        )}
+        {(view === "styles" || view === "code") && (
           <div className="ws-fullpage">
             <div
               className={
                 view === "code"
                   ? "ws-fullpage-inner ws-fullpage-code"
-                  : view === "styles"
-                    ? "ws-fullpage-inner ws-fullpage-wide"
-                    : "ws-fullpage-inner"
+                  : "ws-fullpage-inner ws-fullpage-wide"
               }
             >
               {renderInspectorContent(view)}
