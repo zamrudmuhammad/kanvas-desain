@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 interface ChatResizerProps {
   width: number;
@@ -25,8 +25,20 @@ export function ChatResizer({
   const drag = useRef<{ x: number; width: number } | null>(null);
   const clamp = (value: number) => Math.round(Math.min(limit(), Math.max(min, value)));
 
+  const setSelecting = (locked: boolean) => {
+    const val = locked ? "none" : "";
+    document.body.style.userSelect = val;
+    document.body.style.webkitUserSelect = val;
+    document.body.style.cursor = locked ? "col-resize" : "";
+  };
+
+  useEffect(() => () => setSelecting(false), []);
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
     drag.current = { x: event.clientX, width };
+    setSelecting(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
@@ -38,7 +50,9 @@ export function ChatResizer({
   };
 
   const endDrag = () => {
+    if (!drag.current) return;
     drag.current = null;
+    setSelecting(false);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
