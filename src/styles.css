@@ -9339,6 +9339,7 @@ body:has(.canvas.moving) .design-composer-tray {
 }
 
 .set-switch {
+  display: flex;
   flex: none;
   padding: 0;
   border: 0;
