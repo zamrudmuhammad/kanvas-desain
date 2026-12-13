@@ -1,5 +1,7 @@
 :root {
   --rail-w: 84px;
+  /* Links and file references in the chat: a softer blue than the accent. */
+  --link-soft: #5a7dc8;
   /* The app's one typeface: SF Pro, the system font (-apple-system on macOS). */
   --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --radius-panel: 20px;
@@ -904,8 +906,8 @@ button:disabled {
 }
 
 .chat-foot {
-  /* The same gutter as the messages above it, so the composer's edges line up with the text. */
-  padding: 8px 36px 10px;
+  /* The same gutter as the messages above it, so the composer's edges line up with the text; room below it too. */
+  padding: 8px 36px 18px;
 }
 
 .chat-project-bar {
@@ -1091,12 +1093,12 @@ button:disabled {
 .msg-assistant {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 12px;
 }
 
 .msg-assistant p {
   margin: 0;
-  line-height: 1.6;
+  line-height: 1.7;
   white-space: pre-wrap;
 }
 
@@ -5285,9 +5287,9 @@ html[data-theme="dark"] .ws-stage-blur {
 .md-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.7;
   color: var(--text);
 }
 
@@ -5399,7 +5401,7 @@ html[data-theme="dark"] .ws-stage-blur {
   font-weight: 500;
   line-height: 1.4;
   vertical-align: baseline;
-  color: color-mix(in srgb, var(--tab-blue, #2563eb) 72%, #334155);
+  color: var(--link-soft);
 }
 
 .md-file-chip:hover .md-file-chip-label {
@@ -5422,7 +5424,7 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .md-file-chip-label {
-  color: color-mix(in srgb, var(--tab-blue, #2563eb) 72%, #334155);
+  color: var(--link-soft);
 }
 
 /* Table card (Paseo Zamrud style) */
@@ -5492,7 +5494,7 @@ html[data-theme="dark"] .ws-stage-blur {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: color-mix(in srgb, var(--tab-blue, #2563eb) 72%, #334155);
+  color: var(--link-soft);
   font-weight: 500;
   text-decoration: none;
 }
