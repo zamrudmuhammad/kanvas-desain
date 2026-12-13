@@ -443,7 +443,7 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
       hoverLabel.style.padding = "2px 7px";
       hoverLabel.style.background = "#2358d6";
       hoverLabel.style.color = "#ffffff";
-      hoverLabel.style.font = '600 10px/14px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      hoverLabel.style.font = '600 10px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
       hoverLabel.style.letterSpacing = "0.02em";
       hoverLabel.style.whiteSpace = "nowrap";
       hoverLabel.style.pointerEvents = "auto";
@@ -487,7 +487,7 @@ export function attachInlineTextEditor(doc: Document, opts: InlineTextEditorOpti
       hoverAiBtn.style.border = "0";
       hoverAiBtn.style.background = "#2358d6";
       hoverAiBtn.style.color = "#ffffff";
-      hoverAiBtn.style.font = '600 10px/14px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      hoverAiBtn.style.font = '600 10px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
       hoverAiBtn.style.pointerEvents = "auto";
       hoverAiBtn.style.cursor = "pointer";
       hoverAiBtn.innerHTML =
