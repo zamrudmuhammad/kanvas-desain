@@ -981,8 +981,8 @@ export default function App() {
     return { section: item.section, slides };
   }, [presenting, sectionLayout, designPlaced, preview.htmls]);
 
-  /** The gap adjuster is under every design. */
-  const gapShownFor = useMemo(() => sections.map((section) => section.id), [sections]);
+  /** The gap adjuster shows only under the selected design: it opens when the design's name is clicked. */
+  const gapShownFor = useMemo(() => (designSectionId ? [designSectionId] : []), [designSectionId]);
 
   const sectionHandlers = {
     onSelect: (id: string) => {
