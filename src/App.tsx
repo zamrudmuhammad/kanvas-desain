@@ -1415,6 +1415,7 @@ export default function App() {
             {/* The Design canvas stays mounted (hidden) once it has been opened, so coming back from Live Web or Repo finds its pictures, camera and selection as they were. */}
             {(canvasMode === "frame" || designKept) && (
               <div className="mode-keep" hidden={activeProjectView !== "concepts" || canvasMode !== "frame"}>
+              <div className="design-column">
               <Canvas
                 ref={canvas}
                 active={activeProjectView === "concepts" && canvasMode === "frame"}
@@ -1599,6 +1600,7 @@ export default function App() {
                 />
               </Canvas>
               <PageRail
+                row
                 pages={designPlaced.filter((item) => !isVariant(item.page))}
                 sections={sections}
                 activeKey={designPageKey}
@@ -1610,6 +1612,7 @@ export default function App() {
                   if (page) canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
                 }}
               />
+              </div>
               </div>
             )}
             {(activeProjectView === "concepts" || liveKept) && (

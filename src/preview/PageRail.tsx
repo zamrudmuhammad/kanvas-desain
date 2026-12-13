@@ -18,13 +18,15 @@ interface PageRailProps {
   activeKey: string | null;
   thumbs: Record<string, Thumb>;
   onSelect: (key: string) => void;
+  /** A single row under the canvas (Design mode), instead of a column down its edge. */
+  row?: boolean;
 }
 
 /**
  * The pages of the project down the right edge, each as the picture of the page itself. There is no panel behind them: the
  * thumbnails sit straight on the canvas, with only a hairline and a soft shadow to set them off.
  */
-export function PageRail({ pages, sections, activeKey, thumbs, onSelect }: PageRailProps) {
+export function PageRail({ pages, sections, activeKey, thumbs, onSelect, row = false }: PageRailProps) {
   if (pages.length === 0) return null;
   const byKey = new Map(pages.map((page) => [page.key, page]));
   const groups = (sections ?? [])
@@ -32,10 +34,11 @@ export function PageRail({ pages, sections, activeKey, thumbs, onSelect }: PageR
     .filter((group) => group.items.length > 0);
   if (groups.length === 0) groups.push({ id: "all", name: "", items: pages });
   return (
-    <nav className="page-rail" aria-label="Pages">
+    <nav className={row ? "page-rail row" : "page-rail"} aria-label="Pages">
       {groups.map((group) => (
         <div key={group.id} className="pr-group">
           {group.name && groups.length > 1 && <span className="pr-section">{group.name}</span>}
+          <div className="pr-row">
           {group.items.map((item) => {
         const thumb = thumbs[item.key];
         const name = item.page ?? "";
@@ -55,6 +58,7 @@ export function PageRail({ pages, sections, activeKey, thumbs, onSelect }: PageR
           </button>
         );
       })}
+          </div>
         </div>
       ))}
     </nav>
