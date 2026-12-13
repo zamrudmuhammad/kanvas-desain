@@ -2,6 +2,9 @@
   --rail-w: 84px;
   /* Links and file references in the chat: a softer blue than the accent. */
   --link-soft: #5a7dc8;
+  /* Chat messages only; Settings > Appearance overrides these on the root element. */
+  --chat-font: var(--font);
+  --chat-size: 13.5px;
   /* The app's one typeface: SF Pro, the system font (-apple-system on macOS). */
   --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   --radius-panel: 20px;
@@ -1086,6 +1089,9 @@ button:disabled {
   padding: 9px 14px;
   border-radius: 18px;
   background: var(--bubble);
+  font-family: var(--chat-font);
+  font-size: var(--chat-size);
+  color: color-mix(in srgb, var(--text) 84%, var(--surface));
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -1822,7 +1828,7 @@ button:disabled {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
-/* Account popover */
+/* Popover */
 
 .popover {
   position: absolute;
@@ -1835,65 +1841,6 @@ button:disabled {
   border: 1px solid var(--border);
   border-radius: var(--radius-panel);
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.16);
-}
-
-.account-email {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.account-org {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.org-mark {
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  background: linear-gradient(135deg, #6ee7c4, #3bc2c0);
-}
-
-.account-org strong {
-  display: block;
-  font-size: 14px;
-}
-
-.account-org span {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.account-section {
-  padding: 12px 16px 14px;
-}
-
-.account-section + .account-section {
-  border-top: 1px solid var(--border);
-}
-
-.section-label {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.account-section .segmented {
-  display: flex;
-  width: 100%;
-}
-
-.account-section .segmented button {
-  flex: 1;
-  justify-content: center;
 }
 
 .install-block {
@@ -5288,9 +5235,10 @@ html[data-theme="dark"] .ws-stage-blur {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  font-size: 13.5px;
+  font-family: var(--chat-font);
+  font-size: var(--chat-size);
   line-height: 1.7;
-  color: var(--text);
+  color: color-mix(in srgb, var(--text) 84%, var(--surface));
 }
 
 .md-p {
@@ -5397,7 +5345,7 @@ html[data-theme="dark"] .ws-stage-blur {
   gap: 4px;
   padding: 0;
   margin: 0 2px;
-  font-size: 13px;
+  font-size: 0.96em;
   font-weight: 500;
   line-height: 1.4;
   vertical-align: baseline;
@@ -9156,23 +9104,6 @@ body:has(.canvas.moving) .design-composer-tray {
   flex: 1;
 }
 
-/* Account menu: a general switch (the FPS counter). */
-.account-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
 .switch-track {
   position: relative;
   flex: none;
@@ -9201,4 +9132,220 @@ body:has(.canvas.moving) .design-composer-tray {
 
 .switch-track[data-on="true"] .switch-knob {
   transform: translateX(14px);
+}
+
+/* "Worked for" line: one per finished run, under the user message and above the reply. */
+.worked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.worked-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.worked-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.worked-toggle:disabled {
+  cursor: default;
+}
+
+.worked-chevron {
+  display: inline-flex;
+  transition: transform 0.15s ease;
+}
+
+.worked-toggle[aria-expanded="false"] .worked-chevron {
+  transform: rotate(-90deg);
+}
+
+.worked-steps {
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.worked-rule {
+  height: 1px;
+  background: color-mix(in srgb, var(--text) 14%, var(--surface));
+}
+
+/* Settings dialog: a sidebar of sections and, on the right, cards of rows (label and hint on the left, control on the right). */
+.dialog.settings-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, calc(100vw - 48px));
+  height: min(600px, calc(100vh - 48px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.set-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 52px;
+  padding: 0 12px 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.set-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.set-crumb strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.set-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.set-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 200px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--border);
+}
+
+.set-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.set-nav button:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.set-nav button[aria-current="true"] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  font-weight: 600;
+}
+
+.set-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 22px 28px 28px;
+  overflow-y: auto;
+}
+
+.set-group {
+  margin: 8px 0 -4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.set-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.set-card > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.set-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.set-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.set-row-hint {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.set-row-control {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+}
+
+.set-select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.set-preview {
+  padding: 16px 18px;
+  color: color-mix(in srgb, var(--text) 84%, var(--surface));
+  line-height: 1.6;
+}
+
+.set-switch {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.set-cli {
+  padding: 14px 16px;
 }

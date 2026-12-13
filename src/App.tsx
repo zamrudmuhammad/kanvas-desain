@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { claudeStatus, gitWorktreeAdd, gitWorktreeRemove, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus } from "./agent";
-import { AccountMenu, type ThemeChoice } from "./account/AccountMenu";
+import { SettingsDialog, type ThemeChoice } from "./settings/SettingsDialog";
 import { AnnotateOverlay, type AnnotateResult, type AnnotateTarget } from "./annotate/AnnotateOverlay";
 import { ChatPane, type SessionItem } from "./chat/ChatPane";
 import { type AnnotateTag, type SelectedFrameInfo } from "./chat/Composer";
@@ -1827,7 +1827,7 @@ export default function App() {
         />
       )}
       {accountOpen && (
-        <AccountMenu
+        <SettingsDialog
           status={status}
           theme={theme}
           onTheme={setTheme}

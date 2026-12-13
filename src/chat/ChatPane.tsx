@@ -9,6 +9,7 @@ import { Composer, type AnnotateTag, type SelectedFrameInfo } from "./Composer";
 import { Message, Notice } from "./Message";
 import { QuestionDock } from "./QuestionDock";
 import { ThinkingStrip } from "./ThinkingStrip";
+import { WorkedRow } from "./WorkedRow";
 import { displayChatTitle, type ChatState, type QuestionsItem } from "./model";
 import type { QueuedMessage } from "../workspace/useWorkspace";
 import type { UsageStats } from "./usage";
@@ -541,15 +542,15 @@ export function ChatPane(props: ChatPaneProps) {
               <div key={item.id} data-turn-id={item.id} className="chat-turn-anchor">
                 <Message item={item} />
               </div>
+            ) : item.kind === "worked" ? (
+              <WorkedRow key={item.id} startedAt={item.startedAt} endedAt={item.at} steps={item.steps} />
             ) : (
               <Message key={item.id} item={item} onRetry={onRetry} />
             ),
           )
         )}
 
-        {!history && (running || chat.steps.length > 0) && (
-          <ThinkingStrip steps={chat.steps} running={running} />
-        )}
+        {!history && running && <ThinkingStrip steps={chat.steps} />}
 
         {!history && queued.length > 0 && (() => {
           const COLLAPSE_LIMIT = 3;

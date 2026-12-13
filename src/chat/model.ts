@@ -29,6 +29,8 @@ export type ChatItem =
   | (ItemBase & { kind: "user"; text: string })
   | (ItemBase & { kind: "assistant"; text: string })
   | (ItemBase & { kind: "notice"; tone: "error" | "info"; text: string; retryable?: boolean })
+  /** The "Worked for" line a finished run leaves under its message; `at` is when the run ended. */
+  | (ItemBase & { kind: "worked"; startedAt: number; steps: Step[] })
   | (ItemBase & {
       kind: "questions";
       questions: Question[];
@@ -43,6 +45,8 @@ export interface ChatState {
   items: ChatItem[];
   steps: Step[];
   runId: string | null;
+  /** When the current run started. Optional so chats saved before it existed still load. */
+  startedAt?: number | null;
   seq: number;
 }
 
@@ -86,6 +90,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...next,
         runId: action.runId,
+        startedAt: action.at,
         steps: [],
         title: hasUser ? state.title : titleFrom(action.text),
       };
@@ -96,7 +101,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         : state;
     case "done": {
       if (action.runId !== state.runId) return state;
-      const next = { ...state, runId: null };
+      const next = finishRun(state, action.at);
       if (action.ok) return next;
       return append(next, (id) => ({
         kind: "notice",
@@ -109,7 +114,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
     case "cancel": {
       if (action.runId !== state.runId) return state;
-      return append({ ...state, runId: null }, (id) => ({
+      return append(finishRun(state, action.at), (id) => ({
         kind: "notice",
         id,
         at: action.at,
@@ -149,6 +154,22 @@ function append(state: ChatState, make: (id: string) => ChatItem): ChatState {
 function addStep(state: ChatState, label: string): ChatState {
   const seq = state.seq + 1;
   return { ...state, seq, steps: [...state.steps, { id: `s${seq}`, label }] };
+}
+
+/** Ends the current run. Its "worked" line goes right under the user message that started it. */
+function finishRun(state: ChatState, at: number): ChatState {
+  const seq = state.seq + 1;
+  let start = -1;
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    if (state.items[i].kind === "user") {
+      start = i;
+      break;
+    }
+  }
+  const startedAt = state.startedAt ?? (start >= 0 ? state.items[start].at : at);
+  const items = [...state.items];
+  items.splice(start + 1, 0, { kind: "worked", id: `m${seq}`, at, startedAt, steps: state.steps });
+  return { ...state, seq, items, runId: null, startedAt: null, steps: [] };
 }
 
 function updateQuestions(

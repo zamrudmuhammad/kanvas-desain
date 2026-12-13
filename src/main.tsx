@@ -3,10 +3,11 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { LangProvider } from "./i18n";
 import { installMotionFocus } from "./preview/motion";
-import "@fontsource/figtree/700.css";
+import { applyChatType } from "./settings/chatType";
 import "./styles.css";
 
 installMotionFocus();
+applyChatType();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
