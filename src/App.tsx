@@ -41,7 +41,6 @@ import { setAssetRoot } from "./preview/assetInline";
 import { useAssetStamps } from "./preview/assetStamps";
 import { WebStudio } from "./preview/WebStudio";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
-import { DesignDock } from "./design/DesignDock";
 import { DesignToolbar } from "./design/DesignToolbar";
 import { extractStreamingDesignEdit, extractStreamingDesignScene } from "./design/streamParser";
 import {
@@ -1562,23 +1561,6 @@ export default function App() {
                     />
                   </>
                 }
-                renderBottom={() => (
-                  <DesignDock
-                    frames={designScene.frames}
-                    selection={designSelection}
-                    onSelectFrame={(frame) => {
-                      setDesignSelection([{ kind: "frame", frameId: frame.id }]);
-                      setDesignTool("select");
-                      canvas.current?.focus({
-                        x: frame.x,
-                        y: frame.y,
-                        width: frame.width,
-                        height: frame.height,
-                      });
-                    }}
-                    onAddFrame={quickAddDesignFrame}
-                  />
-                )}
               >
                 <DesignPages
                   items={designPlaced}
