@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { canFollow, followTransform, OVERSCAN, SETTLE_MS } from "../preview/overscan";
+import { MOVE_EVENT } from "../preview/DesignPages";
 import type { PageCamera } from "../preview/pageEngine";
 
 export interface View {
@@ -16,6 +17,7 @@ export interface View {
 export function useCameraLayer<T extends HTMLElement | SVGSVGElement>(
   camera: PageCamera,
   draw: (view: View, room: { x: number; y: number }, size: { width: number; height: number }) => void,
+  listenPageMove = false,
 ): RefObject<T | null> {
   const box = useRef<T>(null);
   const size = useRef({ width: 0, height: 0 });
@@ -53,12 +55,14 @@ export function useCameraLayer<T extends HTMLElement | SVGSVGElement>(
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(place, SETTLE_MS);
     });
+    if (listenPageMove) window.addEventListener(MOVE_EVENT, place);
     return () => {
       observer.disconnect();
       off();
       window.clearTimeout(timer.current);
+      if (listenPageMove) window.removeEventListener(MOVE_EVENT, place);
     };
-  }, [camera, place]);
+  }, [camera, place, listenPageMove]);
 
   // After every render, so what changed (a selection, a moved page) is drawn.
   useLayoutEffect(() => {

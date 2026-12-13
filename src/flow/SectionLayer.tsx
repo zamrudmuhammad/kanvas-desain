@@ -4,6 +4,7 @@ import { useDismiss } from "../chat/useDismiss";
 import { QUICK_ACTIONS } from "./instructions";
 import { Icon, type IconName } from "../icons";
 import type { PageCamera } from "../preview/pageEngine";
+import { MOVE_EVENT } from "../preview/DesignPages";
 import type { LaidSection } from "./sections";
 import { PRESENTABLE, type SectionKind } from "./meta";
 import { useCameraLayer, type View } from "./useCameraLayer";
@@ -86,7 +87,15 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLElement | null>(null);
   useDismiss(menu !== null, menuRef, () => setMenu(null), buttonRef);
-  const drag = useRef<{ id: string; x: number; y: number; scale: number; el: HTMLElement } | null>(null);
+  const drag = useRef<{
+    id: string;
+    x: number;
+    y: number;
+    scale: number;
+    moved: boolean;
+    secEls: HTMLElement[];
+    pages: Array<{ el: HTMLElement; fx: number; fy: number }>;
+  } | null>(null);
   const stickyTimer = useRef<number>(0);
   const stickyTargets = useRef<Map<HTMLElement, string>>(new Map());
 
@@ -181,24 +190,72 @@ export function SectionLayer({ part, sections, camera, selectedId, issues, onSel
                   onPointerDown={(event) => {
                     if (event.button !== 0) return;
                     event.stopPropagation();
-                    const el = (event.currentTarget.closest("[data-sec]") as HTMLElement) ?? event.currentTarget;
                     event.currentTarget.setPointerCapture(event.pointerId);
-                    drag.current = { id: section.id, x: event.clientX, y: event.clientY, scale: camera.latest.current.scale, el };
+                    const secEls = Array.from(document.querySelectorAll<HTMLElement>(`[data-sec="${CSS.escape(section.id)}"]`));
+                    const world = document.querySelector(".canvas-world");
+                    const pages = section.pages.flatMap((key) => {
+                      const pageEl = world?.querySelector<HTMLElement>(`.design-page[data-key="${CSS.escape(key)}"]`);
+                      if (!pageEl) return [];
+                      const fx = parseFloat(pageEl.style.getPropertyValue("--fx")) || 0;
+                      const fy = parseFloat(pageEl.style.getPropertyValue("--fy")) || 0;
+                      return [{ el: pageEl, fx, fy }];
+                    });
+                    drag.current = {
+                      id: section.id,
+                      x: event.clientX,
+                      y: event.clientY,
+                      scale: camera.latest.current.scale || 1,
+                      moved: false,
+                      secEls,
+                      pages,
+                    };
                     onSelect(section.id);
                   }}
                   onPointerMove={(event) => {
                     const state = drag.current;
                     if (!state || event.buttons !== 1) return;
-                    state.el.style.translate = `${event.clientX - state.x}px ${event.clientY - state.y}px`;
+                    const screenDx = event.clientX - state.x;
+                    const screenDy = event.clientY - state.y;
+                    if (!state.moved && Math.abs(screenDx) + Math.abs(screenDy) <= 3) return;
+                    state.moved = true;
+                    for (const secEl of state.secEls) {
+                      secEl.style.translate = `${screenDx}px ${screenDy}px`;
+                    }
+                    const dx = screenDx / state.scale;
+                    const dy = screenDy / state.scale;
+                    for (const page of state.pages) {
+                      page.el.style.setProperty("--fx", `${page.fx + dx}px`);
+                      page.el.style.setProperty("--fy", `${page.fy + dy}px`);
+                    }
+                    if (state.pages.length > 0) window.dispatchEvent(new Event(MOVE_EVENT));
                   }}
                   onPointerUp={(event) => {
                     const state = drag.current;
                     drag.current = null;
                     if (!state) return;
-                    state.el.style.translate = "";
-                    const dx = (event.clientX - state.x) / state.scale;
-                    const dy = (event.clientY - state.y) / state.scale;
-                    if (Math.abs(dx) + Math.abs(dy) > 3 / state.scale) onMove(state.id, dx, dy);
+                    for (const secEl of state.secEls) {
+                      secEl.style.translate = "";
+                    }
+                    if (state.moved) {
+                      const dx = (event.clientX - state.x) / state.scale;
+                      const dy = (event.clientY - state.y) / state.scale;
+                      onMove(state.id, dx, dy);
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    const state = drag.current;
+                    drag.current = null;
+                    if (!state) return;
+                    for (const secEl of state.secEls) {
+                      secEl.style.translate = "";
+                    }
+                    if (state.moved) {
+                      for (const page of state.pages) {
+                        page.el.style.setProperty("--fx", `${page.fx}px`);
+                        page.el.style.setProperty("--fy", `${page.fy}px`);
+                      }
+                      if (state.pages.length > 0) window.dispatchEvent(new Event(MOVE_EVENT));
+                    }
                   }}
                 >
                   <Icon name={KIND_ICON[section.kind]} size={14} />

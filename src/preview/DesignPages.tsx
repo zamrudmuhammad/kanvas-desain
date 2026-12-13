@@ -12,7 +12,7 @@ import { pagesMode, pageStatusOf, pageStatusVersion, subscribePageStatus } from 
 import type { PlacedFrame } from "./frames";
 
 /** Fired while a frame is dragged or resized, so the screen-space labels follow it. */
-const MOVE_EVENT = "design-page-move";
+export const MOVE_EVENT = "design-page-move";
 
 
 export { FRAME_PAD, FRAME_BAR };

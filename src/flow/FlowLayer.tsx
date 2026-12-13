@@ -60,46 +60,66 @@ function curve(edge: FlowEdge, from: Box, to: Box): { p: [number, number][]; sta
  * selected page, so the canvas stays readable. It follows the camera like the other layers.
  */
 export function FlowLayer({ part, edges, pages, camera, selectedKey, selectedSectionId }: FlowLayerProps) {
-  const svg = useCameraLayer<SVGSVGElement>(camera, (view: View, room) => {
-    const layer = svg.current;
-    if (!layer) return;
-    const z = view.scale;
-    const byKey = new Map(pages.map((page) => [page.key, outer(page)]));
-    const sx = (x: number) => view.x + x * z;
-    const sy = (y: number) => view.y + y * z;
-    const width = layer.clientWidth;
-    const height = layer.clientHeight;
-    const parts: string[] = [
-      `<defs>
+  const svg = useCameraLayer<SVGSVGElement>(
+    camera,
+    (view: View, room) => {
+      const layer = svg.current;
+      if (!layer) return;
+      const z = view.scale;
+      const world = document.querySelector(".canvas-world");
+      const deltaByKey = new Map<string, { dx: number; dy: number }>();
+      const byKey = new Map(
+        pages.map((page) => {
+          const frame = world?.querySelector<HTMLElement>(`.design-page[data-key="${CSS.escape(page.key)}"]`);
+          const liveX = frame ? parseFloat(frame.style.getPropertyValue("--fx")) : NaN;
+          const liveY = frame ? parseFloat(frame.style.getPropertyValue("--fy")) : NaN;
+          const dx = Number.isFinite(liveX) ? liveX - page.x : 0;
+          const dy = Number.isFinite(liveY) ? liveY - page.y : 0;
+          if (dx !== 0 || dy !== 0) deltaByKey.set(page.key, { dx, dy });
+          return [page.key, outer({ ...page, x: page.x + dx, y: page.y + dy })];
+        }),
+      );
+      const sx = (x: number) => view.x + x * z;
+      const sy = (y: number) => view.y + y * z;
+      const width = layer.clientWidth;
+      const height = layer.clientHeight;
+      const parts: string[] = [
+        `<defs>
         <marker id="fl-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4z" fill="${ACCENT}"/></marker>
         <marker id="fl-head-faint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1l8 4-8 4z" fill="${ACCENT}" fill-opacity="0.35"/></marker>
       </defs>`,
-    ];
-    const strong: string[] = [];
-    for (const edge of edges) {
-      const emphasised = edge.from === selectedKey || edge.to === selectedKey || (selectedSectionId !== null && edge.sectionId === selectedSectionId);
-      // A navigation bar is on every page: only the selected page's own is drawn.
-      if (edge.nav && edge.from !== selectedKey) continue;
-      // Each layer draws its own kind: the clear ones above the pages, the faint ones below them.
-      if (emphasised !== (part === "front")) continue;
-      const from = byKey.get(edge.from);
-      const to = byKey.get(edge.to);
-      if (!from || !to) continue;
-      const { p, start } = curve(edge, from, to);
-      const xs = p.map((point) => sx(point[0]));
-      const ys = p.map((point) => sy(point[1]));
-      if (Math.max(...xs) < -room.x || Math.min(...xs) > width + room.x || Math.max(...ys) < -room.y || Math.min(...ys) > height + room.y) continue;
-      const d = `M${xs[0]} ${ys[0]}C${xs[1]} ${ys[1]} ${xs[2]} ${ys[2]} ${xs[3]} ${ys[3]}`;
-      const dot = `<circle cx="${sx(start[0])}" cy="${sy(start[1])}" r="${emphasised ? 4.5 : 3}" fill="${ACCENT}" fill-opacity="${emphasised ? 1 : 0.35}"/>`;
-      if (emphasised) {
-        const box = `<rect x="${sx(edge.spot.x) - 3}" y="${sy(edge.spot.y) - 3}" width="${edge.spot.width * z + 6}" height="${edge.spot.height * z + 6}" rx="${Math.min(10, 6 + z * 4)}" fill="${ACCENT}" fill-opacity="0.06" stroke="${ACCENT}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
-        strong.push(`${box}<path d="${d}" fill="none" stroke="${ACCENT}" stroke-width="2" stroke-linecap="round" marker-end="url(#fl-head)"/>${dot}`);
-      } else {
-        parts.push(`<path d="${d}" fill="none" stroke="${ACCENT}" stroke-opacity="0.3" stroke-width="1.5" stroke-linecap="round" marker-end="url(#fl-head-faint)"/>${dot}`);
+      ];
+      const strong: string[] = [];
+      for (const edge of edges) {
+        const emphasised = edge.from === selectedKey || edge.to === selectedKey || (selectedSectionId !== null && edge.sectionId === selectedSectionId);
+        // A navigation bar is on every page: only the selected page's own is drawn.
+        if (edge.nav && edge.from !== selectedKey) continue;
+        // Each layer draws its own kind: the clear ones above the pages, the faint ones below them.
+        if (emphasised !== (part === "front")) continue;
+        const from = byKey.get(edge.from);
+        const to = byKey.get(edge.to);
+        if (!from || !to) continue;
+        const fromDelta = deltaByKey.get(edge.from);
+        const shiftedEdge = fromDelta
+          ? { ...edge, spot: { ...edge.spot, x: edge.spot.x + fromDelta.dx, y: edge.spot.y + fromDelta.dy } }
+          : edge;
+        const { p, start } = curve(shiftedEdge, from, to);
+        const xs = p.map((point) => sx(point[0]));
+        const ys = p.map((point) => sy(point[1]));
+        if (Math.max(...xs) < -room.x || Math.min(...xs) > width + room.x || Math.max(...ys) < -room.y || Math.min(...ys) > height + room.y) continue;
+        const d = `M${xs[0]} ${ys[0]}C${xs[1]} ${ys[1]} ${xs[2]} ${ys[2]} ${xs[3]} ${ys[3]}`;
+        const dot = `<circle cx="${sx(start[0])}" cy="${sy(start[1])}" r="${emphasised ? 4.5 : 3}" fill="${ACCENT}" fill-opacity="${emphasised ? 1 : 0.35}"/>`;
+        if (emphasised) {
+          const box = `<rect x="${sx(shiftedEdge.spot.x) - 3}" y="${sy(shiftedEdge.spot.y) - 3}" width="${shiftedEdge.spot.width * z + 6}" height="${shiftedEdge.spot.height * z + 6}" rx="${Math.min(10, 6 + z * 4)}" fill="${ACCENT}" fill-opacity="0.06" stroke="${ACCENT}" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+          strong.push(`${box}<path d="${d}" fill="none" stroke="${ACCENT}" stroke-width="2" stroke-linecap="round" marker-end="url(#fl-head)"/>${dot}`);
+        } else {
+          parts.push(`<path d="${d}" fill="none" stroke="${ACCENT}" stroke-opacity="0.3" stroke-width="1.5" stroke-linecap="round" marker-end="url(#fl-head-faint)"/>${dot}`);
+        }
       }
-    }
-    // The clear ones last, so they are on top.
-    layer.innerHTML = parts.join("") + strong.join("");
-  });
+      // The clear ones last, so they are on top.
+      layer.innerHTML = parts.join("") + strong.join("");
+    },
+    true,
+  );
   return <svg ref={svg} className="fl-layer" aria-hidden="true" />;
 }
