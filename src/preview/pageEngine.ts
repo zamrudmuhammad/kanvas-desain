@@ -798,21 +798,16 @@ export class PageEngine {
       } else if (job.kind === "retier") {
         if (page.blob) await this.setPicture(page, job.tier, sig);
       } else if (job.kind === "smallblob") {
+        // Not photographed again: a smaller picture is made from the sharp 2x photograph of the page (as GUI's thumbnails are), by
+        // one high-quality resize at the moment it is drawn (see smallres). Shrinking a photograph of its own size is what made
+        // small text heavy and smudged; resizing the full-density one keeps it even.
         const { small } = job;
-        const name = `${base}-p${small.tier}.png`;
-        let blob = await cacheGet(name);
-        if (!blob) {
-          await this.untilIdle();
-          if (stale()) return;
-          blob = await this.photograph(page, null, small.tier, null);
-          void cachePut(name, blob);
-        }
-        if (stale()) return;
-        small.blob = blob;
+        if (stale() || !page.blob) return;
+        small.blob = page.blob;
       } else if (job.kind === "smallres") {
         const { small } = job;
         if (!small.blob) return;
-        const bitmap = await createImageBitmap(small.blob);
+        const bitmap = await this.decode(page, small.blob, small.tier);
         if (stale()) {
           bitmap.close();
           return;
