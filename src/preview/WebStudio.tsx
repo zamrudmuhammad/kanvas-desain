@@ -713,75 +713,6 @@ export function WebStudio({
             onClearSelection?.();
           }}
         >
-          <div className="ws-sec-head">
-            <div className="ws-pages-head-left">
-              <span>{tr("HTML PAGES", "HALAMAN HTML")}</span>
-              <span className="ws-dir-pill" title={projectDir}>
-                <Icon name="folder" size={12} />
-                <span>{shortDir(projectDir)}</span>
-              </span>
-            </div>
-            <div className="ws-pages-head-right">
-              <div className="ws-pages-zoom" role="group" aria-label={tr("Page zoom", "Zoom halaman")}>
-                <button
-                  type="button"
-                  className="ws-pages-zoom-btn"
-                  disabled={pagesZoomIdx === 0}
-                  onClick={() => setPagesZoomIdx((i) => Math.max(0, i - 1))}
-                  aria-label={tr("Zoom out", "Perkecil")}
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  className="ws-pages-zoom-val"
-                  onClick={() => setPagesZoomIdx(1)}
-                  title={tr("Reset to 100%", "Reset ke 100%")}
-                >
-                  {zoom.label}
-                </button>
-                <button
-                  type="button"
-                  className="ws-pages-zoom-btn"
-                  disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
-                  onClick={() => setPagesZoomIdx((i) => Math.min(PAGES_ZOOM_STEPS.length - 1, i + 1))}
-                  aria-label={tr("Zoom in", "Perbesar")}
-                >
-                  +
-                </button>
-              </div>
-              <div className="ws-pages-view-toggle" role="tablist" aria-label={tr("Pages view", "Tampilan halaman")}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={pagesView === "grid"}
-                  className={pagesView === "grid" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
-                  onClick={() => setPagesView("grid")}
-                >
-                  <Icon name="layout" size={12} />
-                  <span>Grid</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={pagesView === "tree"}
-                  className={pagesView === "tree" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
-                  onClick={() => setPagesView("tree")}
-                >
-                  <Icon name="play" size={11} />
-                  <span>Tree</span>
-                </button>
-              </div>
-              <button
-                type="button"
-                className="ws-mini-btn"
-                onClick={onAddBlank}
-                title={tr("Add HTML page", "Tambah halaman HTML")}
-              >
-                + HTML
-              </button>
-            </div>
-          </div>
           {htmlPages.length === 0 ? (
             <span className="ws-muted">{tr("No HTML pages yet.", "Belum ada halaman HTML.")}</span>
           ) : pagesView === "tree" ? (
@@ -1447,8 +1378,79 @@ export function WebStudio({
           </div>
         )}
         {(view === "pages" || pagesKept) && (
-          <div ref={fullpageRef} className="ws-fullpage ws-fullpage-pages" hidden={view !== "pages"}>
-            <div className="ws-fullpage-inner ws-fullpage-wide">{renderInspectorContent("pages")}</div>
+          <div className="ws-pages-shell" hidden={view !== "pages"}>
+            <div className="ws-sec-head ws-pages-topbar">
+              <div className="ws-pages-head-left">
+                <span>{tr("HTML PAGES", "HALAMAN HTML")}</span>
+                <span className="ws-dir-pill" title={projectDir}>
+                  <Icon name="folder" size={12} />
+                  <span>{shortDir(projectDir)}</span>
+                </span>
+              </div>
+              <div className="ws-pages-head-right">
+                <div className="ws-pages-zoom" role="group" aria-label={tr("Page zoom", "Zoom halaman")}>
+                  <button
+                    type="button"
+                    className="ws-pages-zoom-btn"
+                    disabled={pagesZoomIdx === 0}
+                    onClick={() => setPagesZoomIdx((i) => Math.max(0, i - 1))}
+                    aria-label={tr("Zoom out", "Perkecil")}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-pages-zoom-val"
+                    onClick={() => setPagesZoomIdx(1)}
+                    title={tr("Reset to 100%", "Reset ke 100%")}
+                  >
+                    {PAGES_ZOOM_STEPS[pagesZoomIdx].label}
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-pages-zoom-btn"
+                    disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
+                    onClick={() => setPagesZoomIdx((i) => Math.min(PAGES_ZOOM_STEPS.length - 1, i + 1))}
+                    aria-label={tr("Zoom in", "Perbesar")}
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="ws-pages-view-toggle" role="tablist" aria-label={tr("Pages view", "Tampilan halaman")}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={pagesView === "grid"}
+                    className={pagesView === "grid" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
+                    onClick={() => setPagesView("grid")}
+                  >
+                    <Icon name="layout" size={12} />
+                    <span>Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={pagesView === "tree"}
+                    className={pagesView === "tree" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
+                    onClick={() => setPagesView("tree")}
+                  >
+                    <Icon name="play" size={11} />
+                    <span>Tree</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="ws-mini-btn"
+                  onClick={onAddBlank}
+                  title={tr("Add HTML page", "Tambah halaman HTML")}
+                >
+                  + HTML
+                </button>
+              </div>
+            </div>
+            <div ref={fullpageRef} className="ws-fullpage ws-fullpage-pages">
+              <div className="ws-fullpage-inner ws-fullpage-wide">{renderInspectorContent("pages")}</div>
+            </div>
           </div>
         )}
         {(view === "styles" || view === "code") && (

@@ -3494,9 +3494,7 @@ button:disabled {
   border-radius: var(--radius-panel);
   background: var(--surface);
   overflow: hidden;
-  box-shadow:
-    0 1px 3px rgba(15, 15, 20, 0.05),
-    0 4px 14px rgba(15, 15, 20, 0.04);
+  box-shadow: none;
 }
 
 .ws-topbar {
@@ -4178,8 +4176,35 @@ html[data-theme="dark"] .ws-stage-blur {
   gap: 3px;
 }
 
-.ws-pages-panel {
+.ws-panel.ws-pages-panel {
   gap: 16px;
+  padding-top: 48px;
+}
+
+.ws-pages-shell {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-pages-shell[hidden] {
+  display: none;
+}
+
+.ws-pages-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  padding: 10px 20px;
+  background: color-mix(in srgb, var(--canvas-bg) 78%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 0;
 }
 
 .ws-pages-head-left {
@@ -4217,22 +4242,21 @@ html[data-theme="dark"] .ws-stage-blur {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  padding: 16px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 76%, transparent);
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 0 1px 4px rgba(15, 15, 20, 0.03);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ws-pages-group.selected {
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  border-color: rgba(37, 99, 235, 0.45);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  background: transparent;
+  box-shadow: none;
 }
 
 .ws-pages-group + .ws-pages-group {
-  margin-top: 2px;
+  margin-top: 4px;
+  padding-top: 22px;
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
 }
 
 .ws-pages-group-head {
@@ -4515,6 +4539,13 @@ html[data-theme="dark"] .ws-stage-blur {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 28px 8px 8px;
+  cursor: grab;
+  user-select: none;
+}
+
+.ws-tree-scroll.panning,
+.ws-tree-scroll.panning * {
+  cursor: grabbing !important;
 }
 
 .ws-tree-board {

@@ -199,8 +199,12 @@ function TreeGroupSection({
   renderGroupActions?: (group: PageGroup) => ReactNode;
 }) {
   const [hoverKey, setHoverKey] = useState<string | null>(null);
+  const [panning, setPanning] = useState(false);
   const boardRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const panRef = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
 
   const { rootKey, columns, groupEdges } = useMemo(
     () => buildGroupColumns(group.items, edges, startId),
@@ -329,6 +333,10 @@ function TreeGroupSection({
       className={group.id === selectedSectionId ? "ws-pages-group selected" : "ws-pages-group"}
       onClick={(event) => {
         event.stopPropagation();
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          return;
+        }
         if (group.id !== "other") onSelectSection?.(group.id);
       }}
     >
@@ -352,7 +360,54 @@ function TreeGroupSection({
           )}
         </div>
       )}
-      <div className="ws-tree-scroll">
+      <div
+        ref={scrollRef}
+        className={panning ? "ws-tree-scroll panning" : "ws-tree-scroll"}
+        onPointerDown={(event) => {
+          const isMiddle = event.button === 1;
+          const onCard = (event.target as Element | null)?.closest("[data-tree-key], button");
+          if (!isMiddle && (event.button !== 0 || onCard)) return;
+          const el = scrollRef.current;
+          if (!el) return;
+          if (isMiddle) event.preventDefault();
+          const fullpage = el.closest<HTMLElement>(".ws-fullpage");
+          panRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+            left: el.scrollLeft,
+            top: fullpage?.scrollTop ?? 0,
+            moved: false,
+          };
+          el.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const pan = panRef.current;
+          const el = scrollRef.current;
+          if (!pan || !el) return;
+          const dx = event.clientX - pan.x;
+          const dy = event.clientY - pan.y;
+          if (!pan.moved && Math.hypot(dx, dy) > 3) {
+            pan.moved = true;
+            setPanning(true);
+          }
+          if (!pan.moved) return;
+          el.scrollLeft = pan.left - dx;
+          const fullpage = el.closest<HTMLElement>(".ws-fullpage");
+          if (fullpage) fullpage.scrollTop = pan.top - dy;
+        }}
+        onPointerUp={(event) => {
+          const pan = panRef.current;
+          panRef.current = null;
+          setPanning(false);
+          if (pan?.moved) suppressClickRef.current = true;
+          const el = scrollRef.current;
+          if (el?.hasPointerCapture(event.pointerId)) el.releasePointerCapture(event.pointerId);
+        }}
+        onPointerCancel={() => {
+          panRef.current = null;
+          setPanning(false);
+        }}
+      >
         <div ref={boardRef} className="ws-tree-board">
           <svg ref={svgRef} className="ws-tree-svg" aria-hidden="true" />
           {columns.map((col, colIdx) => (
