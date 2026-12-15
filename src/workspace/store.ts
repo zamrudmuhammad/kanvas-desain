@@ -1,14 +1,14 @@
 import { chatReducer, initialChat, type ChatAction, type ChatState } from "../chat/model";
 
-export const DEFAULT_TITLE = "Konsep baru";
+export const DEFAULT_TITLE = "New canvas";
 
 export type Source = "draft" | "folder";
 
 /**
- * Migrate legacy `/_design-concept` project paths to `/_concepts` so existing chats, frames, and trust settings survive the folder rename.
+ * Migrate legacy `/_design-concept` and `/_concepts` project paths to `/_canvas` so existing chats, frames, and trust settings survive the folder rename.
  */
 export function migrateConceptPath(path: string): string {
-  return path.replace(/([\\/])_design-concept(?=$|[\\/])/, "$1_concepts");
+  return path.replace(/([\\/])(?:_design-concept|_concepts)(?=$|[\\/])/, "$1_canvas");
 }
 
 /**
@@ -16,6 +16,13 @@ export function migrateConceptPath(path: string): string {
  * `id` is the absolute folder path, so concepts and projects share one key.
  * Concepts live in the app store; projects live in the root folder or user-added repo on disk.
  */
+export interface DraftFolder {
+  id: string;
+  name: string;
+  parentId?: string | null;
+  createdAt: number;
+}
+
 export interface Project {
   id: string;
   dir: string;
@@ -24,6 +31,7 @@ export interface Project {
   title: string;
   source: Source;
   external: boolean;
+  folderId?: string | null;
   updatedAt: number;
 }
 
@@ -49,6 +57,7 @@ export interface FolderInfo {
 export interface Workspace {
   projects: Record<string, Project>;
   projectOrder: string[];
+  draftFolders?: Record<string, DraftFolder>;
   sessions: Record<string, Session>;
   /** Open tabs: project ids. */
   open: string[];
@@ -64,6 +73,11 @@ export type WorkspaceAction =
   | { type: "openProject"; id: string }
   | { type: "closeProject"; id: string }
   | { type: "removeProject"; id: string }
+  | { type: "createDraftFolder"; folder: DraftFolder }
+  | { type: "renameDraftFolder"; id: string; name: string }
+  | { type: "renameDraft"; id: string; title: string }
+  | { type: "removeDraftFolder"; id: string }
+  | { type: "moveDraftToFolder"; id: string; folderId: string | null }
   | { type: "syncFolders"; folders: FolderInfo[] }
   | { type: "selectSession"; sessionId: string }
   | { type: "setSessionWorktree"; id: string; worktreeDir?: string; branch?: string }
@@ -75,14 +89,23 @@ const STORAGE_KEY = "kanvas.workspace.v4";
 export const EMPTY_WORKSPACE: Workspace = {
   projects: {},
   projectOrder: [],
+  draftFolders: {},
   sessions: {},
   open: [],
   active: null,
   current: {},
 };
 
-export function makeDraft(dir: string): Project {
-  return { id: dir, dir, title: DEFAULT_TITLE, source: "draft", external: false, updatedAt: Date.now() };
+export function makeDraft(dir: string, folderId?: string | null): Project {
+  return {
+    id: dir,
+    dir,
+    title: DEFAULT_TITLE,
+    source: "draft",
+    external: false,
+    folderId: folderId ?? null,
+    updatedAt: Date.now(),
+  };
 }
 
 export function makeSession(projectId: string): Session {
@@ -120,6 +143,7 @@ function dropProject(state: Workspace, id: string): Workspace {
   const open = state.open.filter((item) => item !== id);
   const active = state.active === id ? (open[index] ?? open[index - 1] ?? null) : state.active;
   return {
+    ...state,
     projects: Object.fromEntries(Object.entries(state.projects).filter(([key]) => key !== id)),
     projectOrder: state.projectOrder.filter((item) => item !== id),
     sessions: Object.fromEntries(
@@ -167,6 +191,57 @@ export function workspaceReducer(state: Workspace, action: WorkspaceAction): Wor
     case "removeProject":
       if (!state.projects[action.id]) return state;
       return dropProject(state, action.id);
+    case "createDraftFolder": {
+      const folders = state.draftFolders ?? {};
+      return {
+        ...state,
+        draftFolders: { ...folders, [action.folder.id]: action.folder },
+      };
+    }
+    case "renameDraftFolder": {
+      const folders = state.draftFolders ?? {};
+      const target = folders[action.id];
+      const nextName = action.name.trim();
+      if (!target || !nextName) return state;
+      return {
+        ...state,
+        draftFolders: { ...folders, [action.id]: { ...target, name: nextName } },
+      };
+    }
+    case "renameDraft": {
+      const project = state.projects[action.id];
+      const title = action.title.trim();
+      if (!project || project.source !== "draft" || !title || title === project.title) return state;
+      return {
+        ...state,
+        projects: { ...state.projects, [action.id]: { ...project, title, updatedAt: Date.now() } },
+      };
+    }
+    case "removeDraftFolder": {
+      const folders = { ...(state.draftFolders ?? {}) };
+      const target = folders[action.id];
+      if (!target) return state;
+      const fallbackParent = target.parentId ?? null;
+      delete folders[action.id];
+      for (const [fid, f] of Object.entries(folders)) {
+        if (f.parentId === action.id) folders[fid] = { ...f, parentId: fallbackParent };
+      }
+      const projects = { ...state.projects };
+      for (const [pid, p] of Object.entries(projects)) {
+        if (p.source === "draft" && p.folderId === action.id) {
+          projects[pid] = { ...p, folderId: fallbackParent };
+        }
+      }
+      return { ...state, draftFolders: folders, projects };
+    }
+    case "moveDraftToFolder": {
+      const project = state.projects[action.id];
+      if (!project || project.source !== "draft") return state;
+      return {
+        ...state,
+        projects: { ...state.projects, [action.id]: { ...project, folderId: action.folderId } },
+      };
+    }
     case "syncFolders": {
       const wanted = new Set(action.folders.map((folder) => folder.dir));
       const projects = { ...state.projects };
@@ -283,7 +358,8 @@ export function loadWorkspace(): Workspace {
     }
     const savedActive = saved.active ? migrateConceptPath(saved.active) : null;
     const active = savedActive && projects[savedActive] ? savedActive : (open[0] ?? null);
-    return { projects, projectOrder, sessions, open, active, current };
+    const draftFolders = saved.draftFolders ?? {};
+    return { projects, projectOrder, draftFolders, sessions, open, active, current };
   } catch {
     return EMPTY_WORKSPACE;
   }

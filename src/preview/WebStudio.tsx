@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   DndContext,
@@ -22,6 +22,9 @@ import type { FlowEdge, FlowPage } from "../flow/graph";
 import { QUICK_ACTIONS } from "../flow/instructions";
 import { useDismiss } from "../chat/useDismiss";
 import { PagesFlowTree } from "./PagesFlowTree";
+import { CanvasHub } from "./CanvasHub";
+import { CanvasStarter } from "./CanvasStarter";
+import { SizePicker, type PickedSize } from "../flow/SizePicker";
 import { PageCardThumb } from "./PageCardThumb";
 import { PageMap } from "./PageMap";
 import { attachInlineTextEditor } from "./inlineTextEdit";
@@ -31,8 +34,8 @@ import { useInlinedHtml } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
-type StudioView = "preview" | "pages" | "styles" | "code";
-type PanelTab = Exclude<StudioView, "preview">;
+export type StudioView = "hub" | "preview" | "pages" | "styles" | "code";
+type PanelTab = Exclude<StudioView, "preview" | "hub">;
 
 function shortDir(dir: string): string {
   const parts = dir.split(/[\\/]/).filter(Boolean);
@@ -40,12 +43,22 @@ function shortDir(dir: string): string {
   return parts.slice(-2).join("/");
 }
 
+function canvasPathParts(projectDir: string, canvasRootDir?: string): string[] {
+  if (canvasRootDir && projectDir.startsWith(canvasRootDir)) {
+    const rootName = canvasRootDir.split(/[\\/]/).filter(Boolean).pop() ?? "_canvas";
+    const rel = projectDir.slice(canvasRootDir.length).replace(/^[\\/]+/, "");
+    const relParts = rel ? rel.split(/[\\/]/).filter(Boolean) : [];
+    return [rootName, ...relParts];
+  }
+  return shortDir(projectDir).split("/").filter(Boolean);
+}
+
 function realPathLabel(dir: string): string {
   return dir.replace(/^\/(Users|home)\/[^/]+/, "~");
 }
 
 const STUDIO_TABS: { id: PanelTab; label: string; icon: IconName }[] = [
-  { id: "pages", label: "Pages", icon: "file" },
+  { id: "pages", label: "Canvas", icon: "frame" },
   { id: "styles", label: "Styles", icon: "sliders" },
   { id: "code", label: "Code", icon: "code" },
 ];
@@ -58,21 +71,36 @@ interface WebStudioProps {
   /** Pages with an exact size (a slide, an ad): shown at that size, scaled to fit. */
   fixedSizes: Record<string, { width: number; height: number }>;
   projectDir: string;
+  canvasRootDir?: string;
+  isDraft?: boolean;
+  folderLabel?: string;
+  onOpenFolderBrowser?: () => void;
+  /** Bumped to open the folder browser, starting at `hubStartDir`. */
+  openHubNonce?: number;
+  hubStartDir?: string;
+  openPagesNonce?: number;
+  onSelectCanvasDir?: (dir: string) => void;
+  onMoveCanvasDir?: (fromDir: string, toDir: string) => void;
   selectedKey: string | null;
+  selectedKeys?: string[];
   selectedSectionId?: string | null;
   annotateOpen: boolean;
   onSelect: (key: string) => void;
+  onSelectKeys?: (keys: string[]) => void;
   onSelectSection?: (sectionId: string) => void;
   onClearSelection?: () => void;
   onToggleAnnotate: () => void;
   onUrl: (id: string, url: string) => void;
-  onAddBlank: () => void;
+  onAddBlank: (sectionId?: string) => void;
+  onCreatePage?: (size: PickedSize) => void;
   onAddUrl: () => void;
   onReloadPreview: () => void;
   /** The star on an element of the prototype: opens the annotation on it (see AnnotateOverlay). */
   onAnnotateElement?: (target: AnnotateTarget) => void;
   sections?: { id: string; name: string; pages: string[] }[];
   thumbs?: Record<string, Thumb>;
+  pageNotes?: Record<string, { text: string; updatedAt: string }>;
+  onSaveNote?: (key: string, text: string) => void;
   flowEdges?: FlowEdge[];
   flowPages?: FlowPage[];
   flowStarts?: Record<string, string>;
@@ -80,8 +108,10 @@ interface WebStudioProps {
   onFixFlow?: (sectionId: string) => void;
   onRebuildFlow?: (sectionId: string) => void;
   onQuickAction?: (sectionId: string, actionId: string) => void;
+  onDeleteSection?: (sectionId: string, files: string[]) => void;
   canvasMode?: "frame" | "live";
   onCanvasModeChange?: (mode: "frame" | "live") => void;
+  onViewChange?: (view: StudioView) => void;
 }
 
 const VIEWPORT_WIDTHS: Record<ViewportMode, string> = {
@@ -122,6 +152,7 @@ function SortableGridPageCard({
       ref={setNodeRef}
       style={style}
       aria-selected={ariaSelected}
+      data-page-key={id}
       className={isDragging ? `${className} dragging-slot` : className}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
@@ -194,20 +225,34 @@ export function WebStudio({
   htmls,
   fixedSizes,
   projectDir,
+  canvasRootDir,
+  isDraft = false,
+  folderLabel,
+  onOpenFolderBrowser,
+  openPagesNonce = 0,
+  openHubNonce = 0,
+  hubStartDir,
+  onSelectCanvasDir,
+  onMoveCanvasDir,
   selectedKey,
+  selectedKeys = [],
   selectedSectionId = null,
   annotateOpen,
   onSelect,
+  onSelectKeys,
   onSelectSection,
   onClearSelection,
   onToggleAnnotate,
   onUrl,
   onAddBlank,
+  onCreatePage,
   onAddUrl,
   onReloadPreview,
   onAnnotateElement,
   sections,
   thumbs,
+  pageNotes,
+  onSaveNote,
   flowEdges = [],
   flowPages = [],
   flowStarts,
@@ -215,15 +260,35 @@ export function WebStudio({
   onFixFlow,
   onRebuildFlow,
   onQuickAction,
+  onDeleteSection,
   canvasMode = "live",
   onCanvasModeChange,
+  onViewChange,
 }: WebStudioProps) {
   const { tr } = useLang();
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
-  const [view, setView] = useState<StudioView>("preview");
+  const [view, setView] = useState<StudioView>(() => (isDraft ? "pages" : "hub"));
+
+  useEffect(() => {
+    if (isDraft && view === "hub") setView("pages");
+  }, [isDraft, view]);
+
+  useEffect(() => {
+    if (openPagesNonce > 0) setView("pages");
+  }, [openPagesNonce]);
+
+  useEffect(() => {
+    if (openHubNonce > 0 && !isDraft) setView("hub");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openHubNonce]);
+
+  useEffect(() => {
+    onViewChange?.(view);
+  }, [view, onViewChange]);
   const [pagesView, setPagesView] = useState<"grid" | "tree">("grid");
   const [pagesZoomIdx, setPagesZoomIdx] = useState(PAGES_ZOOM_DEFAULT);
   const [liveCardKey, setLiveCardKey] = useState<string | null>(null);
+  const anchorKeyRef = useRef<string | null>(selectedKey);
   const [pagesOrder, setPagesOrder] = useState<PagesOrderState>(() => loadPagesOrder(projectDir));
   const [activeGridDrag, setActiveGridDrag] = useState<{ key: string; groupId: string } | null>(null);
   const dndSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -232,6 +297,45 @@ export function WebStudio({
   useEffect(() => {
     setPagesOrder(loadPagesOrder(projectDir));
   }, [projectDir]);
+
+  const prevProjectDirRef = useRef(projectDir);
+  const prevPlacedKeysRef = useRef<Set<string>>(new Set(placed.map((p) => p.key)));
+  const shouldScrollNewDesignRef = useRef(false);
+  const scrollTargetKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const dirChanged = prevProjectDirRef.current !== projectDir;
+    prevProjectDirRef.current = projectDir;
+    const prevKeys = prevPlacedKeysRef.current;
+    const nextKeys = new Set(placed.map((p) => p.key));
+    prevPlacedKeysRef.current = nextKeys;
+    if (dirChanged) {
+      shouldScrollNewDesignRef.current = false;
+      scrollTargetKeyRef.current = null;
+      return;
+    }
+    const addedKey = placed.find((p) => p.kind === "design" && !prevKeys.has(p.key))?.key ?? null;
+    if (addedKey && shouldScrollNewDesignRef.current) {
+      shouldScrollNewDesignRef.current = false;
+      scrollTargetKeyRef.current = addedKey;
+    }
+  }, [projectDir, placed]);
+
+  useEffect(() => {
+    if (view !== "pages") return;
+    const targetKey = scrollTargetKeyRef.current;
+    if (!targetKey || !fullpageRef.current) return;
+    const raf = requestAnimationFrame(() => {
+      const card = Array.from(
+        fullpageRef.current?.querySelectorAll<HTMLElement>("[data-page-key]") ?? [],
+      ).find((el) => el.dataset.pageKey === targetKey);
+      if (!card) return;
+      scrollTargetKeyRef.current = null;
+      const section = card.closest<HTMLElement>(".ws-pages-group");
+      (section ?? card).scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [view, placed, selectedKey]);
 
   const updatePagesOrder = (updater: (prev: PagesOrderState) => PagesOrderState) => {
     setPagesOrder((prev) => {
@@ -252,6 +356,26 @@ export function WebStudio({
   const quickMenuRef = useRef<HTMLDivElement>(null);
   const quickBtnRef = useRef<HTMLElement | null>(null);
   useDismiss(quickMenu !== null, quickMenuRef, () => setQuickMenu(null), quickBtnRef);
+  const [noteEditor, setNoteEditor] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const notePopRef = useRef<HTMLDivElement>(null);
+  const noteBtnRef = useRef<HTMLElement | null>(null);
+  const [sizePickerPos, setSizePickerPos] = useState<{ bottom: number; right: number } | null>(null);
+  const addFabRef = useRef<HTMLButtonElement>(null);
+  const sizePopRef = useRef<HTMLDivElement>(null);
+  useDismiss(sizePickerPos !== null, sizePopRef, () => setSizePickerPos(null), addFabRef);
+  useDismiss(noteEditor !== null, notePopRef, () => setNoteEditor(null), noteBtnRef);
+
+  const openNoteEditor = (key: string, anchorEl: HTMLElement) => {
+    const r = anchorEl.getBoundingClientRect();
+    noteBtnRef.current = anchorEl;
+    setNoteDraft(pageNotes?.[key]?.text ?? "");
+    setNoteEditor({
+      key,
+      x: Math.min(window.innerWidth - 300, Math.max(12, r.right - 280)),
+      y: Math.min(window.innerHeight - 230, r.bottom + 8),
+    });
+  };
   const [urlDraft, setUrlDraft] = useState("");
   const [proxiedSrc, setProxiedSrc] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -789,27 +913,6 @@ export function WebStudio({
   const renderInspectorContent = (tab: PanelTab) => {
     if (tab === "pages") {
       const htmlPages = placed.filter((item) => item.kind === "design");
-      const liveUrls = placed.filter((item) => item.kind === "url");
-      const renderPageButton = (item: PlacedFrame) => {
-        const isSelected = item.key === active?.key;
-        return (
-          <button
-            key={item.key}
-            type="button"
-            role="option"
-            aria-selected={isSelected}
-            className={isSelected ? "ws-dropdown-item active" : "ws-dropdown-item"}
-            onClick={() => {
-              onSelect(item.key);
-              setView("preview");
-            }}
-          >
-            <Icon name={item.kind === "url" ? "monitor" : "code"} size={13} />
-            <span className="ws-dropdown-item-label">{labelOf(item)}</span>
-            {isSelected && <Icon name="check" size={13} />}
-          </button>
-        );
-      };
 
       const byKey = new Map(htmlPages.map((item) => [item.key, item]));
       const groupedKeys = new Set<string>();
@@ -877,7 +980,7 @@ export function WebStudio({
         setView("styles");
       };
 
-      const renderGroupActions = (group: { id: string; items: PlacedFrame[] }) => {
+      const renderGroupActions = (group: { id: string; name?: string; items: PlacedFrame[] }) => {
         const groupKeys = new Set(group.items.map((item) => item.key));
         const edgeCount = flowEdges.filter((edge) => groupKeys.has(edge.from) && groupKeys.has(edge.to) && edge.from !== edge.to).length;
         const issueCount = flowIssues[group.id] ?? 0;
@@ -956,6 +1059,22 @@ export function WebStudio({
                 </span>
               );
             })()}
+            {onDeleteSection && group.id !== "other" && (
+              <button
+                type="button"
+                className="ws-group-delete-btn"
+                title={tr("Delete all designs in section", "Hapus semua desain di section ini")}
+                aria-label={tr("Delete all designs in section", "Hapus semua desain di section ini")}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const files = group.items.flatMap((item) => (item.page ? [item.page] : []));
+                  if (files.length === 0) return;
+                  onDeleteSection(group.id, files);
+                }}
+              >
+                <Icon name="trash" size={11} />
+              </button>
+            )}
           </>
         );
       };
@@ -977,8 +1096,24 @@ export function WebStudio({
         const w = Math.round(fixed?.width ?? thumb?.width ?? dev?.width ?? item.width);
         const h = Math.round(fixed?.height ?? thumb?.height ?? item.height);
         const title = labelOf(item);
+        const noteText = pageNotes?.[item.key]?.text?.trim() ?? "";
         return (
           <>
+            {onSaveNote && (
+              <button
+                type="button"
+                className={noteText ? "ws-page-note-btn has-note" : "ws-page-note-btn"}
+                title={noteText ? noteText : tr("Add page note for agent", "Tambah catatan halaman untuk agent")}
+                aria-label={tr("Page note", "Catatan halaman")}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openNoteEditor(item.key, event.currentTarget);
+                }}
+              >
+                <Icon name="edit" size={11} />
+              </button>
+            )}
             <PageCardThumb
               html={html}
               thumb={thumb}
@@ -996,9 +1131,15 @@ export function WebStudio({
         );
       };
 
+      const orderedKeys = groups.flatMap((g) => g.items.map((i) => i.key));
+
       const renderHtmlCard = (item: PlacedFrame, groupId: string) => {
-        const isLive = item.key === liveCardKey;
-        const isSelected = isLive || (liveCardKey === null && selectedKey !== null && item.key === selectedKey);
+        const multiCount = selectedKeys.length;
+        const isLive = multiCount <= 1 && item.key === liveCardKey;
+        const isSelected =
+          multiCount > 1
+            ? selectedKeys.includes(item.key)
+            : isLive || (liveCardKey === null && selectedKey !== null && item.key === selectedKey);
         return (
           <SortableGridPageCard
             key={item.key}
@@ -1008,7 +1149,34 @@ export function WebStudio({
             className={isLive ? "ws-page-card active live" : isSelected ? "ws-page-card active" : "ws-page-card"}
             onClick={(event) => {
               event.stopPropagation();
+              if (event.shiftKey) {
+                const anchor = anchorKeyRef.current ?? liveCardKey ?? selectedKey ?? item.key;
+                const aIdx = orderedKeys.indexOf(anchor);
+                const bIdx = orderedKeys.indexOf(item.key);
+                const range =
+                  aIdx >= 0 && bIdx >= 0
+                    ? orderedKeys.slice(Math.min(aIdx, bIdx), Math.max(aIdx, bIdx) + 1)
+                    : [item.key];
+                setLiveCardKey(null);
+                onSelectKeys?.(range);
+                onSelect(item.key);
+                return;
+              }
+              if (event.metaKey || event.ctrlKey) {
+                const base = selectedKeys.length > 0 ? selectedKeys : selectedKey ? [selectedKey] : [];
+                const next = base.includes(item.key)
+                  ? base.filter((k) => k !== item.key)
+                  : [...base, item.key];
+                anchorKeyRef.current = item.key;
+                setLiveCardKey(null);
+                onSelectKeys?.(next);
+                if (next.length > 0) onSelect(next[next.length - 1]);
+                else onClearSelection?.();
+                return;
+              }
+              anchorKeyRef.current = item.key;
               setLiveCardKey(item.key);
+              onSelectKeys?.([item.key]);
               onSelect(item.key);
             }}
             onDoubleClick={(event) => {
@@ -1032,11 +1200,12 @@ export function WebStudio({
           style={panelStyle}
           onClick={() => {
             setLiveCardKey(null);
+            onSelectKeys?.([]);
             onClearSelection?.();
           }}
         >
           {htmlPages.length === 0 ? (
-            <span className="ws-muted">{tr("No HTML pages yet.", "Belum ada halaman HTML.")}</span>
+            <CanvasStarter onPick={(size) => (onCreatePage ? onCreatePage(size) : onAddBlank())} />
           ) : pagesView === "tree" ? (
             <PagesFlowTree
               groups={groups}
@@ -1053,6 +1222,8 @@ export function WebStudio({
               liveHtml={liveHtml}
               onStyle={openGroupStyle}
               onReorderPage={reorderPage}
+              pageNotes={pageNotes}
+              onOpenNote={onSaveNote ? openNoteEditor : undefined}
               renderGroupActions={renderGroupActions}
               onSelect={(key) => {
                 setLiveCardKey(key);
@@ -1095,6 +1266,7 @@ export function WebStudio({
                     onClick={(event) => {
                       event.stopPropagation();
                       setLiveCardKey(null);
+                      onSelectKeys?.([]);
                       if (group.id !== "other") onSelectSection?.(group.id);
                       else onClearSelection?.();
                     }}
@@ -1107,7 +1279,21 @@ export function WebStudio({
                       </div>
                     )}
                     <SortableContext items={group.items.map((item) => item.key)} strategy={rectSortingStrategy}>
-                      <div className="ws-pages-grid">{group.items.map((item) => renderHtmlCard(item, group.id))}</div>
+                      <div className="ws-pages-grid">
+                        {group.items.map((item) => renderHtmlCard(item, group.id))}
+                        <button
+                          type="button"
+                          className="ws-page-add-card"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onAddBlank(group.id);
+                          }}
+                          title={tr("Add HTML page", "Tambah halaman HTML")}
+                        >
+                          <span>Add</span>
+                          <Icon name="plus" size={16} />
+                        </button>
+                      </div>
                     </SortableContext>
                   </section>
                 ))}
@@ -1121,6 +1307,72 @@ export function WebStudio({
               </DragOverlay>
             </DndContext>
           )}
+          {noteEditor &&
+            createPortal(
+              <div
+                ref={notePopRef}
+                className="ws-note-popover"
+                style={{ left: noteEditor.x, top: noteEditor.y }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="ws-note-popover-head">
+                  <span className="ws-note-popover-title">
+                    <Icon name="edit" size={12} />
+                    <span>{noteEditor.key.replace(/\.html?$/i, "")}</span>
+                  </span>
+                  <span className="ws-note-popover-hint">{tr("Always read by agent", "Selalu dibaca agent")}</span>
+                </div>
+                <textarea
+                  className="ws-note-popover-input"
+                  rows={4}
+                  autoFocus
+                  value={noteDraft}
+                  placeholder={tr("Write rules or notes for this page...", "Tulis catatan atau aturan khusus untuk halaman ini...")}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                      e.preventDefault();
+                      onSaveNote?.(noteEditor.key, noteDraft);
+                      setNoteEditor(null);
+                    } else if (e.key === "Escape") {
+                      setNoteEditor(null);
+                    }
+                  }}
+                />
+                <div className="ws-note-popover-foot">
+                  {pageNotes?.[noteEditor.key]?.text ? (
+                    <button
+                      type="button"
+                      className="ws-note-clear-btn"
+                      onClick={() => {
+                        onSaveNote?.(noteEditor.key, "");
+                        setNoteEditor(null);
+                      }}
+                    >
+                      {tr("Clear", "Hapus")}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="ws-note-popover-actions">
+                    <button type="button" className="ws-note-cancel-btn" onClick={() => setNoteEditor(null)}>
+                      {tr("Cancel", "Batal")}
+                    </button>
+                    <button
+                      type="button"
+                      className="ws-note-save-btn"
+                      onClick={() => {
+                        onSaveNote?.(noteEditor.key, noteDraft);
+                        setNoteEditor(null);
+                      }}
+                    >
+                      {tr("Save", "Simpan")}
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )}
           {quickMenu &&
             createPortal(
               <div ref={quickMenuRef} className="sec-menu" role="menu" style={{ left: quickMenu.x, top: quickMenu.y }}>
@@ -1166,30 +1418,6 @@ export function WebStudio({
               document.body,
             )}
 
-          <div className="ws-pages-divider" />
-
-          <div className="ws-sec-head">
-            <span>{tr("LIVE DOMAIN / DEV SERVER", "LIVE DOMAIN / DEV SERVER")}</span>
-            <button
-              type="button"
-              className="ws-mini-btn"
-              onClick={onAddUrl}
-              title={tr("Add Live URL", "Tambah Live URL")}
-            >
-              + URL
-            </button>
-          </div>
-          <div
-            className="ws-pages-list"
-            role="listbox"
-            aria-label={tr("Live domains and dev servers", "Daftar live domain dan dev server")}
-          >
-            {liveUrls.length === 0 ? (
-              <span className="ws-muted">{tr("No live URLs yet.", "Belum ada live URL.")}</span>
-            ) : (
-              liveUrls.map(renderPageButton)
-            )}
-          </div>
         </div>
       );
     }
@@ -1234,58 +1462,96 @@ export function WebStudio({
           createPortal(
         <header className={annotateOpen ? "ws-topbar annotating" : "ws-topbar"} data-tauri-drag-region>
           <div className="ws-left-actions" data-tauri-drag-region>
-            <div
-              className="ws-view-tabs"
-              data-design={canvasMode === "frame" ? "1" : undefined}
-              role="tablist"
-              aria-label={tr("Studio view", "Tampilan studio")}
-              data-tauri-drag-region
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={canvasMode !== "frame" && view === "preview"}
-                className={canvasMode !== "frame" && view === "preview" ? "ws-view-btn active" : "ws-view-btn"}
-                data-tooltip={tr("Interactive Prototype & Live Preview", "Prototype Interaktif & Live Preview")}
-                data-tooltip-align="left"
-                onClick={() => {
-                  onCanvasModeChange?.("live");
-                  setView("preview");
-                  if (selectedKey === null && active) onSelect(active.key);
-                }}
-              >
-                <Icon name="play" size={14} />
-                <span>Prototype</span>
-              </button>
-              {STUDIO_TABS.map(({ id, label, icon }) => {
-                const showLabel = id === "pages";
-                return (
+            {!isDraft && view === "hub" ? (
+              <div className="ws-hub-crumb" data-tauri-drag-region>
+                <Icon name="folder" size={14} />
+                <span>Folders</span>
+              </div>
+            ) : (
+              <>
+                {(!isDraft || onOpenFolderBrowser) && (
                   <button
-                    key={id}
+                    type="button"
+                    className="ws-folders-back"
+                    data-tooltip={isDraft ? "Back to Drafts & Folders" : "Back to Folders"}
+                    data-tooltip-align="left"
+                    onClick={() => {
+                      if (isDraft) {
+                        onOpenFolderBrowser?.();
+                      } else {
+                        onCanvasModeChange?.("live");
+                        setView("hub");
+                      }
+                    }}
+                  >
+                    <Icon name="chevronLeft" size={13} />
+                    <Icon name="folder" size={13} />
+                    <span>{folderLabel || (isDraft ? "Drafts" : "Folders")}</span>
+                  </button>
+                )}
+                <div
+                  className="ws-view-tabs"
+                  data-design={canvasMode === "frame" ? "1" : undefined}
+                  role="tablist"
+                  aria-label={tr("Studio view", "Tampilan studio")}
+                  data-tauri-drag-region
+                >
+                  <button
                     type="button"
                     role="tab"
-                    aria-selected={canvasMode !== "frame" && view === id}
-                    className={[
-                      "ws-view-btn",
-                      showLabel ? "" : "ws-view-icon",
-                      canvasMode !== "frame" && view === id ? "active" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
+                    aria-selected={canvasMode !== "frame" && view === "pages"}
+                    className={canvasMode !== "frame" && view === "pages" ? "ws-view-btn active" : "ws-view-btn"}
+                    aria-label="Canvas"
                     onClick={() => {
-                      const alreadyLive = canvasMode !== "frame";
                       onCanvasModeChange?.("live");
-                      setView((prev) => (alreadyLive && prev === id ? "preview" : id));
+                      setView("pages");
                     }}
-                    data-tooltip={showLabel ? undefined : label}
-                    aria-label={label}
                   >
-                    <Icon name={icon} size={14} />
-                    {showLabel && <span>{label}</span>}
+                    <Icon name="frame" size={14} />
+                    <span>Canvas</span>
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={canvasMode !== "frame" && view === "preview"}
+                    className={canvasMode !== "frame" && view === "preview" ? "ws-view-btn active" : "ws-view-btn"}
+                    data-tooltip={tr("Interactive Prototype & Live Preview", "Prototype Interaktif & Live Preview")}
+                    onClick={() => {
+                      onCanvasModeChange?.("live");
+                      setView("preview");
+                      if (selectedKey === null && active) onSelect(active.key);
+                    }}
+                  >
+                    <Icon name="play" size={14} />
+                    <span>Prototype</span>
+                  </button>
+                  {STUDIO_TABS.filter((t) => t.id !== "pages").map(({ id, label, icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={canvasMode !== "frame" && view === id}
+                      className={[
+                        "ws-view-btn",
+                        "ws-view-icon",
+                        canvasMode !== "frame" && view === id ? "active" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      onClick={() => {
+                        const alreadyLive = canvasMode !== "frame";
+                        onCanvasModeChange?.("live");
+                        setView((prev) => (alreadyLive && prev === id ? "preview" : id));
+                      }}
+                      data-tooltip={label}
+                      aria-label={label}
+                    >
+                      <Icon name={icon} size={14} />
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           {canvasMode !== "frame" && (
@@ -1370,7 +1636,16 @@ export function WebStudio({
                         onMouseDown={(e) => e.preventDefault()}
                       >
                         <Icon name="folder" size={12} />
-                        <span>{shortDir(projectDir)}</span>
+                        <span className="ws-dir-path">
+                          {canvasPathParts(projectDir, canvasRootDir).map((part, idx, arr) => (
+                            <Fragment key={`${idx}-${part}`}>
+                              {idx > 0 && <span className="ws-dir-sep" aria-hidden="true">/</span>}
+                              <span className={idx === arr.length - 1 ? "ws-dir-part is-current" : "ws-dir-part"}>
+                                {part}
+                              </span>
+                            </Fragment>
+                          ))}
+                        </span>
                       </div>
                     )}
                     {hasBothKinds ? (
@@ -1489,6 +1764,26 @@ export function WebStudio({
                   <div className="ws-center-title" data-tauri-drag-region>
                     <Icon name={tab.icon} size={14} />
                     <span>{tab.label}</span>
+                    {view === "pages" && (
+                      <button
+                        type="button"
+                        className="ws-dir-pill"
+                        title={tr("Open Project Hub", "Buka Project Hub")}
+                        onClick={() => setView("hub")}
+                      >
+                        <Icon name="folder" size={12} />
+                        <span className="ws-dir-path">
+                          {canvasPathParts(projectDir, canvasRootDir).map((part, idx, arr) => (
+                            <Fragment key={`${idx}-${part}`}>
+                              {idx > 0 && <span className="ws-dir-sep" aria-hidden="true">/</span>}
+                              <span className={idx === arr.length - 1 ? "ws-dir-part is-current" : "ws-dir-part"}>
+                                {part}
+                              </span>
+                            </Fragment>
+                          ))}
+                        </span>
+                      </button>
+                    )}
                     {view !== "pages" && active && (
                       <span className="ws-center-sub">{`· ${labelOf(active)}`}</span>
                     )}
@@ -1500,6 +1795,61 @@ export function WebStudio({
           )}
 
           <div className="ws-right-actions" data-tauri-drag-region>
+            {canvasMode !== "frame" && view === "pages" && (
+              <div className="ws-canvas-toolbar">
+                <div className="ws-canvas-seg" role="group" aria-label={tr("Canvas zoom", "Zoom canvas")}>
+                  <button
+                    type="button"
+                    className="ws-canvas-seg-btn"
+                    disabled={pagesZoomIdx === 0}
+                    onClick={() => stepPagesZoom((i) => i - 1)}
+                    aria-label={tr("Zoom out", "Zoom out")}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-canvas-seg-val"
+                    onClick={() => stepPagesZoom(PAGES_ZOOM_DEFAULT)}
+                    title={tr("Reset to 100%", "Reset to 100%")}
+                  >
+                    {PAGES_ZOOM_STEPS[pagesZoomIdx].label}
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-canvas-seg-btn"
+                    disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
+                    onClick={() => stepPagesZoom((i) => i + 1)}
+                    aria-label={tr("Zoom in", "Zoom in")}
+                  >
+                    +
+                  </button>
+                </div>
+                <span className="ws-canvas-sep" aria-hidden="true" />
+                <div className="ws-canvas-seg" role="tablist" aria-label={tr("Canvas view", "Canvas view")}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={pagesView === "grid"}
+                    className={pagesView === "grid" ? "ws-canvas-seg-tab active" : "ws-canvas-seg-tab"}
+                    onClick={() => setPagesView("grid")}
+                  >
+                    <Icon name="layout" size={12} />
+                    <span>Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={pagesView === "tree"}
+                    className={pagesView === "tree" ? "ws-canvas-seg-tab active" : "ws-canvas-seg-tab"}
+                    onClick={() => setPagesView("tree")}
+                  >
+                    <Icon name="play" size={11} />
+                    <span>Tree</span>
+                  </button>
+                </div>
+              </div>
+            )}
             {canvasMode !== "frame" && view === "preview" && Boolean(fixedSize) && (
               <button
                 type="button"
@@ -1719,78 +2069,101 @@ export function WebStudio({
         )}
         {(view === "pages" || pagesKept) && (
           <div className="ws-pages-shell" hidden={view !== "pages"}>
-            <div className="ws-sec-head ws-pages-topbar">
-              <div className="ws-pages-head-left">
-                <span>{tr("HTML PAGES", "HALAMAN HTML")}</span>
-                <span className="ws-dir-pill" title={projectDir}>
-                  <Icon name="folder" size={12} />
-                  <span>{shortDir(projectDir)}</span>
-                </span>
-              </div>
-              <div className="ws-pages-head-right">
-                <div className="ws-pages-zoom" role="group" aria-label={tr("Page zoom", "Zoom halaman")}>
-                  <button
-                    type="button"
-                    className="ws-pages-zoom-btn"
-                    disabled={pagesZoomIdx === 0}
-                    onClick={() => stepPagesZoom((i) => i - 1)}
-                    aria-label={tr("Zoom out", "Perkecil")}
-                  >
-                    −
-                  </button>
-                  <button
-                    type="button"
-                    className="ws-pages-zoom-val"
-                    onClick={() => stepPagesZoom(PAGES_ZOOM_DEFAULT)}
-                    title={tr("Reset to 100%", "Reset ke 100%")}
-                  >
-                    {PAGES_ZOOM_STEPS[pagesZoomIdx].label}
-                  </button>
-                  <button
-                    type="button"
-                    className="ws-pages-zoom-btn"
-                    disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
-                    onClick={() => stepPagesZoom((i) => i + 1)}
-                    aria-label={tr("Zoom in", "Perbesar")}
-                  >
-                    +
-                  </button>
-                </div>
-                <div className="ws-pages-view-toggle" role="tablist" aria-label={tr("Pages view", "Tampilan halaman")}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={pagesView === "grid"}
-                    className={pagesView === "grid" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
-                    onClick={() => setPagesView("grid")}
-                  >
-                    <Icon name="layout" size={12} />
-                    <span>Grid</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={pagesView === "tree"}
-                    className={pagesView === "tree" ? "ws-pages-view-btn active" : "ws-pages-view-btn"}
-                    onClick={() => setPagesView("tree")}
-                  >
-                    <Icon name="play" size={11} />
-                    <span>Tree</span>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="ws-mini-btn"
-                  onClick={onAddBlank}
-                  title={tr("Add HTML page", "Tambah halaman HTML")}
-                >
-                  + HTML
-                </button>
-              </div>
-            </div>
             <div ref={fullpageRef} className="ws-fullpage ws-fullpage-pages">
               <div className="ws-fullpage-inner ws-fullpage-wide">{renderInspectorContent("pages")}</div>
             </div>
+            {placed.some((item) => item.kind === "design") && (
+              <div className="design-toolbar" role="toolbar" aria-label={tr("Canvas tools", "Alat kanvas")}>
+                <button
+                  type="button"
+                  className="design-tool-btn icon active"
+                  data-tooltip={tr("Select", "Pilih")}
+                  aria-label={tr("Select", "Pilih")}
+                  aria-pressed="true"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 4l13 7-6 2-3 6-4-15z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="design-tool-btn icon"
+                  data-tooltip={tr("New design", "Desain baru")}
+                  aria-label={tr("New design", "Desain baru")}
+                  onClick={() => addFabRef.current?.click()}
+                >
+                  <Icon name="frame" size={16} />
+                </button>
+                <span className="design-toolbar-sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="design-tool-btn icon"
+                  data-tooltip={tr("Prototype", "Prototipe")}
+                  aria-label={tr("Prototype", "Prototipe")}
+                  onClick={() => setView("preview")}
+                >
+                  <Icon name="play" size={16} />
+                </button>
+              </div>
+            )}
+            {placed.some((item) => item.kind === "design") && (
+              <button
+                ref={addFabRef}
+                type="button"
+                className={sizePickerPos ? "ws-canvas-fab active" : "ws-canvas-fab"}
+                aria-expanded={sizePickerPos !== null}
+                title={tr("New design", "Desain baru")}
+                onClick={() => {
+                  if (sizePickerPos) {
+                    setSizePickerPos(null);
+                    return;
+                  }
+                  const rect = addFabRef.current?.getBoundingClientRect();
+                  if (!rect) return;
+                  setSizePickerPos({
+                    bottom: Math.max(12, window.innerHeight - rect.top + 10),
+                    right: Math.max(12, window.innerWidth - rect.right),
+                  });
+                }}
+              >
+                <Icon name="plus" size={15} />
+                <span>{tr("New design", "New design")}</span>
+              </button>
+            )}
+            {sizePickerPos &&
+              createPortal(
+                <div
+                  ref={sizePopRef}
+                  className="pr-size-pop sz-pop"
+                  style={{ bottom: sizePickerPos.bottom, right: sizePickerPos.right }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <SizePicker
+                    onPick={(size) => {
+                      setSizePickerPos(null);
+                      shouldScrollNewDesignRef.current = true;
+                      if (onCreatePage) onCreatePage(size);
+                      else onAddBlank();
+                    }}
+                  />
+                </div>,
+                document.body,
+              )}
+          </div>
+        )}
+        {view === "hub" && (
+          <div className="ws-fullpage">
+            <CanvasHub
+              key={openHubNonce}
+              rootDir={canvasRootDir ?? projectDir}
+              initialDir={hubStartDir}
+              activeDir={projectDir}
+              onOpenProject={(dir) => {
+                onSelectCanvasDir?.(dir);
+                setView("pages");
+              }}
+              onMoveProject={onMoveCanvasDir}
+            />
           </div>
         )}
         {(view === "styles" || view === "code") && (

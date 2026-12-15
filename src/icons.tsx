@@ -10,6 +10,11 @@ const PATHS = {
   chevronDown: "M6 9l6 6 6-6",
   move: "M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20",
   chevronUp: "M6 15l6-6 6 6",
+  chevronRight: "M9 6l6 6-6 6",
+  arrowRight: "M5 12h14M13 6l6 6-6 6",
+  arrowLeft: "M19 12H5M11 6l-6 6 6 6",
+  moreH: "M5 12h.01M12 12h.01M19 12h.01",
+  folderPlus: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM12 10v6M9 13h6",
   copy: "M9 9h11v11H9zM5 15V5h10",
   monitor: "M3 5h18v12H3zM8 21h8M12 17v4",
   image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 5 5M15 9h.01",
@@ -55,6 +60,7 @@ const PATHS = {
   grip: "M9 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM9 12a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM9 17.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 6.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 12a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0ZM16 17.5a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z",
   gitBranch: "M6 3v12M18 9a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9",
   maximize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
 } as const;
 
 export type IconName = keyof typeof PATHS;

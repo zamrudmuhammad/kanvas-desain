@@ -767,6 +767,49 @@ async fn api_project_page_create(Json(body): Json<DirBody>) -> Result<Json<Strin
 }
 
 #[derive(Deserialize)]
+struct PagesDeleteBody {
+    dir: String,
+    files: Vec<String>,
+}
+
+async fn api_project_pages_delete(Json(body): Json<PagesDeleteBody>) -> Result<Json<()>, (StatusCode, String)> {
+    let dir = body.dir;
+    let files = body.files;
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let root = allowed_dir(&dir)?;
+        let trash_dir = root.join(".trash");
+        for file in files {
+            let clean = std::path::Path::new(&file)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| format!("Invalid page filename: {file}"))?;
+            let lower = clean.to_ascii_lowercase();
+            if !lower.ends_with(".html") && !lower.ends_with(".htm") {
+                return Err(format!("Only HTML files can be deleted: {clean}"));
+            }
+            let target = root.join(clean);
+            if target.is_file() {
+                fs::create_dir_all(&trash_dir).map_err(|e| e.to_string())?;
+                let mut dest = trash_dir.join(clean);
+                if dest.exists() {
+                    let ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    dest = trash_dir.join(format!("{ts}-{clean}"));
+                }
+                fs::rename(&target, &dest).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| api_err(e.to_string()))?
+    .map_err(api_err)
+    .map(Json)
+}
+
+#[derive(Deserialize)]
 struct ProxyBody {
     url: String,
 }
@@ -911,6 +954,7 @@ async fn main() {
         .route("/api/project_remove", post(api_project_remove))
         .route("/api/project_reveal", post(api_project_reveal))
         .route("/api/project_page_create", post(api_project_page_create))
+        .route("/api/project_pages_delete", post(api_project_pages_delete))
         .route("/api/proxy_url", post(api_proxy_url))
         .route("/api/pick_folder", post(api_pick_folder))
         .route("/ws", get(ws_handler))

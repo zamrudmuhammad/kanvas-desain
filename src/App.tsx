@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { claudeStatus, gitWorktreeAdd, gitWorktreeRemove, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus } from "./agent";
+import { claudeStatus, gitWorktreeAdd, gitWorktreeRemove, installClaude, isTauri, listenAgent, listenProjectChanged, pageCreate, pagesDelete, projectNotesRead, projectNotesWrite, projectReveal, readDesignSceneFile, setClaudePath, writeDesignSceneFile, writeProjectHtml, type ClaudeStatus, type PageNoteEntry } from "./agent";
 import { SettingsDialog, type ThemeChoice } from "./settings/SettingsDialog";
 import { AnnotateOverlay, type AnnotateResult, type AnnotateTarget } from "./annotate/AnnotateOverlay";
 import { ChatPane, type SessionItem } from "./chat/ChatPane";
@@ -23,7 +23,7 @@ import { ChatResizer } from "./chat/ChatResizer";
 import { type FrameStore } from "./preview/frames";
 import { useFrames } from "./preview/useFrames";
 import { CLAUDE_PROVIDER, loadProviders, saveProviders, type Provider } from "./providers";
-import { applyDesignBoxes, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
+import { applyDesignBoxes, deviceFromHtml, deviceWidthFromHtml, layoutFrames } from "./preview/frames";
 import { buildEdges, checkFlow, describeProject, spotResolver } from "./flow/graph";
 import { BRIEFING_RULES } from "./flow/briefing";
 import { DESIGN_RULES, QUICK_ACTIONS, rebuildPrompt } from "./flow/instructions";
@@ -39,7 +39,10 @@ import { usePageThumbs } from "./preview/pageThumbs";
 import { knownMeasure, usePageHeights } from "./preview/pageHeights";
 import { setAssetRoot } from "./preview/assetInline";
 import { useAssetStamps } from "./preview/assetStamps";
-import { WebStudio } from "./preview/WebStudio";
+import { WebStudio, type StudioView } from "./preview/WebStudio";
+import { AllCanvasesView } from "./preview/AllCanvasesView";
+import { DraftsHub } from "./preview/DraftsHub";
+import { NewCanvasView } from "./preview/NewCanvasView";
 import { DesignCanvasLayer } from "./design/DesignCanvasLayer";
 import { DesignToolbar } from "./design/DesignToolbar";
 import { extractStreamingDesignEdit, extractStreamingDesignScene } from "./design/streamParser";
@@ -76,10 +79,19 @@ function loadTrustedDirs(): string[] {
 }
 const SIDEBAR_KEY = "kanvas.sidebar";
 const CHAT_WIDTH_KEY = "kanvas.chatWidth";
+const SIDEBAR_WIDTH_KEY = "kanvas.sidebarWidth";
+const SIDEBAR_DEFAULT = 210;
+const SIDEBAR_MIN = 180;
+const SIDEBAR_MAX = 380;
 const CHAT_DEFAULT = 380;
 const CHAT_MIN = 320;
 const CHAT_MAX = 640;
 const CANVAS_MIN = 320;
+
+function storedSidebarWidth(): number {
+  const value = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+  return value >= SIDEBAR_MIN && value <= SIDEBAR_MAX ? value : SIDEBAR_DEFAULT;
+}
 
 function storedChatWidth(): number {
   const value = Number(localStorage.getItem(CHAT_WIDTH_KEY));
@@ -106,6 +118,7 @@ function sidebarItems(
         running: projectIsRunning(workspace, id),
         active: id === activeId,
         external: project.external,
+        folderId: project.folderId ?? null,
       },
     ];
   });
@@ -147,20 +160,40 @@ export default function App() {
     () => localStorage.getItem(SIDEBAR_KEY) !== "0",
   );
   const [chatWidth, setChatWidth] = useState<number>(storedChatWidth);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(storedSidebarWidth);
   const [providers, setProviders] = useState<Provider[]>(loadProviders);
   const { workspace, activeProject, activeSession } = w;
-  const preview = usePreview(activeProject?.dir ?? null);
-  const frames = useFrames(activeProject?.dir ?? null);
+  const [canvasScopeDirs, setCanvasScopeDirs] = useState<Record<string, string>>({});
+  const effectiveCanvasDir = activeProject ? (canvasScopeDirs[activeProject.id] ?? activeProject.dir) : null;
+  const preview = usePreview(effectiveCanvasDir);
+  const frames = useFrames(effectiveCanvasDir);
   const [designScene, setDesignScene] = useState<DesignScene>(() =>
-    loadDesignScene(activeProject?.dir ?? null),
+    loadDesignScene(effectiveCanvasDir),
   );
+  const [pageNotes, setPageNotes] = useState<Record<string, PageNoteEntry>>({});
   const [designTool, setDesignTool] = useState<DesignTool>("select");
   const [designSelection, setDesignSelection] = useState<DesignSelection>([]);
+  const [selectedPageKeys, setSelectedPageKeys] = useState<string[]>([]);
+  const [pendingTrash, setPendingTrash] = useState<{
+    dir: string;
+    files: string[];
+    sectionId?: string;
+    label?: string;
+  } | null>(null);
+  const [allCanvasesOpen, setAllCanvasesOpen] = useState(false);
+  /** Drafts home (folder browser for drafts); null when closed. */
+  const [draftsHub, setDraftsHub] = useState<{ folderId: string | null } | null>(null);
+  const [allCanvasesFilter, setAllCanvasesFilter] = useState<"all" | "drafts" | "projects">("all");
+  const [newCanvasOpen, setNewCanvasOpen] = useState(false);
+  const [openPagesNonce, setOpenPagesNonce] = useState(0);
+  const [openHub, setOpenHub] = useState<{ nonce: number; dir?: string }>({ nonce: 0 });
+  const pendingNewCanvasPromptRef = useRef<string | null>(null);
   const [historyPast, setHistoryPast] = useState<{ scene: DesignScene; frames: FrameStore }[]>([]);
   const [historyFuture, setHistoryFuture] = useState<{ scene: DesignScene; frames: FrameStore }[]>([]);
   const [spacePanning, setSpacePanning] = useState(false);
   const clipboardRef = useRef<ReturnType<typeof cloneSelectedPayload> | null>(null);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>("live");
+  const [studioView, setStudioView] = useState<StudioView>("hub");
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [chatSide, setChatSide] = useState<"left" | "right">(() =>
     localStorage.getItem(CHAT_SIDE_KEY) === "right" ? "right" : "left",
@@ -308,10 +341,11 @@ export default function App() {
   }, [chatSide]);
 
   useEffect(() => {
-    const dir = activeProject?.dir ?? null;
+    const dir = effectiveCanvasDir;
     const local = loadDesignScene(dir);
     lastDiskJsonRef.current = JSON.stringify(local, null, 2);
     setDesignScene(local);
+    setPageNotes({});
     setDesignSelection([]);
     setHistoryPast([]);
     setHistoryFuture([]);
@@ -319,6 +353,12 @@ export default function App() {
 
     let alive = true;
     const syncFromDisk = async () => {
+      try {
+        const notes = await projectNotesRead(dir);
+        if (alive) setPageNotes(notes);
+      } catch {
+        // Ignore missing notes.
+      }
       try {
         const raw = await readDesignSceneFile(dir);
         if (!alive || !raw) return;
@@ -347,10 +387,10 @@ export default function App() {
       alive = false;
       unlisten?.();
     };
-  }, [activeProject?.dir]);
+  }, [effectiveCanvasDir]);
 
   useEffect(() => {
-    const dir = activeProject?.dir ?? null;
+    const dir = effectiveCanvasDir;
     saveDesignScene(dir, designScene);
     if (!dir) return;
     const serialized = JSON.stringify(designScene, null, 2);
@@ -528,13 +568,21 @@ export default function App() {
   }, [designSelection, designScene, historyPast, historyFuture, canvasMode]);
 
   /** Creates a blank HTML page from a picked size preset, grouped into the active section if one is selected. */
-  const createBlankHtmlPage = (preset: { name: string; width: number; height: number }, mode: "frame" | "live") => {
-    const dir = activeProject?.dir;
+  const createBlankHtmlPage = (
+    preset: { name: string; width: number; height: number },
+    mode: "frame" | "live",
+    options?: { targetSectionId?: string | null; forceNewSection?: boolean; forceJoin?: boolean },
+  ) => {
+    const dir = effectiveCanvasDir;
     if (!dir) return false;
     const referenceKey = mode === "frame" ? designPageKey : currentKey;
-    const selectedSection =
-      (mode === "frame" ? sectionLayout.laid.find((item) => item.section.id === designSectionId)?.section : undefined) ??
-      sections.find((section) => referenceKey !== null && section.pages.includes(referenceKey));
+    const selectedSection = options?.forceNewSection
+      ? undefined
+      : (options?.targetSectionId
+          ? sections.find((section) => section.id === options.targetSectionId)
+          : undefined) ??
+        (mode === "frame" ? sectionLayout.laid.find((item) => item.section.id === designSectionId)?.section : undefined) ??
+        sections.find((section) => referenceKey !== null && section.pages.includes(referenceKey));
     const target = selectedSection
       ? {
           section: selectedSection,
@@ -544,7 +592,7 @@ export default function App() {
           }),
         }
       : undefined;
-    const made = buildNewPage(preset, target, sections, preview.pages);
+    const made = buildNewPage(preset, target, sections, preview.pages, Boolean(options?.forceJoin));
     void writeProjectHtml(dir, made.file, made.html)
       .then(() => {
         const key = `page:${made.file}`;
@@ -957,7 +1005,22 @@ export default function App() {
 
   // Beberapa frame yang dipilih sekaligus (mis. select marquee) tampil sebagai chip masing-masing.
   const selectedFrames: SelectedFrameInfo[] =
-    designSelection.length > 1
+    canvasMode === "live" && !contextDismissed && selectedPageKeys.length > 1
+      ? selectedPageKeys.flatMap((key) => {
+          const item = placed.find((entry) => entry.key === key);
+          if (!item || item.kind !== "design" || !item.page) return [];
+          const size = `${item.width}×${item.height}`;
+          return [
+            {
+              key: item.key,
+              kind: "design" as const,
+              label: item.page,
+              meta: size,
+              promptInfo: `Selected HTML page in Canvas: ${item.page} (${size}).`,
+            },
+          ];
+        })
+      : designSelection.length > 1
       ? [...new Set(designSelection.map((sel) => sel.frameId))].flatMap((frameId) => {
           const frame = designScene.frames.find((f) => f.id === frameId);
           if (!frame) return [];
@@ -1128,9 +1191,27 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasMode, everyPageMeasured, designPlaced.length, activeProject?.dir]);
 
-  const addBlank = async () => {
-    const dir = activeProject?.dir;
+  const addBlank = async (sectionId?: string) => {
+    const dir = effectiveCanvasDir;
     if (!dir) return;
+    if (sectionId && sectionId !== "other") {
+      const targetSection = sections.find((section) => section.id === sectionId);
+      if (targetSection) {
+        const firstKey = targetSection.pages[0];
+        const firstItem = firstKey ? designItems.find((entry) => entry.key === firstKey) : undefined;
+        const firstHtml = firstItem?.page ? preview.htmls[firstItem.page] : undefined;
+        const firstExact = firstKey ? exact[firstKey] : undefined;
+        const device = firstHtml ? deviceFromHtml(firstHtml) : undefined;
+        const preset = firstExact
+          ? { name: targetSection.name, width: firstExact.width, height: firstExact.height }
+          : targetSection.kind === "app"
+            ? { name: "Mobile", width: 393, height: 852 }
+            : device
+              ? { name: device.label, width: device.width, height: device.id === "mobile" ? 852 : device.id === "tablet" ? 1024 : 900 }
+              : { name: "Desktop", width: 1440, height: 900 };
+        if (createBlankHtmlPage(preset, "live", { targetSectionId: sectionId, forceJoin: true })) return;
+      }
+    }
     try {
       const name = await pageCreate(dir);
       setPendingKey(`page:${name}`);
@@ -1201,6 +1282,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(CHAT_WIDTH_KEY, String(chatWidth));
   }, [chatWidth]);
+
+  useEffect(() => {
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+  }, [sidebarWidth]);
 
   useEffect(() => {
     saveProviders(providers);
@@ -1277,13 +1362,30 @@ export default function App() {
     ]
       .filter(Boolean)
       .join("\n");
+    const noteEntries = Object.entries(pageNotes).filter(([, entry]) => entry.text.trim());
+    const notesContext = noteEntries.length
+      ? [
+          "Per-page user notes (saved in canvas.notes.json — ALWAYS read and strictly follow these notes when working on the corresponding HTML page; NEVER overwrite or delete canvas.notes.json):",
+          ...noteEntries.map(([pageKey, entry]) =>
+            pageKey === currentKey
+              ? `- [ACTIVE PAGE] ${pageKey}: ${entry.text.trim()}`
+              : `- ${pageKey}: ${entry.text.trim()}`,
+          ),
+        ].join("\n")
+      : "";
+    const scopeNote =
+      effectiveCanvasDir && effectiveCanvasDir !== activeProject.dir
+        ? `Active Canvas subfolder: "${effectiveCanvasDir}" — create, read, and edit HTML pages, DESIGN.md, and assets inside this active folder.`
+        : "";
     const modeNote = [
       canvasMode === "frame"
         ? "Active canvas mode: Design (the project's HTML pages, grouped into sections, shown as pictures)."
-        : "Active canvas mode: Live Web (the user is on the Live Web tab, previewing HTML pages and live URLs).",
+        : "Active view: Canvas & Prototype (the user is viewing HTML pages in Canvas or Prototype mode).",
+      scopeNote,
       DESIGN_RULES,
       BRIEFING_RULES,
       projectMap,
+      notesContext,
       canvasMode === "frame" ? "Vector Design Frames (MCP tools mcp__kanvas__*) are only for editing a vector frame that already exists, when the user asks. Do not read or write kanvas.design.json." : "",
       canvasMode === "frame" ? frameSummary : "",
       liveStatus,
@@ -1322,6 +1424,71 @@ export default function App() {
     else if (canvasMode !== "frame") setLiveKept(true);
   }, [activeProjectView, canvasMode, w.setAgentScope]);
 
+  useEffect(() => {
+    if (activeProjectView !== "concepts" || canvasMode !== "live" || studioView !== "pages") return;
+    const onCanvasKeyDown = (e: KeyboardEvent) => {
+      if (pendingTrash) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setPendingTrash(null);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          const target = pendingTrash;
+          setPendingTrash(null);
+          void pagesDelete(target.dir, target.files)
+            .then(() => {
+              setSelectedPageKeys([]);
+              if (activeKey && target.files.some((file) => `page:${file}` === activeKey)) {
+                setActiveKey(null);
+              }
+              if (target.sectionId && designSectionId === target.sectionId) {
+                setDesignSectionId(null);
+              }
+              preview.reload();
+            })
+            .catch((error) => window.alert(String(error)));
+        }
+        return;
+      }
+      if (e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") {
+        setSelectedPageKeys([]);
+        setActiveKey(null);
+        return;
+      }
+      if (e.key !== "Backspace" && e.key !== "Delete") return;
+      const keys = selectedPageKeys.length > 0 ? selectedPageKeys : activeKey ? [activeKey] : [];
+      const files = keys.flatMap((key) => {
+        const item = placed.find((entry) => entry.key === key && entry.kind === "design");
+        return item?.page ? [item.page] : [];
+      });
+      const dir = effectiveCanvasDir;
+      if (!dir || files.length === 0) return;
+      e.preventDefault();
+      setPendingTrash({ dir, files });
+    };
+    window.addEventListener("keydown", onCanvasKeyDown);
+    return () => window.removeEventListener("keydown", onCanvasKeyDown);
+  }, [activeProjectView, canvasMode, studioView, selectedPageKeys, activeKey, placed, effectiveCanvasDir, pendingTrash]);
+
+  useEffect(() => {
+    const prompt = pendingNewCanvasPromptRef.current;
+    if (!prompt || !activeProject || !activeSession) return;
+    pendingNewCanvasPromptRef.current = null;
+    dispatchSendOrSteer("send", prompt);
+  }, [activeProject, activeSession]);
+
   const workDirName = activeProject?.dir.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
   const headerFolder =
     activeProject?.source === "folder" && workDirName && workDirName !== activeProject.title
@@ -1329,34 +1496,81 @@ export default function App() {
       : null;
 
   return (
-    <div className="app">
+    <div className="app" style={{ ["--sidebar-w" as string]: `${sidebarWidth}px` }}>
       <ErrorToastHost />
       <Sidebar
         collapsed={!sidebarOpen}
         drafts={sidebarItems(workspace, "draft", workspace.active)}
+        draftFolders={Object.values(workspace.draftFolders ?? {})}
         folders={sidebarItems(workspace, "folder", workspace.active)}
         projectModes={projectViews}
         userEmail={status?.email}
         userOnline={Boolean(status?.loggedIn)}
-        onOpen={openWithFade}
+        onOpen={(id) => {
+          setAllCanvasesOpen(false);
+              setDraftsHub(null);
+          setNewCanvasOpen(false);
+          openWithFade(id);
+        }}
         onOpenProjectMode={(projectId, mode) => {
+          setAllCanvasesOpen(false);
+              setDraftsHub(null);
+          setNewCanvasOpen(false);
           setProjectViews((prev) => ({ ...prev, [projectId]: mode }));
           if (mode === "repo") setRepoPaneOpen(true);
           if (workspace.active !== projectId) {
             openWithFade(projectId);
           }
         }}
-        onNewDraft={() => void w.createDraft()}
+        onNewDraft={(folderId) => {
+          setAllCanvasesOpen(false);
+              setDraftsHub(null);
+          setNewCanvasOpen(false);
+          void w.createDraft(folderId);
+        }}
+        onRenameDraftFolder={w.renameDraftFolder}
+        onMoveDraftToFolder={w.moveDraftToFolder}
+        onRenameDraft={w.renameDraft}
+        allCanvasesActive={allCanvasesOpen}
+        draftsHubFolderId={draftsHub ? draftsHub.folderId : undefined}
+        onOpenDrafts={(folderId) => {
+          setAllCanvasesOpen(false);
+          setNewCanvasOpen(false);
+          setDraftsHub({ folderId });
+        }}
+        newCanvasActive={newCanvasOpen}
+        onAllCanvases={() => {
+          setNewCanvasOpen(false);
+          setDraftsHub(null);
+          setAllCanvasesFilter("all");
+          setAllCanvasesOpen((v) => !v);
+        }}
+        onNewCanvas={() => {
+          setAllCanvasesOpen(false);
+              setDraftsHub(null);
+          setNewCanvasOpen(true);
+        }}
         onAddProject={() => setAddOpen(true)}
         onDelete={w.removeProject}
         onSettings={() => setAccountOpen((open) => !open)}
         onExpand={() => setSidebarOpen(true)}
         onCollapse={() => setSidebarOpen(false)}
       />
+      {sidebarOpen && (
+        <ChatResizer
+          width={sidebarWidth}
+          side="left"
+          min={SIDEBAR_MIN}
+          limit={() => Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, window.innerWidth - 720))}
+          onWidth={setSidebarWidth}
+          ariaLabel="Resize sidebar"
+          className="sidebar-resizer"
+        />
+      )}
       <div className={switching ? "main switching" : "main"}>
         <TabStrip
-          title={activeProject?.title ?? null}
-          folder={activeProjectView === "repo" ? null : headerFolder}
+          title={newCanvasOpen ? "New Canvas" : allCanvasesOpen ? "All Canvases" : activeProject?.title ?? null}
+          folder={newCanvasOpen || allCanvasesOpen || activeProjectView === "repo" ? null : headerFolder}
           onOpenProject={() => {
             if (!activeProject) return;
             // Added folders work in a subfolder; the project itself is its parent.
@@ -1371,7 +1585,7 @@ export default function App() {
           toolsRef={setToolbarSlot}
           modeSwitch={null}
           rightSlot={
-            activeProject && activeSession ? (
+            newCanvasOpen || allCanvasesOpen ? null : activeProject && activeSession ? (
               activeProject.source === "draft" ? (
                 <button
                   type="button"
@@ -1418,7 +1632,84 @@ export default function App() {
           chatSide={chatSide}
           running={w.running}
         />
-        {activeProject && activeSession ? (
+        {newCanvasOpen ? (
+          <NewCanvasView
+            onSubmitPrompt={(text) => {
+              setNewCanvasOpen(false);
+              setAllCanvasesOpen(false);
+              setDraftsHub(null);
+              pendingNewCanvasPromptRef.current = text;
+              void w.createDraft();
+            }}
+            onBlankCanvas={() => {
+              setNewCanvasOpen(false);
+              setAllCanvasesOpen(false);
+              setDraftsHub(null);
+              void w.createDraft();
+            }}
+            onAllCanvases={() => {
+              setNewCanvasOpen(false);
+              setAllCanvasesFilter("all");
+              setAllCanvasesOpen(true);
+            }}
+          />
+        ) : draftsHub ? (
+          <DraftsHub
+            drafts={Object.values(workspace.projects).filter((p) => p.source === "draft")}
+            folders={Object.values(workspace.draftFolders ?? {})}
+            folderId={draftsHub.folderId}
+            activeProjectId={null}
+            onFolderChange={(folderId) => setDraftsHub({ folderId })}
+            onOpenDraft={(id) => {
+              setDraftsHub(null);
+              setProjectViews((prev) => ({ ...prev, [id]: "concepts" }));
+              if (workspace.active !== id) openWithFade(id);
+            }}
+            onNewDraft={(folderId) => {
+              setDraftsHub(null);
+              void w.createDraft(folderId);
+            }}
+            onCreateFolder={w.createDraftFolder}
+            onRenameFolder={w.renameDraftFolder}
+            onDeleteFolder={w.removeDraftFolder}
+            onMoveDraft={w.moveDraftToFolder}
+          />
+        ) : allCanvasesOpen ? (
+          <AllCanvasesView
+            projects={Object.values(workspace.projects)}
+            draftFolders={Object.values(workspace.draftFolders ?? {})}
+            initialFilter={allCanvasesFilter}
+            onOpenCanvas={(projectId, dir) => {
+              setAllCanvasesOpen(false);
+              setDraftsHub(null);
+              setNewCanvasOpen(false);
+              setCanvasScopeDirs((prev) => ({ ...prev, [projectId]: dir }));
+              setProjectViews((prev) => ({ ...prev, [projectId]: "concepts" }));
+              setActiveKey(null);
+              setSelectedPageKeys([]);
+              setDesignSectionId(null);
+              setOpenPagesNonce((n) => n + 1);
+              if (workspace.active !== projectId) openWithFade(projectId);
+            }}
+            onNewCanvas={() => {
+              setAllCanvasesOpen(false);
+              setDraftsHub(null);
+              setNewCanvasOpen(true);
+            }}
+            onOpenDraftFolder={(folderId) => {
+              setAllCanvasesOpen(false);
+              setDraftsHub({ folderId });
+            }}
+            onOpenProjectFolder={(projectId, dir) => {
+              setAllCanvasesOpen(false);
+              setDraftsHub(null);
+              setNewCanvasOpen(false);
+              setProjectViews((prev) => ({ ...prev, [projectId]: "concepts" }));
+              setOpenHub((prev) => ({ nonce: prev.nonce + 1, dir }));
+              if (workspace.active !== projectId) openWithFade(projectId);
+            }}
+          />
+        ) : activeProject && activeSession ? (
           <div
             className={chatSide === "right" ? "workspace chat-right" : "workspace"}
             ref={workspaceRef}
@@ -1593,19 +1884,6 @@ export default function App() {
                   onHover={hoverDesignPage}
                 />
               </Canvas>
-              <PageRail
-                pages={designPlaced.filter((item) => !isVariant(item.page))}
-                sections={sections}
-                activeKey={designPageKey}
-                thumbs={pageThumbs}
-                onAdd={(size) => createBlankHtmlPage(size, "frame")}
-                onSelect={(key) => {
-                  const page = designPlaced.find((item) => item.key === key);
-                  setDesignPageKey(key);
-                  setDesignSelection([]);
-                  if (page) canvas.current?.focus({ x: page.x, y: page.y, width: page.width, height: page.height });
-                }}
-              />
               </div>
             )}
             {(activeProjectView === "concepts" || liveKept) && (
@@ -1614,6 +1892,7 @@ export default function App() {
                 placed={placed}
                 toolbarTarget={activeProjectView === "concepts" ? toolbarSlot : null}
                 canvasMode={canvasMode}
+                onViewChange={setStudioView}
                 onCanvasModeChange={(mode) => {
                   if (mode === "live" && canvasMode === "frame") {
                     const resolveLiveKey = (rawKey: string) => {
@@ -1639,11 +1918,83 @@ export default function App() {
                 }}
                 htmls={preview.htmls}
                 fixedSizes={exact}
-                projectDir={activeProject.dir}
+                projectDir={effectiveCanvasDir ?? activeProject.dir}
+                canvasRootDir={activeProject.dir}
+                isDraft={activeProject.source === "draft"}
+                folderLabel={
+                  activeProject.source === "draft"
+                    ? (activeProject.folderId
+                        ? workspace.draftFolders?.[activeProject.folderId]?.name ?? "Drafts"
+                        : "Drafts")
+                    : "Folders"
+                }
+                onOpenFolderBrowser={
+                  activeProject.source === "draft"
+                    ? () => {
+                        setAllCanvasesOpen(false);
+                        setNewCanvasOpen(false);
+                        setDraftsHub({ folderId: activeProject.folderId ?? null });
+                      }
+                    : undefined
+                }
+                openPagesNonce={openPagesNonce}
+                openHubNonce={openHub.nonce}
+                hubStartDir={openHub.dir}
+                onSelectCanvasDir={(dir) => {
+                  setCanvasScopeDirs((prev) => ({ ...prev, [activeProject.id]: dir }));
+                  setActiveKey(null);
+                  setSelectedPageKeys([]);
+                  setDesignSectionId(null);
+                }}
+                onMoveCanvasDir={(fromDir, toDir) => {
+                  setCanvasScopeDirs((prev) => {
+                    const next = { ...prev };
+                    for (const [pid, cur] of Object.entries(next)) {
+                      if (cur === fromDir) next[pid] = toDir;
+                      else if (cur.startsWith(`${fromDir}/`)) next[pid] = `${toDir}${cur.slice(fromDir.length)}`;
+                    }
+                    return next;
+                  });
+                  try {
+                    const orderKey = "kanvas.pagesOrder.v1:";
+                    const savedOrder = localStorage.getItem(`${orderKey}${fromDir}`);
+                    if (savedOrder) {
+                      localStorage.setItem(`${orderKey}${toDir}`, savedOrder);
+                      localStorage.removeItem(`${orderKey}${fromDir}`);
+                    }
+                    const sceneRaw = localStorage.getItem("kanvas.designScene.v1");
+                    if (sceneRaw) {
+                      const sceneMap = JSON.parse(sceneRaw) as Record<string, unknown>;
+                      if (sceneMap[fromDir]) {
+                        sceneMap[toDir] = sceneMap[fromDir];
+                        delete sceneMap[fromDir];
+                        localStorage.setItem("kanvas.designScene.v1", JSON.stringify(sceneMap));
+                      }
+                    }
+                  } catch {
+                    // ignore storage migration errors
+                  }
+                }}
                 selectedKey={currentKey}
+                selectedKeys={selectedPageKeys}
                 selectedSectionId={designSectionId}
                 sections={sections}
                 thumbs={pageThumbs}
+                pageNotes={pageNotes}
+                onSaveNote={(key, text) => {
+                  const targetDir = effectiveCanvasDir ?? activeProject.dir;
+                  const trimmed = text.trim();
+                  setPageNotes((prev) => {
+                    const next = { ...prev };
+                    if (trimmed) {
+                      next[key] = { text: trimmed, updatedAt: new Date().toISOString() };
+                    } else {
+                      delete next[key];
+                    }
+                    void projectNotesWrite(targetDir, next);
+                    return next;
+                  });
+                }}
                 flowEdges={visibleFlowEdges}
                 flowPages={flowPages}
                 flowStarts={frames.store.flowStarts}
@@ -1651,6 +2002,12 @@ export default function App() {
                 onFixFlow={sectionHandlers.onFix}
                 onRebuildFlow={sectionHandlers.onRebuild}
                 onQuickAction={sectionHandlers.onQuickAction}
+                onDeleteSection={(sectionId, files) => {
+                  const dir = effectiveCanvasDir;
+                  if (!dir || files.length === 0) return;
+                  const section = sections.find((s) => s.id === sectionId);
+                  setPendingTrash({ dir, files, sectionId, label: section?.name });
+                }}
                 annotateOpen={annotateOpen}
                 onSelect={(key) => {
                   setContextDismissed(false);
@@ -1658,21 +2015,28 @@ export default function App() {
                   setDesignSectionId(null);
                   setDesignSelection([]);
                 }}
+                onSelectKeys={(keys) => {
+                  setContextDismissed(false);
+                  setSelectedPageKeys(keys);
+                }}
                 onSelectSection={(sectionId) => {
                   setContextDismissed(true);
                   setActiveKey(null);
+                  setSelectedPageKeys([]);
                   setDesignSectionId(sectionId);
                   setDesignSelection([]);
                 }}
                 onClearSelection={() => {
                   setContextDismissed(true);
                   setActiveKey(null);
+                  setSelectedPageKeys([]);
                   setDesignSectionId(null);
                   setDesignSelection([]);
                 }}
                 onToggleAnnotate={() => setAnnotateOpen((open) => !open)}
                 onUrl={frames.setUrl}
-                onAddBlank={() => void addBlank()}
+                onAddBlank={(sectionId) => void addBlank(sectionId)}
+                onCreatePage={(size) => createBlankHtmlPage(size, "live", { forceNewSection: true })}
                 onAddUrl={addUrl}
                 onAnnotateElement={(target) => {
                   setAnnotateTarget(target);
@@ -1680,17 +2044,18 @@ export default function App() {
                 }}
                 onReloadPreview={preview.reload}
               />
-              <PageRail
-                pages={placed.filter((item) => item.kind === "design")}
-                sections={sections}
-                activeKey={currentKey}
-                thumbs={pageThumbs}
-                onAdd={(size) => createBlankHtmlPage(size, "live")}
-                onSelect={(key) => {
-                  setActiveKey(key);
-                  setDesignSelection([]);
-                }}
-              />
+              {studioView === "preview" && (
+                <PageRail
+                  pages={placed.filter((item) => item.kind === "design")}
+                  sections={sections}
+                  activeKey={currentKey}
+                  thumbs={pageThumbs}
+                  onSelect={(key) => {
+                    setActiveKey(key);
+                    setDesignSelection([]);
+                  }}
+                />
+              )}
               </div>
             )}
             {!(activeProjectView === "repo" && !repoPaneOpen) && (
@@ -1799,7 +2164,7 @@ export default function App() {
                   w.setAgentScope("repo");
                   dispatchSendOrSteer(
                     "send",
-                    `Implementasikan desain dari folder _concepts/ ke kode aplikasi utama di repository ini. Baca file HTML di _concepts/ serta DESIGN.md (jika ada), pelajari package.json dan struktur src/ repo ini, lalu bangun komponen dan halaman aslinya secara rapi dan responsif.`,
+                    `Implementasikan desain dari folder _canvas/ ke kode aplikasi utama di repository ini. Baca file HTML di _canvas/ serta DESIGN.md dan canvas.notes.json (jika ada), pelajari package.json dan struktur src/ repo ini, lalu bangun komponen dan halaman aslinya secara rapi dan responsif.`,
                   );
                 }}
                 onClose={() => setRepoPaneOpen(false)}
@@ -1889,6 +2254,56 @@ export default function App() {
       )}
       {presenting !== null && presentedDeck && (
         <Presentation name={presentedDeck.section.name} slides={presentedDeck.slides} onClose={() => setPresenting(null)} />
+      )}
+      {pendingTrash && (
+        <div className="ws-confirm-backdrop" onClick={() => setPendingTrash(null)}>
+          <div className="ws-confirm-dialog" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ws-confirm-head">
+              <div className="ws-confirm-icon" aria-hidden="true">
+                <Icon name="trash" size={18} />
+              </div>
+              <div className="ws-confirm-copy">
+                <h3 className="ws-confirm-title">Move to Trash?</h3>
+                <p className="ws-confirm-desc">
+                  {pendingTrash.label
+                    ? `Move all ${pendingTrash.files.length} ${pendingTrash.files.length === 1 ? "design" : "designs"} in "${pendingTrash.label}" to .trash?`
+                    : pendingTrash.files.length === 1
+                      ? `Move "${pendingTrash.files[0]}" to .trash?`
+                      : `Move ${pendingTrash.files.length} selected designs to .trash?`}
+                </p>
+                <p className="ws-confirm-sub">Files are kept in .trash and can be restored anytime.</p>
+              </div>
+            </div>
+            <div className="ws-confirm-actions">
+              <button type="button" className="ws-confirm-btn" onClick={() => setPendingTrash(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="ws-confirm-btn danger"
+                autoFocus
+                onClick={() => {
+                  const target = pendingTrash;
+                  setPendingTrash(null);
+                  void pagesDelete(target.dir, target.files)
+                    .then(() => {
+                      setSelectedPageKeys([]);
+                      if (activeKey && target.files.some((file) => `page:${file}` === activeKey)) {
+                        setActiveKey(null);
+                      }
+                      if (target.sectionId && designSectionId === target.sectionId) {
+                        setDesignSectionId(null);
+                      }
+                      preview.reload();
+                    })
+                    .catch((error) => window.alert(String(error)));
+                }}
+              >
+                Move to Trash
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -145,7 +145,7 @@ export function PromoteConceptDialog({
             </label>
             <label className="add-check">
               <input type="checkbox" checked={moveSource} onChange={(e) => setMoveSource(e.target.checked)} />
-              <span>Pindahkan dari Concepts ke Projects (tanpa duplikat)</span>
+              <span>Pindahkan dari Canvas ke Projects (tanpa duplikat)</span>
             </label>
             {error && <p className="add-error">{error}</p>}
             <div className="add-actions">
@@ -175,7 +175,7 @@ export function PromoteConceptDialog({
               </select>
             </label>
             <label className="add-field">
-              <span>Nama subfolder di _concepts/</span>
+              <span>Nama subfolder di _canvas/</span>
               <input type="text" value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             {error && <p className="add-error">{error}</p>}

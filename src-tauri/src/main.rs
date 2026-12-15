@@ -1,3 +1,4 @@
+mod browser;
 mod capture;
 mod claude;
 mod git;
@@ -72,6 +73,8 @@ pub fn run() {
             claude::project_asset_read,
             claude::project_design_read,
             claude::project_design_write,
+            claude::project_notes_read,
+            claude::project_notes_write,
             claude::design_scene_read,
             claude::design_scene_write,
             claude::project_attach,
@@ -85,6 +88,11 @@ pub fn run() {
             workspace::project_remove,
             workspace::project_reveal,
             workspace::project_page_create,
+            workspace::project_pages_delete,
+            workspace::canvas_hub_list,
+            workspace::canvas_hub_create,
+            workspace::canvas_hub_move,
+            workspace::canvas_hub_rename,
             workspace::concept_promote,
             workspace::concept_handoff,
             git::git_info,
@@ -112,6 +120,11 @@ pub fn run() {
             repo::repo_local_servers,
             repo::repo_open_external,
             proxy::proxy_url,
+            browser::repo_webview_sync,
+            browser::repo_webview_navigate,
+            browser::repo_webview_eval,
+            browser::repo_webview_close,
+            browser::repo_webview_hide_all,
             capture::page_capture,
             capture::page_cache_get,
             capture::page_cache_put,

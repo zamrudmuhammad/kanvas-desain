@@ -26,8 +26,16 @@ export interface NewPage {
 
 /** What kind of design a size starts: a phone or a tablet is an app, a desktop is a site, the rest by its group. */
 export function kindOfChoice(choice: SizeChoice): SectionKind {
-  if (choice.name === "Mobile" || choice.name === "Tablet") return "app";
-  if (choice.name === "Desktop") return "web";
+  if (
+    choice.name === "Mobile" ||
+    choice.name === "Tablet" ||
+    /^(iphone|ipad|android)-/.test(choice.id ?? "")
+  ) {
+    return "app";
+  }
+  if (choice.name === "Desktop" || /^(web|desktop|macbook)-/.test(choice.id ?? "")) {
+    return "web";
+  }
   return presetById(choice.id)?.kind ?? kindOfSize(choice.width, choice.height);
 }
 
@@ -52,10 +60,12 @@ export function buildNewPage(
   target: { section: Section; files: { file: string; html: string | undefined }[] } | undefined,
   sections: Section[],
   taken: string[],
+  forceJoin = false,
 ): NewPage {
-  const kind = kindOfChoice(choice);
-  const joins = target && target.section.kind === kind;
-  const name = joins
+  const guessedKind = kindOfChoice(choice);
+  const joins = Boolean(target && (forceJoin || target.section.kind === guessedKind));
+  const kind = joins && target ? target.section.kind : guessedKind;
+  const name = joins && target
     ? target.section.name
     : (() => {
         const base = `Untitled ${KIND_NOUN[kind]}`;
@@ -66,11 +76,11 @@ export function buildNewPage(
       })();
 
   // The file name starts with what the design's other pages start with.
-  const prefix = joins
-    ? (target.files[0]?.file.replace(/\.html?$/i, "").split(/[-_ ]+/).slice(0, 1).join("-") || slug(name))
+  const prefix = joins && target
+    ? (target.files[0]?.file.replace(/\.html?$/i, "").replace(/-\d+$/, "").split(/[-_ ]+/).slice(0, 2).join("-") || slug(name))
     : slug(name);
-  const orders = joins ? target.files.map((entry) => parsePageMeta(entry.html).order ?? 0) : [];
-  const order = joins ? Math.max(target.files.length, ...orders) + 1 : 1;
+  const orders = joins && target ? target.files.map((entry) => parsePageMeta(entry.html).order ?? 0) : [];
+  const order = joins && target ? Math.max(target.files.length, ...orders) + 1 : 1;
   let file = `${prefix}-${order}.html`;
   for (let n = order + 1; taken.includes(file); n++) file = `${prefix}-${n}.html`;
 

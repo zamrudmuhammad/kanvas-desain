@@ -3,10 +3,11 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { LangProvider } from "./i18n";
 import { installMotionFocus } from "./preview/motion";
-import { applyChatType } from "./settings/chatType";
+import { applyChatType, applyUiType } from "./settings/chatType";
 import "./styles.css";
 
 installMotionFocus();
+applyUiType();
 applyChatType();
 
 createRoot(document.getElementById("root")!).render(

@@ -14,7 +14,9 @@ import {
   gitInit,
   gitPull,
   gitPush,
+  isTauri,
   listenProjectChanged,
+  listenRepoWebviewUrl,
   proxyUrl,
   repoFiles,
   repoLocalServers,
@@ -24,6 +26,11 @@ import {
   repoScripts,
   repoScriptStart,
   repoScriptStop,
+  repoWebviewClose,
+  repoWebviewEval,
+  repoWebviewHideAll,
+  repoWebviewNavigate,
+  repoWebviewSync,
   type GitDiffResult,
   type GitInfo,
   type LocalServerInfo,
@@ -123,6 +130,9 @@ export function RepoWorkspacePane({
   const [servers, setServers] = useState<LocalServerInfo[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const frameBoxRef = useRef<HTMLDivElement>(null);
+  const nativeBrowser = isTauri();
+  const webviewLabel = (tabId: string) => `repo-browser-${tabId}`;
 
   // Git & Repo state
   const [git, setGit] = useState<GitInfo | null>(null);
@@ -297,6 +307,7 @@ export function RepoWorkspacePane({
   }, [activeTab?.kind, git, expandedDiffs, toggleDiffFile]);
 
   const closeTab = (id: string) => {
+    if (nativeBrowser) void repoWebviewClose(webviewLabel(id));
     setTabs((prev) => {
       if (prev.length <= 1) return prev;
       const idx = prev.findIndex((t) => t.id === id);
@@ -323,6 +334,10 @@ export function RepoWorkspacePane({
     );
     setUrlInput(normalized);
     setRecentUrls(saveRecentUrl(normalized));
+    if (nativeBrowser) {
+      void repoWebviewNavigate(webviewLabel(tabId), normalized);
+      return;
+    }
     try {
       const proxied = await proxyUrl(normalized);
       setProxiedUrls((prev) => ({ ...prev, [normalized]: proxied }));
@@ -330,6 +345,78 @@ export function RepoWorkspacePane({
       // Fallback to direct URL if proxy unavailable.
     }
   };
+
+  const browserVisible =
+    nativeBrowser &&
+    active &&
+    activeTab?.kind === "browser" &&
+    Boolean(activeTab.url) &&
+    !annotateOpen &&
+    !addMenuOpen &&
+    !gitMenuOpen &&
+    !branchMenuOpen &&
+    !prModalOpen;
+
+  useEffect(() => {
+    if (!nativeBrowser) return;
+    let unlisten: (() => void) | null = null;
+    void listenRepoWebviewUrl(({ label, url }) => {
+      if (!label.startsWith("repo-browser-")) return;
+      const tabId = label.slice("repo-browser-".length);
+      const nextTitle = url.replace(/^https?:\/\//, "").split("/")[0] || "Browser";
+      setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, url, title: nextTitle } : t)));
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+      void repoWebviewHideAll();
+    };
+  }, [nativeBrowser]);
+
+  useEffect(() => {
+    if (!nativeBrowser) return;
+    const activeBrowserUrl = activeTab?.kind === "browser" ? activeTab.url ?? "" : "";
+    const activeLabel = activeTab?.kind === "browser" ? webviewLabel(activeTab.id) : "";
+
+    const sync = () => {
+      // Hide other browser tabs first so only the active tab is visible.
+      for (const t of tabs) {
+        if (t.kind === "browser" && t.id !== activeTab?.id && t.url) {
+          void repoWebviewSync(webviewLabel(t.id), t.url, 0, 0, 0, 0, false);
+        }
+      }
+      if (!activeLabel || !activeBrowserUrl || !browserVisible) {
+        if (activeLabel) void repoWebviewSync(activeLabel, activeBrowserUrl, 0, 0, 0, 0, false);
+        else void repoWebviewHideAll();
+        return;
+      }
+      const box = frameBoxRef.current;
+      if (!box) return;
+      const r = box.getBoundingClientRect();
+      void repoWebviewSync(
+        activeLabel,
+        activeBrowserUrl,
+        Math.round(r.left),
+        Math.round(r.top),
+        Math.round(r.width),
+        Math.round(r.height),
+        true,
+      ).catch((err) => {
+        console.error("repo_webview_sync failed", err);
+      });
+    };
+
+    sync();
+    const box = frameBoxRef.current;
+    const observer = box ? new ResizeObserver(sync) : null;
+    if (box && observer) observer.observe(box);
+    window.addEventListener("resize", sync);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [nativeBrowser, activeTab?.id, activeTab?.kind, activeTab?.url, browserVisible, browserMobile, tabs]);
 
   const runGitAction = async (label: string, fn: () => Promise<GitInfo>) => {
     setBusy(label);
@@ -422,8 +509,8 @@ export function RepoWorkspacePane({
   }, [runningScripts]);
 
   const tabBar = (
-      <div className={toolbarTarget ? "repo-ws-bar in-strip" : "repo-ws-bar"}>
-        <div className="repo-ws-tabs" role="tablist">
+      <div className={toolbarTarget ? "repo-ws-bar in-strip" : "repo-ws-bar"} data-tauri-drag-region>
+        <div className="repo-ws-tabs" role="tablist" data-tauri-drag-region>
           {tabs.map((tab) => {
             const tabActive = tab.id === activeTab?.id;
             const icon = tab.kind === "browser" ? "globe" : tab.kind === "files" ? "file" : "sliders";
@@ -487,15 +574,15 @@ export function RepoWorkspacePane({
           </div>
         </div>
 
-        <div className="repo-ws-right">
+        <div className="repo-ws-right" data-tauri-drag-region>
           <button
             type="button"
             className="repo-chip-btn"
-            data-tooltip="Implementasikan _concepts/ ke codebase repo"
+            data-tooltip="Implementasikan _canvas/ ke codebase repo"
             onClick={onBuildInRepo}
           >
             <Icon name="sparkle" size={13} />
-            <span>Build from _concepts</span>
+            <span>Build from _canvas</span>
           </button>
           <button
             type="button"
@@ -540,7 +627,13 @@ export function RepoWorkspacePane({
               type="button"
               className="icon-btn small"
               aria-label="Back"
-              onClick={() => iframeRef.current?.contentWindow?.history.back()}
+              onClick={() => {
+                if (nativeBrowser && activeTab?.kind === "browser") {
+                  void repoWebviewEval(webviewLabel(activeTab.id), "window.history.back()");
+                } else {
+                  iframeRef.current?.contentWindow?.history.back();
+                }
+              }}
             >
               <Icon name="chevronLeft" size={14} />
             </button>
@@ -548,7 +641,13 @@ export function RepoWorkspacePane({
               type="button"
               className="icon-btn small"
               aria-label="Reload"
-              onClick={() => setReloadTick((n) => n + 1)}
+              onClick={() => {
+                if (nativeBrowser && activeTab?.kind === "browser") {
+                  void repoWebviewEval(webviewLabel(activeTab.id), "window.location.reload()");
+                } else {
+                  setReloadTick((n) => n + 1);
+                }
+              }}
             >
               <Icon name="refresh" size={13} />
             </button>
@@ -648,18 +747,25 @@ export function RepoWorkspacePane({
             className="repo-browser-stage"
             hidden={!(activeTab?.kind === "browser" && activeTab.url)}
           >
-            {tabs
-              .filter((t): t is RepoTab & { url: string } => t.kind === "browser" && Boolean(t.url))
-              .map((t) => (
-                <iframe
-                  key={`${t.id}:${t.url}:${t.id === activeTab?.id ? reloadTick : 0}`}
-                  ref={t.id === activeTab?.id ? iframeRef : undefined}
-                  hidden={t.id !== activeTab?.id}
-                  className={browserMobile ? "repo-browser-frame mobile" : "repo-browser-frame"}
-                  src={proxiedUrls[t.url] ?? t.url}
-                  title={t.title}
-                />
-              ))}
+            {nativeBrowser ? (
+              <div
+                ref={frameBoxRef}
+                className={browserMobile ? "repo-browser-frame mobile" : "repo-browser-frame"}
+              />
+            ) : (
+              tabs
+                .filter((t): t is RepoTab & { url: string } => t.kind === "browser" && Boolean(t.url))
+                .map((t) => (
+                  <iframe
+                    key={`${t.id}:${t.url}:${t.id === activeTab?.id ? reloadTick : 0}`}
+                    ref={t.id === activeTab?.id ? iframeRef : undefined}
+                    hidden={t.id !== activeTab?.id}
+                    className={browserMobile ? "repo-browser-frame mobile" : "repo-browser-frame"}
+                    src={proxiedUrls[t.url] ?? t.url}
+                    title={t.title}
+                  />
+                ))
+            )}
           </div>
         </div>
 
@@ -979,9 +1085,9 @@ export function RepoWorkspacePane({
                 </div>
               )}
 
-              {!git.conceptsIgnored && git.files.some((f) => f.path.startsWith("_concepts")) && (
+              {!git.conceptsIgnored && git.files.some((f) => f.path.startsWith("_canvas") || f.path.startsWith("_concepts")) && (
                 <div className="repo-hint-row">
-                  <span>_concepts/ ter-track Git</span>
+                  <span>_canvas/ ter-track Git</span>
                   <button type="button" className="repo-mini-btn" onClick={() => void runGitAction("exclude", () => gitExcludeConcepts(repoDir))}>
                     Exclude lokal
                   </button>

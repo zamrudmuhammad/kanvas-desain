@@ -469,6 +469,30 @@ pub fn project_design_write(
     fs::write(dir.join(TOKENS_FILE), css).map_err(|error| error.to_string())
 }
 
+const NOTES_FILE: &str = "canvas.notes.json";
+
+#[tauri::command]
+pub fn project_notes_read(app: AppHandle, project_dir: String) -> Result<Option<String>, String> {
+    let path = workspace::allowed_dir(&app, &project_dir)?.join(NOTES_FILE);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    fs::read_to_string(path)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn project_notes_write(
+    app: AppHandle,
+    project_dir: String,
+    json: String,
+) -> Result<(), String> {
+    let dir = workspace::allowed_dir(&app, &project_dir)?;
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    fs::write(dir.join(NOTES_FILE), json).map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub fn project_html(
     app: AppHandle,

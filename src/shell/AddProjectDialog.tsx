@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 type Mode = "existing" | "new" | "clone";
 
 /** Work subfolder the app creates inside an added folder; keep in sync with `DESIGN_WORK_SUBDIR` in Rust. */
-const WORK_SUBDIR = "_concepts";
+const WORK_SUBDIR = "_canvas";
 
 interface AddProjectDialogProps {
   onClose: () => void;
@@ -218,8 +218,8 @@ export function AddProjectDialog({ onClose, onExisting, onNew, onCloned }: AddPr
               <strong>{tr("Clone GitHub repository", "Clone repository Git")}</strong>
               <p>
                 {tr(
-                  "Clone a remote repo into your Projects folder with _concepts ready.",
-                  "Clone repo remote ke folder Projects dengan _concepts siap pakai.",
+                  "Clone a remote repo into your Projects folder with _canvas ready.",
+                  "Clone repo remote ke folder Projects dengan _canvas siap pakai.",
                 )}
               </p>
             </div>

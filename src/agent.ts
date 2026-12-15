@@ -263,6 +263,57 @@ export const writeDesignSceneFile = async (projectDir: string, json: string): Pr
   if (isTauri()) return invoke<void>("design_scene_write", { projectDir, json });
 };
 
+export interface PageNoteEntry {
+  text: string;
+  updatedAt: string;
+}
+
+const NOTES_LS_PREFIX = "kanvas.pageNotes.v1:";
+
+export const projectNotesRead = async (projectDir: string): Promise<Record<string, PageNoteEntry>> => {
+  try {
+    let raw: string | null = null;
+    if (isTauri()) {
+      raw = await invoke<string | null>("project_notes_read", { projectDir });
+    } else if (typeof localStorage !== "undefined") {
+      raw = localStorage.getItem(`${NOTES_LS_PREFIX}${projectDir}`);
+    }
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as { version?: number; notes?: Record<string, unknown> } | Record<string, unknown>;
+    const source = parsed && typeof parsed === "object" && "notes" in parsed && parsed.notes && typeof parsed.notes === "object"
+      ? (parsed.notes as Record<string, unknown>)
+      : (parsed as Record<string, unknown>);
+    const out: Record<string, PageNoteEntry> = {};
+    for (const [k, v] of Object.entries(source)) {
+      if (k === "version") continue;
+      if (typeof v === "string" && v.trim()) {
+        out[k] = { text: v, updatedAt: "" };
+      } else if (v && typeof v === "object" && typeof (v as PageNoteEntry).text === "string") {
+        const entry = v as PageNoteEntry;
+        if (entry.text.trim()) out[k] = { text: entry.text, updatedAt: entry.updatedAt ?? "" };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+};
+
+export const projectNotesWrite = async (projectDir: string, notes: Record<string, PageNoteEntry>): Promise<void> => {
+  const clean: Record<string, PageNoteEntry> = {};
+  for (const [k, v] of Object.entries(notes)) {
+    if (v?.text?.trim()) clean[k] = { text: v.text, updatedAt: v.updatedAt || new Date().toISOString() };
+  }
+  const payload = JSON.stringify({ version: 1, notes: clean }, null, 2);
+  if (isTauri()) {
+    await invoke<void>("project_notes_write", { projectDir, json: payload });
+    return;
+  }
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(`${NOTES_LS_PREFIX}${projectDir}`, payload);
+  }
+};
+
 export const projectPages = async (dir: string): Promise<string[]> => {
   if (isTauri()) return invoke<string[]>("project_pages", { dir });
   if (await hasServer()) return apiPost<string[]>("/api/project_pages", { dir });
@@ -352,6 +403,44 @@ export const proxyUrl = async (url: string): Promise<string> => {
   return url;
 };
 
+export const repoWebviewSync = async (
+  label: string,
+  url: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  visible: boolean,
+): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_webview_sync", { label, url, x, y, width, height, visible });
+};
+
+export const repoWebviewNavigate = async (label: string, url: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_webview_navigate", { label, url });
+};
+
+export const repoWebviewEval = async (label: string, script: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_webview_eval", { label, script });
+};
+
+export const repoWebviewClose = async (label: string): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_webview_close", { label });
+};
+
+export const repoWebviewHideAll = async (): Promise<void> => {
+  if (isTauri()) return invoke<void>("repo_webview_hide_all");
+};
+
+export const listenRepoWebviewUrl = async (
+  handler: (payload: { label: string; url: string }) => void,
+): Promise<() => void> => {
+  if (!isTauri()) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<{ label: string; url: string }>("repo-webview-url", (event) => {
+    handler(event.payload);
+  });
+};
+
 export const pickFolder = async (): Promise<string | null | undefined> => {
   if (await hasServer()) return apiPost<string | null>("/api/pick_folder", {});
   return undefined;
@@ -369,6 +458,63 @@ export const pageCreate = async (dir: string): Promise<string> => {
   }
   browserPages.set(dir, { ...pages, [filename]: SAMPLE_HTML });
   return filename;
+};
+
+export const pagesDelete = async (dir: string, files: string[]): Promise<void> => {
+  if (files.length === 0) return;
+  if (isTauri()) return invoke<void>("project_pages_delete", { dir, files });
+  if (await hasServer()) return apiPost<void>("/api/project_pages_delete", { dir, files });
+  const pages = browserPages.get(dir);
+  if (!pages) return;
+  const next = { ...pages };
+  for (const file of files) delete next[file];
+  browserPages.set(dir, next);
+};
+
+export interface CanvasHubEntry {
+  kind: "folder" | "project";
+  name: string;
+  dir: string;
+  pageCount: number;
+  childCount: number;
+  updatedAt: number;
+  previewHtmls: string[];
+}
+
+export interface CanvasHubList {
+  entries: CanvasHubEntry[];
+  rootPageCount: number;
+  rootPreviewHtmls: string[];
+}
+
+export const canvasHubList = async (dir: string): Promise<CanvasHubList> => {
+  if (isTauri()) return invoke<CanvasHubList>("canvas_hub_list", { dir });
+  return { entries: [], rootPageCount: 0, rootPreviewHtmls: [] };
+};
+
+export const canvasHubCreate = async (
+  parentDir: string,
+  name: string,
+  kind: "folder" | "project",
+): Promise<CanvasHubEntry> => {
+  if (!isTauri()) throw new Error("Canvas Hub requires the desktop app");
+  return invoke<CanvasHubEntry>("canvas_hub_create", { parentDir, name, kind });
+};
+
+export const canvasHubMove = async (
+  fromDir: string,
+  targetParentDir: string,
+): Promise<CanvasHubEntry> => {
+  if (!isTauri()) throw new Error("Canvas Hub requires the desktop app");
+  return invoke<CanvasHubEntry>("canvas_hub_move", { fromDir, targetParentDir });
+};
+
+export const canvasHubRename = async (
+  dir: string,
+  newName: string,
+): Promise<CanvasHubEntry> => {
+  if (!isTauri()) throw new Error("Canvas Hub requires the desktop app");
+  return invoke<CanvasHubEntry>("canvas_hub_rename", { dir, newName });
 };
 
 export async function listenProjectChanged(

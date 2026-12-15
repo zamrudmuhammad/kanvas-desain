@@ -63,12 +63,12 @@ export function PageRail({ pages, sections, activeKey, thumbs, onSelect, onAdd }
           ref={addBtnRef}
           type="button"
           className={pickerPos ? "pr-add on" : "pr-add"}
-          title="New HTML frame"
+          title="New HTML page"
           aria-expanded={pickerPos !== null}
           onClick={togglePicker}
         >
           <Icon name="plus" size={16} />
-          <span>New frame</span>
+          <span>New page</span>
         </button>
       )}
       {groups.map((group) => (

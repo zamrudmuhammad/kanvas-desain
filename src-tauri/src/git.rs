@@ -363,7 +363,7 @@ fn collect_git_info(root: &Path) -> Result<GitInfo, String> {
     let total_additions = files.iter().map(|f| f.additions).sum();
     let total_deletions = files.iter().map(|f| f.deletions).sum();
 
-    let concepts_ignored = run_cmd(root, "git", &["check-ignore", "-q", "_concepts"], LOCAL_TIMEOUT)
+    let concepts_ignored = run_cmd(root, "git", &["check-ignore", "-q", "_canvas"], LOCAL_TIMEOUT)
         .map(|o| o.status.success())
         .unwrap_or(false);
 
@@ -659,12 +659,12 @@ pub fn git_exclude_concepts(app: AppHandle, dir: String) -> Result<GitInfo, Stri
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let existing = fs::read_to_string(&exclude_path).unwrap_or_default();
-    if !existing.lines().any(|line| line.trim() == "_concepts/" || line.trim() == "_concepts") {
+    if !existing.lines().any(|line| line.trim() == "_canvas/" || line.trim() == "_canvas") {
         let mut next = existing;
         if !next.is_empty() && !next.ends_with('\n') {
             next.push('\n');
         }
-        next.push_str("_concepts/\n");
+        next.push_str("_canvas/\n");
         fs::write(&exclude_path, next).map_err(|e| e.to_string())?;
     }
     collect_git_info(&root)

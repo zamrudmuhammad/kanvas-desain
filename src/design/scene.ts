@@ -232,8 +232,10 @@ export function loadDesignScene(projectDir: string | null): DesignScene {
     if (!raw) return EMPTY_SCENE;
     const map = JSON.parse(raw) as Record<string, DesignScene>;
     if (map[projectDir]) return map[projectDir];
-    const legacyDir = projectDir.replace(/([\\/])_concepts(?=$|[\\/])/, "$1_design-concept");
-    return legacyDir !== projectDir ? (map[legacyDir] ?? EMPTY_SCENE) : EMPTY_SCENE;
+    const legacyConcepts = projectDir.replace(/([\\/])_canvas(?=$|[\\/])/, "$1_concepts");
+    if (legacyConcepts !== projectDir && map[legacyConcepts]) return map[legacyConcepts];
+    const legacyDesign = projectDir.replace(/([\\/])(?:_canvas|_concepts)(?=$|[\\/])/, "$1_design-concept");
+    return legacyDesign !== projectDir ? (map[legacyDesign] ?? EMPTY_SCENE) : EMPTY_SCENE;
   } catch {
     return EMPTY_SCENE;
   }

@@ -3,7 +3,20 @@ import { createPortal } from "react-dom";
 import type { ClaudeStatus } from "../agent";
 import { useLang, type Lang } from "../i18n";
 import { Icon, type IconName } from "../icons";
-import { CHAT_FONTS, CHAT_SIZES, DEFAULT_CHAT_SIZE, readChatType, saveChatType, type ChatType } from "./chatType";
+import {
+  CHAT_FONTS,
+  CHAT_SIZES,
+  DEFAULT_CHAT_SIZE,
+  UI_FONTS,
+  UI_SCALES,
+  readChatType,
+  readUiType,
+  saveChatType,
+  saveUiType,
+  type ChatType,
+  type UiScaleId,
+  type UiType,
+} from "./chatType";
 import { getShowFps, setShowFps } from "./general";
 
 export type ThemeChoice = "light" | "system" | "dark";
@@ -174,6 +187,7 @@ function GeneralSection({ status }: { status: ClaudeStatus | null }) {
 
 function AppearanceSection({ theme, onTheme }: { theme: ThemeChoice; onTheme: (theme: ThemeChoice) => void }) {
   const { tr } = useLang();
+  const [ui, setUi] = useState<UiType>(readUiType);
   const [chat, setChat] = useState<ChatType>(readChatType);
   const family = CHAT_FONTS.find((item) => item.id === chat.family) ?? CHAT_FONTS[0];
   const themes: { value: ThemeChoice; label: string; icon: IconName }[] = [
@@ -181,6 +195,10 @@ function AppearanceSection({ theme, onTheme }: { theme: ThemeChoice; onTheme: (t
     { value: "system", label: tr("System", "Sistem"), icon: "monitor" },
     { value: "dark", label: tr("Dark", "Gelap"), icon: "moon" },
   ];
+  const changeUi = (next: UiType) => {
+    setUi(next);
+    saveUiType(next);
+  };
   const change = (next: ChatType) => {
     setChat(next);
     saveChatType(next);
@@ -208,6 +226,35 @@ function AppearanceSection({ theme, onTheme }: { theme: ThemeChoice; onTheme: (t
       </Card>
       <h3 className="set-group">{tr("Typography", "Tipografi")}</h3>
       <Card>
+        <Row
+          title={tr("Interface font", "Font antarmuka")}
+          hint={tr("Sidebar, toolbar, tabs, and dialogs.", "Sidebar, toolbar, tab, dan dialog.")}
+        >
+          <select
+            className="set-select"
+            aria-label={tr("Interface font", "Font antarmuka")}
+            value={ui.family}
+            onChange={(event) => changeUi({ ...ui, family: event.target.value })}
+          >
+            {UI_FONTS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className="set-select"
+            aria-label={tr("Interface font size", "Ukuran font antarmuka")}
+            value={ui.scaleId}
+            onChange={(event) => changeUi({ ...ui, scaleId: event.target.value as UiScaleId })}
+          >
+            {UI_SCALES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </Row>
         <Row
           title={tr("Chat font", "Font chat")}
           hint={tr("Your messages and the agent's replies.", "Pesan Anda dan balasan agen.")}

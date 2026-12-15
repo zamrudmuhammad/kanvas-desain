@@ -7,7 +7,8 @@ use tauri::{AppHandle, Manager};
 
 const ROOT_NAME: &str = "Kanvas Desain";
 /// Work subfolder inside an added folder. An existing one is reused and never deleted.
-const DESIGN_WORK_SUBDIR: &str = "_concepts";
+const DESIGN_WORK_SUBDIR: &str = "_canvas";
+const LEGACY_CONCEPTS_SUBDIR: &str = "_concepts";
 const LEGACY_WORK_SUBDIR: &str = "_design-concept";
 
 #[derive(Serialize)]
@@ -131,9 +132,11 @@ fn work_dir_for(base: &Path, origin: &Origin) -> PathBuf {
 fn ensure_work_dir(base: &Path, origin: &Origin) -> Result<PathBuf, String> {
     let work = work_dir_for(base, origin);
     if matches!(origin, Origin::External) {
-        let legacy = base.join(LEGACY_WORK_SUBDIR);
-        if legacy.is_dir() && !work.exists() {
-            let _ = fs::rename(&legacy, &work);
+        for legacy_name in [LEGACY_CONCEPTS_SUBDIR, LEGACY_WORK_SUBDIR] {
+            let legacy = base.join(legacy_name);
+            if legacy.is_dir() && !work.exists() {
+                let _ = fs::rename(&legacy, &work);
+            }
         }
         if !work.exists() {
             fs::create_dir_all(&work).map_err(|error| error.to_string())?;
@@ -148,6 +151,7 @@ fn is_external(app: &AppHandle, path: &Path) -> bool {
             .map(|base| {
                 base == path
                     || base.join(DESIGN_WORK_SUBDIR) == path
+                    || base.join(LEGACY_CONCEPTS_SUBDIR) == path
                     || base.join(LEGACY_WORK_SUBDIR) == path
             })
             .unwrap_or(false)
@@ -206,7 +210,7 @@ pub fn draft_create(app: AppHandle) -> Result<String, String> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|error| error.to_string())?
             .as_nanos();
-        let dir = base.join(format!("proyek-{nanos:x}"));
+        let dir = base.join(format!("project-{nanos:x}"));
         if !dir.exists() {
             fs::create_dir(&dir).map_err(|error| error.to_string())?;
             return Ok(dir.display().to_string());
@@ -274,7 +278,10 @@ pub fn folder_add(app: AppHandle, dir: String) -> Result<Folder, String> {
 pub fn folder_forget(app: AppHandle, dir: String) -> Result<(), String> {
     let path = fs::canonicalize(&dir).map_err(|_| "Folder tidak ditemukan".to_string())?;
     let name = path.file_name().and_then(|n| n.to_str());
-    let target = if name == Some(DESIGN_WORK_SUBDIR) || name == Some(LEGACY_WORK_SUBDIR) {
+    let target = if name == Some(DESIGN_WORK_SUBDIR)
+        || name == Some(LEGACY_CONCEPTS_SUBDIR)
+        || name == Some(LEGACY_WORK_SUBDIR)
+    {
         path.parent().unwrap_or(&path).to_path_buf()
     } else {
         path
@@ -323,7 +330,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Promote a Concept (`draft_dir`) into a real Project folder (`<target>/_concepts/`), optionally initializing Git and moving vs copying.
+/// Promote a Concept (`draft_dir`) into a real Project folder (`<target>/_canvas/`), optionally initializing Git and moving vs copying.
 #[tauri::command]
 pub fn concept_promote(
     app: AppHandle,
@@ -386,7 +393,7 @@ pub fn concept_promote(
     })
 }
 
-/// Copy a Concept folder's files into `<target_repo_dir>/_concepts/<slug>/` for handoff into an existing Project.
+/// Copy a Concept folder's files into `<target_repo_dir>/_canvas/<slug>/` for handoff into an existing Project.
 #[tauri::command]
 pub fn concept_handoff(
     app: AppHandle,
@@ -459,7 +466,7 @@ pub fn project_reveal(app: AppHandle, dir: String, page: String) -> Result<(), S
     }
 }
 
-/// Create a blank page at the top level of a project folder, using the first free `halaman-N.html`.
+/// Create a blank page at the top level of a project folder, using the first free `page-N.html`.
 /// Runs off the async runtime, like `folder_clone`.
 #[tauri::command]
 pub async fn project_page_create(app: AppHandle, dir: String) -> Result<String, String> {
@@ -467,16 +474,326 @@ pub async fn project_page_create(app: AppHandle, dir: String) -> Result<String, 
         let root = allowed_dir(&app, &dir)?;
         let mut index = 1;
         let name = loop {
-            let candidate = format!("halaman-{index}.html");
+            let candidate = format!("page-{index}.html");
             if !root.join(&candidate).exists() {
                 break candidate;
             }
             index += 1;
         };
-        let body = "<!doctype html>\n<html lang=\"id\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Halaman baru</title>\n</head>\n<body>\n</body>\n</html>\n";
+        let body = "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>New page</title>\n</head>\n<body>\n</body>\n</html>\n";
         fs::write(root.join(&name), body).map_err(|error| error.to_string())?;
         Ok(name)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Move a list of top-level HTML page files inside a project folder to `.trash` before permanent deletion.
+#[tauri::command]
+pub async fn project_pages_delete(app: AppHandle, dir: String, files: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let root = allowed_dir(&app, &dir)?;
+        let trash_dir = root.join(".trash");
+        for file in files {
+            let clean = std::path::Path::new(&file)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| format!("Invalid page filename: {file}"))?;
+            let lower = clean.to_ascii_lowercase();
+            if !lower.ends_with(".html") && !lower.ends_with(".htm") {
+                return Err(format!("Only HTML files can be deleted: {clean}"));
+            }
+            let target = root.join(clean);
+            if target.is_file() {
+                fs::create_dir_all(&trash_dir).map_err(|error| error.to_string())?;
+                let mut dest = trash_dir.join(clean);
+                if dest.exists() {
+                    let ts = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0);
+                    dest = trash_dir.join(format!("{ts}-{clean}"));
+                }
+                fs::rename(&target, &dest).map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasHubEntry {
+    pub kind: String,
+    pub name: String,
+    pub dir: String,
+    pub page_count: usize,
+    pub child_count: usize,
+    pub updated_at: u64,
+    pub preview_htmls: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasHubList {
+    pub entries: Vec<CanvasHubEntry>,
+    pub root_page_count: usize,
+    pub root_preview_htmls: Vec<String>,
+}
+
+fn dir_modified_ms(path: &Path) -> u64 {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn is_html_file(path: &Path) -> bool {
+    path.is_file()
+        && matches!(
+            path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
+            Some("html") | Some("htm")
+        )
+}
+
+fn collect_preview_htmls(paths: &mut Vec<PathBuf>) -> Vec<String> {
+    paths.sort();
+    paths
+        .iter()
+        .take(3)
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .collect()
+}
+
+#[tauri::command]
+pub fn canvas_hub_list(app: AppHandle, dir: String) -> Result<CanvasHubList, String> {
+    let root = allowed_dir(&app, &dir)?;
+    let mut entries = Vec::new();
+    let mut root_page_count = 0usize;
+    let mut root_html_paths: Vec<PathBuf> = Vec::new();
+
+    let read = fs::read_dir(&root).map_err(|e| e.to_string())?;
+    for entry in read.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        if is_html_file(&path) {
+            root_page_count += 1;
+            root_html_paths.push(path);
+            continue;
+        }
+        if !path.is_dir() || name == "assets" || name == "node_modules" {
+            continue;
+        }
+
+        let mut page_count = 0usize;
+        let mut child_count = 0usize;
+        let mut latest_ms = dir_modified_ms(&path);
+        let mut html_paths: Vec<PathBuf> = Vec::new();
+
+        if let Ok(sub_read) = fs::read_dir(&path) {
+            for sub in sub_read.flatten() {
+                let sp = sub.path();
+                let sname = sub.file_name().to_string_lossy().to_string();
+                if sname.starts_with('.') {
+                    continue;
+                }
+                latest_ms = latest_ms.max(dir_modified_ms(&sp));
+                if is_html_file(&sp) {
+                    page_count += 1;
+                    html_paths.push(sp);
+                } else if sp.is_dir() && sname != "assets" && sname != "node_modules" {
+                    child_count += 1;
+                }
+            }
+        }
+
+        let is_folder = path.join(".kanvas-folder").is_file() || (child_count > 0 && page_count == 0);
+        let preview_htmls = if !is_folder {
+            collect_preview_htmls(&mut html_paths)
+        } else {
+            Vec::new()
+        };
+
+        entries.push(CanvasHubEntry {
+            kind: if is_folder { "folder".into() } else { "project".into() },
+            name,
+            dir: path.display().to_string(),
+            page_count,
+            child_count,
+            updated_at: latest_ms,
+            preview_htmls,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        b.kind
+            .cmp(&a.kind)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+
+    Ok(CanvasHubList {
+        entries,
+        root_page_count,
+        root_preview_htmls: collect_preview_htmls(&mut root_html_paths),
+    })
+}
+
+#[tauri::command]
+pub fn canvas_hub_create(
+    app: AppHandle,
+    parent_dir: String,
+    name: String,
+    kind: String,
+) -> Result<CanvasHubEntry, String> {
+    let parent = allowed_dir(&app, &parent_dir)?;
+    let clean = validate_name(&name)?;
+    let target = parent.join(&clean);
+    if target.exists() {
+        return Err("Folder or project name already exists".into());
+    }
+    fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    let is_folder = kind == "folder";
+    if is_folder {
+        fs::write(target.join(".kanvas-folder"), "").map_err(|e| e.to_string())?;
+    }
+    Ok(CanvasHubEntry {
+        kind: if is_folder { "folder".into() } else { "project".into() },
+        name: clean.to_string(),
+        dir: target.display().to_string(),
+        page_count: 0,
+        child_count: 0,
+        updated_at: dir_modified_ms(&target),
+        preview_htmls: Vec::new(),
+    })
+}
+
+#[tauri::command]
+pub fn canvas_hub_move(
+    app: AppHandle,
+    from_dir: String,
+    target_parent_dir: String,
+) -> Result<CanvasHubEntry, String> {
+    let from = allowed_dir(&app, &from_dir)?;
+    let target_parent = allowed_dir(&app, &target_parent_dir)?;
+    if !from.is_dir() || !target_parent.is_dir() {
+        return Err("Source or destination is not a directory".into());
+    }
+    if target_parent == from || target_parent.starts_with(&from) {
+        return Err("Cannot move a folder into itself".into());
+    }
+    let name = from
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Invalid folder name".to_string())?
+        .to_string();
+    let dest = target_parent.join(&name);
+    if dest == from {
+        return Err("Item is already in this folder".into());
+    }
+    if dest.exists() {
+        return Err("An item with this name already exists in the destination".into());
+    }
+    fs::rename(&from, &dest).map_err(|e| e.to_string())?;
+
+    let mut page_count = 0usize;
+    let mut child_count = 0usize;
+    let mut latest_ms = dir_modified_ms(&dest);
+    let mut html_paths: Vec<PathBuf> = Vec::new();
+    if let Ok(sub_read) = fs::read_dir(&dest) {
+        for sub in sub_read.flatten() {
+            let sp = sub.path();
+            let sname = sub.file_name().to_string_lossy().to_string();
+            if sname.starts_with('.') {
+                continue;
+            }
+            latest_ms = latest_ms.max(dir_modified_ms(&sp));
+            if is_html_file(&sp) {
+                page_count += 1;
+                html_paths.push(sp);
+            } else if sp.is_dir() && sname != "assets" && sname != "node_modules" {
+                child_count += 1;
+            }
+        }
+    }
+    let is_folder = dest.join(".kanvas-folder").is_file() || (child_count > 0 && page_count == 0);
+    let preview_htmls = if !is_folder {
+        collect_preview_htmls(&mut html_paths)
+    } else {
+        Vec::new()
+    };
+
+    Ok(CanvasHubEntry {
+        kind: if is_folder { "folder".into() } else { "project".into() },
+        name,
+        dir: dest.display().to_string(),
+        page_count,
+        child_count,
+        updated_at: latest_ms,
+        preview_htmls,
+    })
+}
+
+#[tauri::command]
+pub fn canvas_hub_rename(
+    app: AppHandle,
+    dir: String,
+    new_name: String,
+) -> Result<CanvasHubEntry, String> {
+    let from = allowed_dir(&app, &dir)?;
+    let parent = from
+        .parent()
+        .ok_or_else(|| "Invalid folder path".to_string())?;
+    let clean = validate_name(&new_name)?;
+    let dest = parent.join(&clean);
+    if dest != from {
+        if dest.exists() {
+            return Err("A folder or project with this name already exists".into());
+        }
+        fs::rename(&from, &dest).map_err(|e| e.to_string())?;
+    }
+
+    let mut page_count = 0usize;
+    let mut child_count = 0usize;
+    let mut latest_ms = dir_modified_ms(&dest);
+    let mut html_paths: Vec<PathBuf> = Vec::new();
+    if let Ok(sub_read) = fs::read_dir(&dest) {
+        for sub in sub_read.flatten() {
+            let sp = sub.path();
+            let sname = sub.file_name().to_string_lossy().to_string();
+            if sname.starts_with('.') {
+                continue;
+            }
+            latest_ms = latest_ms.max(dir_modified_ms(&sp));
+            if is_html_file(&sp) {
+                page_count += 1;
+                html_paths.push(sp);
+            } else if sp.is_dir() && sname != "assets" && sname != "node_modules" {
+                child_count += 1;
+            }
+        }
+    }
+    let is_folder = dest.join(".kanvas-folder").is_file() || (child_count > 0 && page_count == 0);
+    let preview_htmls = if !is_folder {
+        collect_preview_htmls(&mut html_paths)
+    } else {
+        Vec::new()
+    };
+
+    Ok(CanvasHubEntry {
+        kind: if is_folder { "folder".into() } else { "project".into() },
+        name: clean.to_string(),
+        dir: dest.display().to_string(),
+        page_count,
+        child_count,
+        updated_at: latest_ms,
+        preview_htmls,
+    })
 }

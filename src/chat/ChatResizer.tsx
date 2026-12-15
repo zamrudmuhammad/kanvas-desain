@@ -8,6 +8,8 @@ interface ChatResizerProps {
   limit: () => number;
   onWidth: (width: number) => void;
   ariaLabel?: string;
+  /** Extra class for a handle somewhere else (the sidebar's sits lower, clear of the window's title bar). */
+  className?: string;
 }
 
 /**
@@ -21,6 +23,7 @@ export function ChatResizer({
   limit,
   onWidth,
   ariaLabel = "Ubah lebar chat",
+  className,
 }: ChatResizerProps) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const clamp = (value: number) => Math.round(Math.min(limit(), Math.max(min, value)));
@@ -30,6 +33,8 @@ export function ChatResizer({
     document.body.style.userSelect = val;
     document.body.style.webkitUserSelect = val;
     document.body.style.cursor = locked ? "col-resize" : "";
+    // Panels that animate their width follow the pointer at once while it drags.
+    document.documentElement.classList.toggle("is-resizing", locked);
   };
 
   useEffect(() => () => setSelecting(false), []);
@@ -71,7 +76,7 @@ export function ChatResizer({
       aria-valuemax={limit()}
       aria-valuenow={width}
       tabIndex={0}
-      className="chat-resizer"
+      className={className ? `chat-resizer ${className}` : "chat-resizer"}
       style={side === "left" ? { left: width } : { right: width }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

@@ -359,14 +359,41 @@ export function useWorkspace() {
     [executePrompt],
   );
 
-  /** Sidebar "Draft baru": a draft in the app store, with its first session. */
-  const createDraft = useCallback(async () => {
+  /** Sidebar "New draft canvas": a draft in the app store, with its first session. */
+  const createDraft = useCallback(async (folderId?: string | null) => {
     const dir = await draftCreate();
     dispatch({
       type: "createProject",
-      project: makeDraft(dir),
+      project: makeDraft(dir, folderId),
       session: makeSession(dir),
     });
+  }, []);
+
+  const createDraftFolder = useCallback((name: string, parentId?: string | null) => {
+    const clean = name.trim();
+    if (!clean) return null;
+    const id = `df-${crypto.randomUUID()}`;
+    dispatch({
+      type: "createDraftFolder",
+      folder: { id, name: clean, parentId: parentId ?? null, createdAt: Date.now() },
+    });
+    return id;
+  }, []);
+
+  const renameDraftFolder = useCallback((id: string, name: string) => {
+    dispatch({ type: "renameDraftFolder", id, name });
+  }, []);
+
+  const renameDraft = useCallback((id: string, title: string) => {
+    dispatch({ type: "renameDraft", id, title });
+  }, []);
+
+  const removeDraftFolder = useCallback((id: string) => {
+    dispatch({ type: "removeDraftFolder", id });
+  }, []);
+
+  const moveDraftToFolder = useCallback((id: string, folderId: string | null) => {
+    dispatch({ type: "moveDraftToFolder", id, folderId });
   }, []);
 
   /** Chat "+": a new session in the active project. Without one, a new draft. */
@@ -643,6 +670,11 @@ export function useWorkspace() {
     permission,
     setPermission,
     createDraft,
+    createDraftFolder,
+    renameDraftFolder,
+    renameDraft,
+    removeDraftFolder,
+    moveDraftToFolder,
     createFolder,
     addFolder,
     newSession,

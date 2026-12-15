@@ -41,6 +41,8 @@ interface PagesFlowTreeProps {
   onOpen?: (key: string) => void;
   onStyle?: (group: PageGroup) => void;
   onReorderPage?: (groupId: string, fromKey: string, toKey: string) => void;
+  pageNotes?: Record<string, { text: string; updatedAt: string }>;
+  onOpenNote?: (key: string, anchorEl: HTMLElement) => void;
   renderGroupActions?: (group: PageGroup) => ReactNode;
 }
 
@@ -238,6 +240,8 @@ function TreeGroupSection({
   onOpen,
   onStyle,
   onReorderPage,
+  pageNotes,
+  onOpenNote,
   renderGroupActions,
 }: {
   group: PageGroup;
@@ -257,6 +261,8 @@ function TreeGroupSection({
   onOpen?: (key: string) => void;
   onStyle?: (group: PageGroup) => void;
   onReorderPage?: (groupId: string, fromKey: string, toKey: string) => void;
+  pageNotes?: Record<string, { text: string; updatedAt: string }>;
+  onOpenNote?: (key: string, anchorEl: HTMLElement) => void;
   renderGroupActions?: (group: PageGroup) => ReactNode;
 }) {
   const [hoverKey, setHoverKey] = useState<string | null>(null);
@@ -579,6 +585,22 @@ function TreeGroupSection({
                             <span>Start</span>
                           </span>
                         )}
+                        {onOpenNote && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            className={pageNotes?.[item.key]?.text?.trim() ? "ws-page-note-btn has-note" : "ws-page-note-btn"}
+                            title={pageNotes?.[item.key]?.text?.trim() || "Tambah catatan halaman"}
+                            aria-label="Page note"
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onOpenNote(item.key, event.currentTarget);
+                            }}
+                          >
+                            <Icon name="edit" size={11} />
+                          </span>
+                        )}
                         <PageCardThumb
                           html={item.page ? htmls[item.page] : undefined}
                           thumb={thumb}
@@ -639,7 +661,7 @@ function TreeGroupSection({
   );
 }
 
-export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activeKey, liveCardKey, selectedSectionId = null, thumbs, fixedSizes, htmls, cardW, liveHtml = false, onSelect, onSelectSection, onOpen, onStyle, onReorderPage, renderGroupActions }: PagesFlowTreeProps) {
+export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activeKey, liveCardKey, selectedSectionId = null, thumbs, fixedSizes, htmls, cardW, liveHtml = false, onSelect, onSelectSection, onOpen, onStyle, onReorderPage, pageNotes, onOpenNote, renderGroupActions }: PagesFlowTreeProps) {
   return (
     <div className="ws-pages-groups" role="listbox" aria-label="Prototype flow tree">
       {groups.map((group) => (
@@ -662,6 +684,8 @@ export function PagesFlowTree({ groups, edges, flowPages = [], flowStarts, activ
           onOpen={onOpen}
           onStyle={onStyle}
           onReorderPage={onReorderPage}
+          pageNotes={pageNotes}
+          onOpenNote={onOpenNote}
           renderGroupActions={renderGroupActions}
         />
       ))}

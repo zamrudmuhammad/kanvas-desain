@@ -14,12 +14,6 @@ import { displayChatTitle, type ChatState, type QuestionsItem } from "./model";
 import type { QueuedMessage } from "../workspace/useWorkspace";
 import type { UsageStats } from "./usage";
 
-const SUGGESTIONS = [
-  "Landing page untuk jasa desain interior",
-  "Portofolio fotografer dengan galeri",
-  "Halaman produk minuman lokal",
-];
-
 const STAMP = new Intl.DateTimeFormat("id-ID", {
   day: "numeric",
   month: "short",
@@ -515,26 +509,42 @@ export function ChatPane(props: ChatPaneProps) {
             </ul>
           )
         ) : chat.items.length === 0 ? (
-          <div className="welcome">
-            <h2>{tr("Describe the site you want to build", "Jelaskan situs yang ingin Anda buat")}</h2>
-            <p>
-              {tr(
-                "The agent asks key questions first, then writes the page in preview.",
-                "Agen menanyakan hal penting dulu, lalu menulis halaman di pratinjau.",
-              )}
-            </p>
-            <div className="chips">
-              {SUGGESTIONS.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  className="chip"
-                  onClick={() => setDraft(suggestion)}
+          <div className="welcome" aria-hidden="true">
+            <svg
+              className="welcome-pixel-mark"
+              viewBox="0 0 9 9"
+              width="72"
+              height="72"
+              shapeRendering="crispEdges"
+            >
+              <defs>
+                <linearGradient
+                  id="welcome-pixel-gradient"
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="9"
+                  gradientUnits="userSpaceOnUse"
                 >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
+                  <stop offset="0%" className="welcome-pixel-stop-top" />
+                  <stop offset="100%" className="welcome-pixel-stop-bottom" />
+                </linearGradient>
+              </defs>
+              <g fill="url(#welcome-pixel-gradient)">
+                <rect x="4" y="0" width="1" height="2" />
+                <rect x="3" y="2" width="1" height="1" />
+                <rect x="5" y="2" width="1" height="1" />
+                <rect x="2" y="3" width="1" height="1" />
+                <rect x="6" y="3" width="1" height="1" />
+                <rect x="0" y="4" width="2" height="1" />
+                <rect x="7" y="4" width="2" height="1" />
+                <rect x="2" y="5" width="1" height="1" />
+                <rect x="6" y="5" width="1" height="1" />
+                <rect x="3" y="6" width="1" height="1" />
+                <rect x="5" y="6" width="1" height="1" />
+                <rect x="4" y="7" width="1" height="2" />
+              </g>
+            </svg>
           </div>
         ) : (
           chat.items.map((item) =>
