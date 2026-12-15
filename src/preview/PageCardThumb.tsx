@@ -27,6 +27,35 @@ const PAUSE_STYLE = `<style data-ws-pause>*,*::before,*::after{animation:none!im
  */
 const STILL_SCROLL_SCRIPT = `<script data-ws-still>(function(){function f(){var a=document.querySelectorAll("*");for(var i=0;i<a.length;i++){var c=getComputedStyle(a[i]);if(c.overflowX==="auto"||c.overflowX==="scroll")a[i].style.setProperty("overflow-x","hidden","important");if(c.overflowY==="auto"||c.overflowY==="scroll")a[i].style.setProperty("overflow-y","hidden","important");}}document.addEventListener("DOMContentLoaded",f);addEventListener("load",function(){f();setTimeout(f,300);setTimeout(f,1200);});})();</script>`;
 
+/**
+ * The live card's page keeps its scrolling, but only while the pointer is over the card: at rest its scrollable boxes are frozen to
+ * `hidden` like a still card's (see `STILL_SCROLL_SCRIPT`), so it is sharp; on hover they scroll again (and may be soft meanwhile).
+ */
+function setPageScrollable(doc: Document | null | undefined, scrollable: boolean): void {
+  if (!doc?.body) return;
+  const win = doc.defaultView;
+  if (!win) return;
+  if (scrollable) {
+    doc.querySelectorAll<HTMLElement>("[data-ws-frozen]").forEach((el) => {
+      const [x, y] = (el.dataset.wsFrozen ?? "|").split("|");
+      if (x !== undefined) el.style.setProperty("overflow-x", x);
+      if (y !== undefined) el.style.setProperty("overflow-y", y);
+      delete el.dataset.wsFrozen;
+    });
+    return;
+  }
+  doc.querySelectorAll<HTMLElement>("body, body *").forEach((el) => {
+    if (el.dataset.wsFrozen !== undefined) return;
+    const cs = win.getComputedStyle(el);
+    const sx = cs.overflowX === "auto" || cs.overflowX === "scroll";
+    const sy = cs.overflowY === "auto" || cs.overflowY === "scroll";
+    if (!sx && !sy) return;
+    el.dataset.wsFrozen = `${el.style.getPropertyValue("overflow-x")}|${el.style.getPropertyValue("overflow-y")}`;
+    if (sx) el.style.setProperty("overflow-x", "hidden", "important");
+    if (sy) el.style.setProperty("overflow-y", "hidden", "important");
+  });
+}
+
 export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, interactive = false }: PageCardThumbProps) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -78,9 +107,35 @@ export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, int
   }, [inlined, interactive]);
 
   const scale = boxWidth > 0 && width > 0 ? boxWidth / width : 0;
+  const mode = interactive ? "live" : "paused";
+  const hoverRef = useRef(false);
+
+  /**
+   * Switching between the still and the live page loads a new frame, which is blank white until its page is in. The frame that was
+   * showing stays on screen (same key, same srcDoc, so it is not reloaded) until the new one has loaded, then it goes.
+   */
+  const [shown, setShown] = useState<{ mode: string; srcDoc: string } | null>(null);
+  const [previous, setPrevious] = useState<{ mode: string; srcDoc: string } | null>(null);
+  const [lastMode, setLastMode] = useState(mode);
+  if (lastMode !== mode) {
+    setLastMode(mode);
+    setPrevious(shown && shown.mode !== mode ? shown : null);
+  }
 
   return (
-    <span ref={boxRef} className="ws-page-thumb" style={{ aspectRatio: `${width} / ${height}` }}>
+    <span
+      ref={boxRef}
+      className="ws-page-thumb"
+      style={{ aspectRatio: `${width} / ${height}` }}
+      onPointerEnter={() => {
+        hoverRef.current = true;
+        if (interactive) setPageScrollable(iframeRef.current?.contentDocument, true);
+      }}
+      onPointerLeave={() => {
+        hoverRef.current = false;
+        if (interactive) setPageScrollable(iframeRef.current?.contentDocument, false);
+      }}
+    >
       {thumb ? (
         <img src={thumb.url} alt="" draggable={false} />
       ) : (
@@ -88,20 +143,40 @@ export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, int
           <Icon name="code" size={18} />
         </span>
       )}
+      {shouldMount && previous && scale > 0 && (
+        <iframe
+          key={previous.mode}
+          className="ws-page-thumb-iframe"
+          srcDoc={previous.srcDoc}
+          sandbox="allow-scripts allow-same-origin"
+          tabIndex={-1}
+          aria-hidden="true"
+          style={{ width, height, transform: `scale(${scale})` }}
+        />
+      )}
       {shouldMount && srcDoc && scale > 0 && (
         <iframe
           ref={iframeRef}
-          key={interactive ? "live" : "paused"}
+          key={mode}
           className={interactive ? "ws-page-thumb-iframe interactive" : "ws-page-thumb-iframe"}
           srcDoc={srcDoc}
           sandbox="allow-scripts allow-same-origin"
           tabIndex={-1}
           aria-hidden="true"
           onLoad={() => {
+            setShown({ mode, srcDoc });
+            setPrevious(null);
             if (!interactive) return;
             try {
               const doc = iframeRef.current?.contentDocument;
               if (!doc) return;
+              // Frozen at rest (sharp); again after styles that scripts such as the Tailwind CDN add a moment later.
+              const freeze = () => {
+                if (!hoverRef.current) setPageScrollable(iframeRef.current?.contentDocument, false);
+              };
+              freeze();
+              window.setTimeout(freeze, 300);
+              window.setTimeout(freeze, 1200);
               // Keep clicks inside the card for feedback/animations without navigating away.
               doc.addEventListener(
                 "click",
@@ -146,6 +221,7 @@ export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, int
             width,
             height,
             transform: `scale(${scale})`,
+            visibility: previous ? "hidden" : undefined,
           }}
         />
       )}
