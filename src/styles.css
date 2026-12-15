@@ -4461,8 +4461,45 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .ws-pages-group.selected {
+  position: relative;
   background: transparent;
   box-shadow: none;
+}
+
+/* Selected section, without a fill or a wrapping stroke: its header pill lights up and the other sections step back. */
+.ws-pages-group.selected .ws-pages-group-head {
+  background: color-mix(in srgb, var(--tab-blue, #3b82f6) 10%, #ffffff);
+  border-color: color-mix(in srgb, var(--tab-blue, #3b82f6) 38%, transparent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--tab-blue, #3b82f6) 12%, transparent),
+    0 2px 8px color-mix(in srgb, var(--tab-blue, #3b82f6) 14%, transparent);
+}
+
+.ws-pages-group.selected .ws-pages-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ws-pages-group.selected .ws-pages-group-title::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--tab-blue, #3b82f6);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tab-blue, #3b82f6) 22%, transparent);
+}
+
+.ws-pages-group {
+  transition: opacity 0.2s ease;
+}
+
+.ws-pages-groups:has(> .ws-pages-group.selected) > .ws-pages-group:not(.selected) {
+  opacity: 0.45;
+}
+
+.ws-pages-groups:has(> .ws-pages-group.selected) > .ws-pages-group:not(.selected):hover {
+  opacity: 1;
 }
 
 .ws-pages-group + .ws-pages-group {

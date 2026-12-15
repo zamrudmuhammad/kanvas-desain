@@ -205,9 +205,13 @@ const PAGES_ZOOM_PERCENTS = [
 
 const PAGES_ZOOM_DEFAULT = PAGES_ZOOM_PERCENTS.indexOf(100);
 
+/** Card width at 100% before the panel is measured; the real base fits the panel (see `fitBase`). */
+const PAGES_FIT_FALLBACK = 320;
+
 const PAGES_ZOOM_STEPS = PAGES_ZOOM_PERCENTS.map((pct) => ({
   label: `${pct}%`,
-  cardW: Math.round((320 * pct) / 100),
+  pct,
+  cardW: Math.round((PAGES_FIT_FALLBACK * pct) / 100),
   gridGap: Math.round((14 * pct) / 100),
   treeGap: Math.round((64 * pct) / 100),
   treeRowGap: Math.round((20 * pct) / 100),
@@ -394,6 +398,45 @@ export function WebStudio({
   const urlFormRef = useRef<HTMLFormElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const fullpageRef = useRef<HTMLDivElement>(null);
+  /**
+   * Card width at 100% zoom, fitted to the panel: as wide as a few columns allow, but never so wide that the
+   * tallest page (smallest width/height ratio, e.g. a phone screen) is taller than the visible area.
+   */
+  const [fitBase, setFitBase] = useState(PAGES_FIT_FALLBACK);
+  const minPageAspect = useMemo(() => {
+    let min = Infinity;
+    for (const item of placed) {
+      if (item.kind !== "design") continue;
+      const fixed = fixedSizes[item.key];
+      const w = fixed?.width ?? item.width;
+      const h = fixed?.height ?? item.height;
+      if (w > 0 && h > 0) min = Math.min(min, w / h);
+    }
+    return Number.isFinite(min) ? min : 16 / 9;
+  }, [placed, fixedSizes]);
+  useLayoutEffect(() => {
+    const el = fullpageRef.current;
+    if (!el || view !== "pages") return;
+    const compute = () => {
+      // Panel padding plus room for the floating tool rail on the left (the grid is centred, so both sides).
+      const availW = el.clientWidth - 40 - 120;
+      // Panel padding, the section header above the cards and the name row under each card.
+      const availH = el.clientHeight - 40 - 72;
+      if (availW <= 0 || availH <= 0) return;
+      const gap = 14;
+      const target = 440;
+      const cols = Math.max(1, Math.floor((availW + gap) / (target + gap)));
+      const widthFit = (availW - (cols - 1) * gap) / cols;
+      const heightFit = (availH - 36) * minPageAspect;
+      const next = Math.round(Math.max(180, Math.min(760, widthFit, heightFit)));
+      setFitBase((prev) => (Math.abs(prev - next) < 2 ? prev : next));
+    };
+    compute();
+    const ro = new ResizeObserver(compute);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [minPageAspect, view]);
+  const cardWAt = (idx: number) => Math.round((fitBase * PAGES_ZOOM_STEPS[idx].pct) / 100);
   const pagesScrollTopRef = useRef<number>(0);
   const zoomAccumRef = useRef<number>(0);
   const zoomAnchorRef = useRef<{
@@ -458,7 +501,7 @@ export function WebStudio({
           });
         }
         zoomAnchorRef.current = {
-          prevCardW: PAGES_ZOOM_STEPS[prevIdx].cardW,
+          prevCardW: cardWAt(prevIdx),
           clientX,
           clientY,
           targetX,
@@ -478,7 +521,7 @@ export function WebStudio({
     const fp = fullpageRef.current;
     if (!anchor || !fp) return;
     zoomAnchorRef.current = null;
-    const ratio = PAGES_ZOOM_STEPS[pagesZoomIdx].cardW / anchor.prevCardW;
+    const ratio = cardWAt(pagesZoomIdx) / anchor.prevCardW;
     if (!Number.isFinite(ratio) || ratio === 1) return;
 
     const card = anchor.cardEl && anchor.cardEl.isConnected ? anchor.cardEl : null;
@@ -1079,7 +1122,7 @@ export function WebStudio({
         );
       };
 
-      const zoom = PAGES_ZOOM_STEPS[pagesZoomIdx];
+      const zoom = { ...PAGES_ZOOM_STEPS[pagesZoomIdx], cardW: cardWAt(pagesZoomIdx) };
       const liveHtml = true;
       const panelStyle = {
         "--ws-card-w": `${zoom.cardW}px`,

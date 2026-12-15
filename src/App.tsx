@@ -32,7 +32,7 @@ import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
 import { parsePageMeta, PRESENTABLE } from "./flow/meta";
 import { isVariant, parentFile, stateOfFile, variantFrames, withVariantHtml } from "./flow/variants";
-import { buildNewPage } from "./flow/newPage";
+import { buildNewPage, isBlankPage } from "./flow/newPage";
 import { buildSections, exactSizes, layoutSections, pointBeforeGap, type Links } from "./flow/sections";
 import { PageRail } from "./preview/PageRail";
 import { usePageThumbs } from "./preview/pageThumbs";
@@ -678,6 +678,12 @@ export default function App() {
   );
   /** The designs in this project: pages grouped by what they say about themselves (kanvas:section, kind, order). */
   const sections = useMemo(() => buildSections(pageFiles), [pageFiles]);
+  /** The section each page belongs to, for the agent's context. */
+  const sectionNameOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const section of sections) for (const key of section.pages) map.set(key, section.name);
+    return map;
+  }, [sections]);
   const exact = useMemo(() => {
     const sizes = exactSizes(pageFiles);
     // A size the user picked in the frame's menu wins over the one the page says.
@@ -934,14 +940,28 @@ export default function App() {
   const selectedDesignPage =
     canvasMode === "frame" && designPageKey ? designPlaced.find((item) => item.key === designPageKey && item.page !== undefined) : undefined;
 
+  /** A selected page as the agent sees it: real size, its section, and whether it is still an empty placeholder. */
+  const pageTarget = (item: { key: string; page?: string; width: number; height: number }) => {
+    const real = exact[item.key] ?? { width: item.width, height: item.height };
+    const size = `${Math.round(real.width)}×${Math.round(real.height)}`;
+    const section = sectionNameOf.get(item.key);
+    const blank = isBlankPage(item.page ? pageHtmls[item.page] : undefined);
+    return {
+      size,
+      info: `Selected page (target): ${item.page} — ${size}${section ? `, section "${section}"` : ""}, ${blank ? "EMPTY placeholder (fill this page)" : "has content"}.`,
+    };
+  };
+
   const selectedFrame: SelectedFrameInfo | null = effectiveLiveItem
     ? effectiveLiveItem.kind === "design" && effectiveLiveItem.page !== undefined
       ? {
           key: effectiveLiveItem.key,
           kind: "design",
           label: effectiveLiveItem.page,
-          meta: `${effectiveLiveItem.width}×${effectiveLiveItem.height}`,
-          promptInfo: `The page the user is looking at in Live Web: ${effectiveLiveItem.page} (${effectiveLiveItem.width}×${effectiveLiveItem.height}).`,
+          meta: pageTarget(effectiveLiveItem).size,
+          promptInfo: selectedItem
+            ? pageTarget(effectiveLiveItem).info
+            : `The page the user is looking at in Live Web: ${effectiveLiveItem.page} (${pageTarget(effectiveLiveItem).size}).`,
         }
       : {
           key: effectiveLiveItem.key,
@@ -979,9 +999,12 @@ export default function App() {
               label: selectedDesignSection.section.name,
               meta: `${selectedDesignSection.section.kind} · ${selectedDesignSection.section.pages.length} pages`,
               promptInfo: `The user has selected the design "${selectedDesignSection.section.name}" [${selectedDesignSection.section.kind}] on the Design canvas. Its pages, in flow order: ${selectedDesignSection.section.pages
-                .map((key) => designPlaced.find((item) => item.key === key)?.page)
+                .map((key) => {
+                  const page = designPlaced.find((item) => item.key === key)?.page;
+                  return page && isBlankPage(pageHtmls[page]) ? `${page} (EMPTY placeholder, fill it)` : page;
+                })
                 .filter(Boolean)
-                .join(", ")}. When the user says "this app", "this design" or "this flow" they mean it: edit those files, and any new screen for it joins the same section with the next kanvas:order.`,
+                .join(", ")}. This design is where the result goes. When the user says "this app", "this design" or "this flow" they mean it: edit those files, and any new screen for it joins the same section with the next kanvas:order.`,
             }
         : selectedDesignPage
           ? {
@@ -1009,14 +1032,14 @@ export default function App() {
       ? selectedPageKeys.flatMap((key) => {
           const item = placed.find((entry) => entry.key === key);
           if (!item || item.kind !== "design" || !item.page) return [];
-          const size = `${item.width}×${item.height}`;
+          const target = pageTarget(item);
           return [
             {
               key: item.key,
               kind: "design" as const,
               label: item.page,
-              meta: size,
-              promptInfo: `Selected HTML page in Canvas: ${item.page} (${size}).`,
+              meta: target.size,
+              promptInfo: target.info,
             },
           ];
         })

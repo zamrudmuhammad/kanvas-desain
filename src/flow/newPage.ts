@@ -24,6 +24,13 @@ export interface NewPage {
   kind: SectionKind;
 }
 
+/** True for a page still holding the placeholder from `buildNewPage` (nothing designed in it yet). */
+export function isBlankPage(html: string | undefined): boolean {
+  if (!html) return false;
+  const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1]?.trim() ?? "";
+  return /^<p>[^<]*— ask the agent to design this page\.<\/p>$/.test(body);
+}
+
 /** What kind of design a size starts: a phone or a tablet is an app, a desktop is a site, the rest by its group. */
 export function kindOfChoice(choice: SizeChoice): SectionKind {
   if (
