@@ -208,6 +208,9 @@ const PAGES_ZOOM_DEFAULT = PAGES_ZOOM_PERCENTS.indexOf(100);
 /** Card width at 100% before the panel is measured; the real base fits the panel (see `fitBase`). */
 const PAGES_FIT_FALLBACK = 320;
 
+/** Card padding and borders around the page picture (8px padding and 1px border each side, plus the picture's 1px border). */
+const PAGES_CARD_CHROME = 20;
+
 const PAGES_ZOOM_STEPS = PAGES_ZOOM_PERCENTS.map((pct) => ({
   label: `${pct}%`,
   pct,
@@ -400,20 +403,30 @@ export function WebStudio({
   const fullpageRef = useRef<HTMLDivElement>(null);
   /**
    * Card width at 100% zoom, fitted to the panel: as wide as a few columns allow, but never so wide that the
-   * tallest page (smallest width/height ratio, e.g. a phone screen) is taller than the visible area.
+   * tallest page (smallest width/height ratio, e.g. a phone screen) is taller than the visible area, and never wider
+   * than the narrowest page itself: a page scaled past its own size is drawn blurry by the web view.
    */
   const [fitBase, setFitBase] = useState(PAGES_FIT_FALLBACK);
-  const minPageAspect = useMemo(() => {
-    let min = Infinity;
+  const { minPageAspect, minPageWidth } = useMemo(() => {
+    let minAspect = Infinity;
+    let minWidth = Infinity;
     for (const item of placed) {
       if (item.kind !== "design") continue;
+      // The size a card really shows (same order as `renderCardInner`): a phone page is 440 wide even when its placed frame says 1440.
       const fixed = fixedSizes[item.key];
-      const w = fixed?.width ?? item.width;
-      const h = fixed?.height ?? item.height;
-      if (w > 0 && h > 0) min = Math.min(min, w / h);
+      const dev = deviceFromHtml(item.page ? htmls[item.page] : undefined);
+      const w = fixed?.width ?? thumbs?.[item.key]?.width ?? dev?.width ?? item.width;
+      const h = fixed?.height ?? thumbs?.[item.key]?.height ?? item.height;
+      if (w > 0 && h > 0) {
+        minAspect = Math.min(minAspect, w / h);
+        minWidth = Math.min(minWidth, w);
+      }
     }
-    return Number.isFinite(min) ? min : 16 / 9;
-  }, [placed, fixedSizes]);
+    return {
+      minPageAspect: Number.isFinite(minAspect) ? minAspect : 16 / 9,
+      minPageWidth: Number.isFinite(minWidth) ? minWidth : Infinity,
+    };
+  }, [placed, fixedSizes, htmls, thumbs]);
   useLayoutEffect(() => {
     const el = fullpageRef.current;
     if (!el || view !== "pages") return;
@@ -428,14 +441,14 @@ export function WebStudio({
       const cols = Math.max(1, Math.floor((availW + gap) / (target + gap)));
       const widthFit = (availW - (cols - 1) * gap) / cols;
       const heightFit = (availH - 36) * minPageAspect;
-      const next = Math.round(Math.max(180, Math.min(760, widthFit, heightFit)));
+      const next = Math.round(Math.max(180, Math.min(760, widthFit, heightFit, minPageWidth + PAGES_CARD_CHROME)));
       setFitBase((prev) => (Math.abs(prev - next) < 2 ? prev : next));
     };
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [minPageAspect, view]);
+  }, [minPageAspect, minPageWidth, view]);
   const cardWAt = (idx: number) => Math.round((fitBase * PAGES_ZOOM_STEPS[idx].pct) / 100);
   const pagesScrollTopRef = useRef<number>(0);
   const zoomAccumRef = useRef<number>(0);

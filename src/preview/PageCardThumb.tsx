@@ -19,6 +19,14 @@ interface PageCardThumbProps {
 
 const PAUSE_STYLE = `<style data-ws-pause>*,*::before,*::after{animation:none!important;transition:none!important;}</style>`;
 
+/**
+ * A scrollable box inside the page (a sideways chip row, an `overflow: auto` main) makes WebKit draw the whole page as its own layer
+ * at 1x and then stretch that picture to the card's zoom, so the card's text goes blurry. A still card never scrolls, so its
+ * scrollable boxes become `hidden`: the same clipping, drawn sharp at any zoom. Runs again after load for styles added by scripts
+ * (such as the Tailwind CDN).
+ */
+const STILL_SCROLL_SCRIPT = `<script data-ws-still>(function(){function f(){var a=document.querySelectorAll("*");for(var i=0;i<a.length;i++){var c=getComputedStyle(a[i]);if(c.overflowX==="auto"||c.overflowX==="scroll")a[i].style.setProperty("overflow-x","hidden","important");if(c.overflowY==="auto"||c.overflowY==="scroll")a[i].style.setProperty("overflow-y","hidden","important");}}document.addEventListener("DOMContentLoaded",f);addEventListener("load",function(){f();setTimeout(f,300);setTimeout(f,1200);});})();</script>`;
+
 export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, interactive = false }: PageCardThumbProps) {
   const boxRef = useRef<HTMLSpanElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -66,7 +74,7 @@ export function PageCardThumb({ html, thumb, width, height, cardW, liveHtml, int
   const srcDoc = useMemo(() => {
     if (!inlined) return undefined;
     const prepared = prepareFrameHtml(inlined);
-    return interactive ? prepared : `${prepared}${PAUSE_STYLE}`;
+    return interactive ? prepared : `${prepared}${PAUSE_STYLE}${STILL_SCROLL_SCRIPT}`;
   }, [inlined, interactive]);
 
   const scale = boxWidth > 0 && width > 0 ? boxWidth / width : 0;
