@@ -8,6 +8,9 @@
 import { useEffect, useRef, useState } from "react";
 import { inlineAssets } from "./assetInline";
 import { prepareFrameHtml } from "./motion";
+import { findLayoutIssues, type LayoutIssue } from "../flow/layoutCheck";
+import { FIXED_KINDS, parsePageMeta, type SectionKind } from "../flow/meta";
+import { kindOfSize } from "../flow/presets";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -41,10 +44,12 @@ export interface Hotspot {
 interface Measured {
   height: number;
   spots: Hotspot[];
+  /** What does not fit: text past the frame's edges, cut off by its box, wider than the screen, too small to read. */
+  issues?: LayoutIssue[];
 }
 
 /** What was measured is kept between runs too: measuring is a hidden page load per page, and an unchanged page measures the same. */
-const STORE = "kanvas.measured.v2";
+const STORE = "kanvas.measured.v3";
 const STORE_MAX = 400;
 const measured = new Map<string, Measured>(
   (() => {
@@ -129,6 +134,32 @@ function findSpots(doc: Document): Hotspot[] {
   return spots;
 }
 
+/** Settles every animation where it ends (an endless one back at rest), so a fade-up is checked where it lands, not mid-way. */
+function settle(doc: Document) {
+  for (const animation of doc.getAnimations()) {
+    try {
+      const timing = animation.effect?.getComputedTiming();
+      if (timing && timing.endTime === Infinity) animation.cancel();
+      else animation.finish();
+    } catch {
+      animation.cancel();
+    }
+  }
+}
+
+/** What does not fit on the page, measured at its size (see layoutCheck.ts). */
+function checkLayout(doc: Document, html: string, width: number, fixedHeight?: number): LayoutIssue[] {
+  try {
+    settle(doc);
+    const meta = parsePageMeta(html);
+    const kind: SectionKind =
+      fixedHeight === undefined ? (meta.kind ?? "web") : meta.kind && FIXED_KINDS.includes(meta.kind) ? meta.kind : kindOfSize(width, fixedHeight);
+    return findLayoutIssues(doc, { width, height: fixedHeight, kind });
+  } catch {
+    return [];
+  }
+}
+
 /** Measures one page. */
 async function measure(html: string, width: number, fixedHeight?: number): Promise<Measured> {
   const frame = document.createElement("iframe");
@@ -158,7 +189,8 @@ async function measure(html: string, width: number, fixedHeight?: number): Promi
     // Laid out at its full height, as it is photographed, so a bar fixed to the bottom is where it is in the picture.
     frame.style.height = `${height}px`;
     await sleep(120);
-    return { height, spots: findSpots(doc) };
+    const spots = findSpots(doc);
+    return { height, spots, issues: checkLayout(doc, html, width, fixedHeight) };
   } finally {
     frame.remove();
   }

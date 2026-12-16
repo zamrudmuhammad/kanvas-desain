@@ -4,6 +4,8 @@ import App from "./App";
 import { LangProvider } from "./i18n";
 import { installMotionFocus } from "./preview/motion";
 import { applyChatType, applyUiType } from "./settings/chatType";
+import "./ui/tokens.css";
+import "./ui/button.css";
 import "./styles.css";
 
 installMotionFocus();

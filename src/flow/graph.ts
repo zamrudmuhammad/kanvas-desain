@@ -5,6 +5,7 @@
  */
 
 import type { Hotspot } from "../preview/pageHeights";
+import type { LayoutIssue } from "./layoutCheck";
 import { FIXED_KINDS } from "./meta";
 import { isVariant, parentFile, stateOfFile } from "./variants";
 import type { Section } from "./sections";
@@ -20,6 +21,8 @@ export interface FlowPage {
   spots: Hotspot[];
   /** The states the page says it defines (kanvas:states). */
   states?: string[];
+  /** What does not fit its frame, once measured. */
+  layout?: LayoutIssue[];
 }
 
 export interface FlowEdge {
@@ -169,6 +172,11 @@ export function describeProject(pages: FlowPage[], sections: Section[], issues: 
       lines.push(`   ${position + 1}. ${page.file} (${Math.round(page.width)}×${Math.round(page.height)})${states} → ${leads || "no links"}`);
     });
   });
+  const misfits = pages.filter((page) => page.layout?.length && !isVariant(page.file));
+  if (misfits.length) {
+    lines.push("LAYOUT ISSUES to fix (measured on the rendered page; see HOW TO FIX LAYOUT ISSUES):");
+    for (const page of misfits.slice(0, 20)) for (const issue of page.layout!.slice(0, 4)) lines.push(`- ${page.file}: ${issue.detail}`);
+  }
   if (issues.length) {
     lines.push("FLOW ISSUES to fix:");
     for (const issue of issues.slice(0, 30)) lines.push(`- ${issue.file}: ${issue.detail}`);

@@ -26,6 +26,8 @@ import { CanvasHub } from "./CanvasHub";
 import { CanvasStarter } from "./CanvasStarter";
 import { SizePicker, type PickedSize } from "../flow/SizePicker";
 import { PageCardThumb } from "./PageCardThumb";
+import { BUTTON_ICON, Button, IconButton, Segmented } from "../ui/Button";
+import { PageCardSize } from "./PageCardSize";
 import { PageMap } from "./PageMap";
 import { attachInlineTextEditor } from "./inlineTextEdit";
 import { StylesPanel } from "../design-system";
@@ -106,6 +108,9 @@ interface WebStudioProps {
   flowStarts?: Record<string, string>;
   flowIssues?: Record<string, number>;
   onFixFlow?: (sectionId: string) => void;
+  /** Pages per section whose content does not fit its frame (see flow/layoutCheck.ts). */
+  layoutIssues?: Record<string, number>;
+  onFixLayout?: (sectionId: string) => void;
   onRebuildFlow?: (sectionId: string) => void;
   onQuickAction?: (sectionId: string, actionId: string) => void;
   onDeleteSection?: (sectionId: string, files: string[]) => void;
@@ -265,6 +270,8 @@ export function WebStudio({
   flowStarts,
   flowIssues = {},
   onFixFlow,
+  layoutIssues = {},
+  onFixLayout,
   onRebuildFlow,
   onQuickAction,
   onDeleteSection,
@@ -273,6 +280,8 @@ export function WebStudio({
   onViewChange,
 }: WebStudioProps) {
   const { tr } = useLang();
+  /** What does not fit its frame, per page (measured with the page, see flow/layoutCheck.ts). */
+  const layoutOf = useMemo(() => new Map(flowPages.map((page) => [page.key, page.layout])), [flowPages]);
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
   const [view, setView] = useState<StudioView>(() => (isDraft ? "pages" : "hub"));
 
@@ -1043,6 +1052,17 @@ export function WebStudio({
         const menuOpen = quickMenu?.id === group.id;
         return (
           <>
+            {(layoutIssues[group.id] ?? 0) > 0 && (
+              <button
+                type="button"
+                className="ws-group-status warn"
+                onClick={() => onFixLayout?.(group.id)}
+                title={tr("Some pages do not fit their size. Ask the agent to fix them", "Ada page yang isinya tidak muat di ukurannya. Minta agen perbaiki")}
+              >
+                <Icon name="alert" size={11} />
+                <span>{tr(`${layoutIssues[group.id]} ${layoutIssues[group.id] === 1 ? "page overflows" : "pages overflow"}`, `${layoutIssues[group.id]} page meluber`)}</span>
+              </button>
+            )}
             {issueCount > 0 ? (
               <button
                 type="button"
@@ -1181,7 +1201,7 @@ export function WebStudio({
             />
             <span className="ws-page-card-foot">
               <span className="ws-page-card-name">{title.replace(/\.html?$/i, "")}</span>
-              <span className="ws-page-card-size">{`${w}×${h}`}</span>
+              <PageCardSize width={w} height={h} issues={layoutOf.get(item.key)} />
             </span>
           </>
         );
@@ -1526,8 +1546,9 @@ export function WebStudio({
             ) : (
               <>
                 {(!isDraft || onOpenFolderBrowser) && (
-                  <button
-                    type="button"
+                  <Button
+                    size="lg"
+                    variant="secondary"
                     className="ws-folders-back"
                     data-tooltip={isDraft ? "Back to Drafts & Folders" : "Back to Folders"}
                     data-tooltip-align="left"
@@ -1540,10 +1561,10 @@ export function WebStudio({
                       }
                     }}
                   >
-                    <Icon name="chevronLeft" size={13} />
-                    <Icon name="folder" size={13} />
+                    <Icon name="chevronLeft" size={BUTTON_ICON.lg} />
+                    <Icon name="folder" size={BUTTON_ICON.lg} />
                     <span>{folderLabel || (isDraft ? "Drafts" : "Folders")}</span>
-                  </button>
+                  </Button>
                 )}
                 <div
                   className="ws-view-tabs"
@@ -1552,8 +1573,8 @@ export function WebStudio({
                   aria-label={tr("Studio view", "Tampilan studio")}
                   data-tauri-drag-region
                 >
-                  <button
-                    type="button"
+                  <Button
+                    size="lg"
                     role="tab"
                     aria-selected={canvasMode !== "frame" && view === "pages"}
                     className={canvasMode !== "frame" && view === "pages" ? "ws-view-btn active" : "ws-view-btn"}
@@ -1563,11 +1584,11 @@ export function WebStudio({
                       setView("pages");
                     }}
                   >
-                    <Icon name="frame" size={14} />
+                    <Icon name="frame" size={BUTTON_ICON.lg} />
                     <span>Canvas</span>
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    size="lg"
                     role="tab"
                     aria-selected={canvasMode !== "frame" && view === "preview"}
                     className={canvasMode !== "frame" && view === "preview" ? "ws-view-btn active" : "ws-view-btn"}
@@ -1578,13 +1599,14 @@ export function WebStudio({
                       if (selectedKey === null && active) onSelect(active.key);
                     }}
                   >
-                    <Icon name="play" size={14} />
+                    <Icon name="play" size={BUTTON_ICON.lg} />
                     <span>Prototype</span>
-                  </button>
+                  </Button>
                   {STUDIO_TABS.filter((t) => t.id !== "pages").map(({ id, label, icon }) => (
-                    <button
+                    <IconButton
                       key={id}
-                      type="button"
+                      size="lg"
+                      icon={icon}
                       role="tab"
                       aria-selected={canvasMode !== "frame" && view === id}
                       className={[
@@ -1601,9 +1623,7 @@ export function WebStudio({
                       }}
                       data-tooltip={label}
                       aria-label={label}
-                    >
-                      <Icon name={icon} size={14} />
-                    </button>
+                    />
                   ))}
                 </div>
               </>
@@ -1821,13 +1841,15 @@ export function WebStudio({
                     <Icon name={tab.icon} size={14} />
                     <span>{tab.label}</span>
                     {view === "pages" && (
-                      <button
-                        type="button"
+                      <Button
+                        size="sm"
+                        variant="subtle"
+                        pill
                         className="ws-dir-pill"
                         title={tr("Open Project Hub", "Buka Project Hub")}
                         onClick={() => setView("hub")}
                       >
-                        <Icon name="folder" size={12} />
+                        <Icon name="folder" size={BUTTON_ICON.sm} />
                         <span className="ws-dir-path">
                           {canvasPathParts(projectDir, canvasRootDir).map((part, idx, arr) => (
                             <Fragment key={`${idx}-${part}`}>
@@ -1838,7 +1860,7 @@ export function WebStudio({
                             </Fragment>
                           ))}
                         </span>
-                      </button>
+                      </Button>
                     )}
                     {view !== "pages" && active && (
                       <span className="ws-center-sub">{`· ${labelOf(active)}`}</span>
@@ -1852,59 +1874,57 @@ export function WebStudio({
 
           <div className="ws-right-actions" data-tauri-drag-region>
             {canvasMode !== "frame" && view === "pages" && (
-              <div className="ws-canvas-toolbar">
+              <Segmented>
                 <div className="ws-canvas-seg" role="group" aria-label={tr("Canvas zoom", "Zoom canvas")}>
-                  <button
-                    type="button"
-                    className="ws-canvas-seg-btn"
+                  <Button
+                    variant="tab"
+                    data-icon-only=""
                     disabled={pagesZoomIdx === 0}
                     onClick={() => stepPagesZoom((i) => i - 1)}
                     aria-label={tr("Zoom out", "Zoom out")}
                   >
                     −
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="tab"
                     className="ws-canvas-seg-val"
                     onClick={() => stepPagesZoom(PAGES_ZOOM_DEFAULT)}
                     title={tr("Reset to 100%", "Reset to 100%")}
                   >
                     {PAGES_ZOOM_STEPS[pagesZoomIdx].label}
-                  </button>
-                  <button
-                    type="button"
-                    className="ws-canvas-seg-btn"
+                  </Button>
+                  <Button
+                    variant="tab"
+                    data-icon-only=""
                     disabled={pagesZoomIdx === PAGES_ZOOM_STEPS.length - 1}
                     onClick={() => stepPagesZoom((i) => i + 1)}
                     aria-label={tr("Zoom in", "Zoom in")}
                   >
                     +
-                  </button>
+                  </Button>
                 </div>
-                <span className="ws-canvas-sep" aria-hidden="true" />
+                <span className="ui-seg-sep" aria-hidden="true" />
                 <div className="ws-canvas-seg" role="tablist" aria-label={tr("Canvas view", "Canvas view")}>
-                  <button
-                    type="button"
+                  <Button
+                    variant="tab"
+                    icon="layout"
                     role="tab"
                     aria-selected={pagesView === "grid"}
-                    className={pagesView === "grid" ? "ws-canvas-seg-tab active" : "ws-canvas-seg-tab"}
                     onClick={() => setPagesView("grid")}
                   >
-                    <Icon name="layout" size={12} />
-                    <span>Grid</span>
-                  </button>
-                  <button
-                    type="button"
+                    Grid
+                  </Button>
+                  <Button
+                    variant="tab"
+                    icon="play"
                     role="tab"
                     aria-selected={pagesView === "tree"}
-                    className={pagesView === "tree" ? "ws-canvas-seg-tab active" : "ws-canvas-seg-tab"}
                     onClick={() => setPagesView("tree")}
                   >
-                    <Icon name="play" size={11} />
-                    <span>Tree</span>
-                  </button>
+                    Tree
+                  </Button>
                 </div>
-              </div>
+              </Segmented>
             )}
             {canvasMode !== "frame" && view === "preview" && Boolean(fixedSize) && (
               <button

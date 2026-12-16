@@ -285,7 +285,7 @@ pub fn agent_run(
     })
     .to_string();
     let allowed_mcp = if permission == "plan" {
-        "mcp__kanvas__canvas_list_frames,mcp__kanvas__canvas_get_frame"
+        "mcp__kanvas__canvas_list_frames,mcp__kanvas__canvas_get_frame,mcp__kanvas__page_check"
     } else {
         "mcp__kanvas__*"
     };

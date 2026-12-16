@@ -16,6 +16,7 @@ import { Icon } from "../icons";
 import { deviceFromHtml, type PlacedFrame } from "./frames";
 import type { Thumb } from "./pageThumbs";
 import { PageCardThumb } from "./PageCardThumb";
+import { PageCardSize } from "./PageCardSize";
 
 interface PageGroup {
   id: string;
@@ -318,6 +319,7 @@ function TreeGroupSection({
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  const layoutOf = useMemo(() => new Map(flowPages.map((page) => [page.key, page.layout])), [flowPages]);
   const { rootKey, columns, groupEdges } = useMemo(
     () => buildGroupColumns(group.items, edges, startId),
     [group.items, edges, startId],
@@ -485,8 +487,8 @@ function TreeGroupSection({
         className={panning ? "ws-tree-scroll panning" : spacePan ? "ws-tree-scroll space-pan" : "ws-tree-scroll"}
         onPointerDown={(event) => {
           const isMiddle = event.button === 1;
-          const onCard = (event.target as Element | null)?.closest("[data-tree-key], button");
-          if (!isMiddle && (event.button !== 0 || (onCard && !spacePan))) return;
+          // Select by default: a left drag pans only while Space is held, like Figma.
+          if (!isMiddle && (event.button !== 0 || !spacePan)) return;
           const el = scrollRef.current;
           if (!el) return;
           if (isMiddle) event.preventDefault();
@@ -612,7 +614,7 @@ function TreeGroupSection({
                         />
                         <span className="ws-page-card-foot">
                           <span className="ws-page-card-name">{label}</span>
-                          <span className="ws-page-card-size">{`${w}×${h}`}</span>
+                          <PageCardSize width={w} height={h} issues={layoutOf.get(item.key)} />
                         </span>
                       </SortableTreeCard>
                     );

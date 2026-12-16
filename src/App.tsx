@@ -16,6 +16,7 @@ import { RepoWorkspacePane } from "./repo/RepoWorkspacePane";
 import { TrustWorkspaceDialog } from "./shell/TrustWorkspaceDialog";
 import { Sidebar, type SidebarItem } from "./shell/Sidebar";
 import { TabStrip } from "./shell/TabStrip";
+import { Button, IconButton } from "./ui/Button";
 import { type CanvasMode } from "./shell/CanvasModeSwitch";
 import { projectIsRunning, sessionsOf, migrateConceptPath, type Workspace } from "./workspace/store";
 import { useWorkspace } from "./workspace/useWorkspace";
@@ -27,6 +28,8 @@ import { applyDesignBoxes, deviceFromHtml, deviceWidthFromHtml, layoutFrames } f
 import { buildEdges, checkFlow, describeProject, spotResolver } from "./flow/graph";
 import { BRIEFING_RULES } from "./flow/briefing";
 import { DESIGN_RULES, QUICK_ACTIONS, rebuildPrompt } from "./flow/instructions";
+import { FIT_RULES } from "./flow/layoutCheck";
+import { usePageCheck } from "./flow/usePageCheck";
 import { FlowLayer } from "./flow/FlowLayer";
 import { SectionLayer } from "./flow/SectionLayer";
 import { Presentation } from "./flow/Presentation";
@@ -716,6 +719,7 @@ export default function App() {
   const refreshPictures = assets.refresh;
   const recheckAssets = assets.recheck;
   /** The height of each page is its own: its content at the width of its device, measured once (a slide or an ad has its own). */
+  usePageCheck();
   const pageHeights = usePageHeights(
     designWidths.map((item) => ({ ...item, fixedHeight: exact[item.key]?.height, stamp: pageStamps[item.key] })),
     pageHtmls,
@@ -818,7 +822,10 @@ export default function App() {
         width: item.width,
         height: item.height,
         states: item.page ? parsePageMeta(pageHtmls[item.page]).states : undefined,
-        spots: (item.page && pageHtmls[item.page] !== undefined ? knownMeasure(pageHtmls[item.page], item.width, exact[item.key]?.height, pageStamps[item.key])?.spots : undefined) ?? [],
+        ...(() => {
+          const known = item.page && pageHtmls[item.page] !== undefined ? knownMeasure(pageHtmls[item.page], item.width, exact[item.key]?.height, pageStamps[item.key]) : undefined;
+          return { spots: known?.spots ?? [], layout: known?.issues };
+        })(),
       })),
     // The measurements arrive with `pageHeights`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -853,6 +860,20 @@ export default function App() {
   useEffect(() => {
     if (designPageKey !== null) setDesignSectionId(null);
   }, [designPageKey]);
+  /** What does not fit its frame, per page and as a count per section (the card and the section label show it). */
+  const layoutByPage = useMemo(() => {
+    const byPage: Record<string, string[]> = {};
+    for (const page of flowPages) if (page.layout?.length && !isVariant(page.file)) byPage[page.key] = page.layout.map((issue) => issue.detail);
+    return byPage;
+  }, [flowPages]);
+  const layoutBySection = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const section of sections) {
+      const count = section.pages.filter((key) => layoutByPage[key]).length;
+      if (count) counts[section.id] = count;
+    }
+    return counts;
+  }, [sections, layoutByPage]);
   const issuesBySection = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const issue of flowIssues) counts[issue.sectionId] = (counts[issue.sectionId] ?? 0) + 1;
@@ -1134,6 +1155,14 @@ export default function App() {
       if (!item) return;
       dispatchSendOrSteer("send", `Fix the flow issues of the design "${item.section.name}" listed in the project map (broken links, pages nothing links to, pages that lead nowhere). Keep the visual design as it is.`);
     },
+    onFixLayout: (id: string) => {
+      const item = sectionLayout.laid.find((entry) => entry.section.id === id);
+      if (!item) return;
+      dispatchSendOrSteer(
+        "send",
+        `Fix the layout issues of the design "${item.section.name}" listed in the project map: content that does not fit its frame. Follow HOW TO FIX LAYOUT ISSUES, keep the visual style, and check each page you change with mcp__kanvas__page_check.`,
+      );
+    },
   };
 
   const zoomSelection = () => {
@@ -1406,6 +1435,7 @@ export default function App() {
         : "Active view: Canvas & Prototype (the user is viewing HTML pages in Canvas or Prototype mode).",
       scopeNote,
       DESIGN_RULES,
+      FIT_RULES,
       BRIEFING_RULES,
       projectMap,
       notesContext,
@@ -1610,38 +1640,38 @@ export default function App() {
           rightSlot={
             newCanvasOpen || allCanvasesOpen ? null : activeProject && activeSession ? (
               activeProject.source === "draft" ? (
-                <button
-                  type="button"
-                  className="tabstrip-action-btn"
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  icon="folder"
                   data-tooltip="Pindahkan konsep ini ke folder/repo nyata"
                   onClick={() => setPromoteOpen(true)}
                 >
-                  <Icon name="folder" size={14} />
-                  <span>Jadikan Project</span>
-                </button>
+                  Jadikan Project
+                </Button>
               ) : activeProjectView === "repo" ? (
-                <button
-                  type="button"
-                  className={repoPaneOpen ? "icon-btn active" : "icon-btn"}
+                <IconButton
+                  size="lg"
+                  icon="panelRight"
+                  className={repoPaneOpen ? "active" : undefined}
+                  aria-pressed={repoPaneOpen}
                   aria-label="Toggle Workspace Panel (Browser, Files, Diff & Git)"
                   data-tooltip="Browser, Files & Git"
                   onClick={() => setRepoPaneOpen((o) => !o)}
-                >
-                  <Icon name="panelRight" size={16} />
-                </button>
+                />
               ) : (
-                <button
-                  type="button"
-                  className="tabstrip-action-btn"
+                <Button
+                  size="lg"
+                  variant="secondary"
+                  icon="code"
                   data-tooltip="Buka Repo Mode (Agent Chat + Browser, Files & Git)"
                   onClick={() => {
                     setProjectViews((prev) => ({ ...prev, [activeProject.id]: "repo" }));
                     setRepoPaneOpen(true);
                   }}
                 >
-                  <Icon name="code" size={14} />
-                  <span>Buka Repo</span>
-                </button>
+                  Buka Repo
+                </Button>
               )
             ) : null
           }
@@ -2023,6 +2053,8 @@ export default function App() {
                 flowStarts={frames.store.flowStarts}
                 flowIssues={issuesBySection}
                 onFixFlow={sectionHandlers.onFix}
+                layoutIssues={layoutBySection}
+                onFixLayout={sectionHandlers.onFixLayout}
                 onRebuildFlow={sectionHandlers.onRebuild}
                 onQuickAction={sectionHandlers.onQuickAction}
                 onDeleteSection={(sectionId, files) => {

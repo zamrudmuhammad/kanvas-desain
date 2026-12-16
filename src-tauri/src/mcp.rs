@@ -13,6 +13,46 @@ const DESIGN_FILE: &str = "kanvas.design.json";
 static ID_SEQ: AtomicU64 = AtomicU64::new(1);
 static SCENE_LOCK: Mutex<()> = Mutex::new(());
 
+/// `page_check` calls waiting for the app's answer, by request id. The pages are laid out and measured by the app's own web view
+/// (the same pass that measures every page for the canvas), so the agent hears exactly what the card shows.
+static PAGE_CHECKS: OnceLock<Mutex<std::collections::HashMap<u64, tokio::sync::oneshot::Sender<String>>>> = OnceLock::new();
+const PAGE_CHECK_EVENT: &str = "kanvas://page-check";
+
+fn page_checks() -> &'static Mutex<std::collections::HashMap<u64, tokio::sync::oneshot::Sender<String>>> {
+    PAGE_CHECKS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// The app's answer to a `page_check` (see `run_page_check`).
+#[tauri::command]
+pub fn page_check_reply(id: u64, text: String) {
+    if let Some(tx) = page_checks().lock().ok().and_then(|mut map| map.remove(&id)) {
+        let _ = tx.send(text);
+    }
+}
+
+/// Asks the app to lay out the pages and say what does not fit, and waits for the answer.
+async fn run_page_check(app: &AppHandle, dir: &Path, args: &Value) -> Result<String, String> {
+    let files: Vec<String> = args
+        .get("files")
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    let id = ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    page_checks().lock().map_err(|_| "page check lock poisoned")?.insert(id, tx);
+    if let Err(error) = app.emit(PAGE_CHECK_EVENT, json!({ "id": id, "dir": dir.to_string_lossy(), "files": files })) {
+        page_checks().lock().ok().map(|mut map| map.remove(&id));
+        return Err(error.to_string());
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(90), rx).await {
+        Ok(Ok(text)) => Ok(text),
+        _ => {
+            page_checks().lock().ok().map(|mut map| map.remove(&id));
+            Err("The app did not answer the page check in time (is the project open in Kanvas?). Try again.".into())
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct McpState {
     port: OnceLock<u16>,
@@ -171,7 +211,12 @@ async fn handle_conn(mut stream: TcpStream, app: AppHandle) -> Result<(), std::i
                         )
                         .await;
                     };
-                    match execute_tool(&app, &dir, tool_name, &args) {
+                    let outcome = if tool_name == "page_check" {
+                        run_page_check(&app, &dir, &args).await
+                    } else {
+                        execute_tool(&app, &dir, tool_name, &args)
+                    };
+                    match outcome {
                         Ok(text) => json!({
                             "jsonrpc": "2.0",
                             "id": id,
@@ -240,6 +285,17 @@ async fn write_http(
 
 fn tool_schemas() -> Value {
     json!([
+        {
+            "name": "page_check",
+            "description": "Render HTML pages of this project at their real size (kanvas:size, or the kanvas:device width) and report what does not fit: content past the frame's edges (with how many px), text cut off by its own box, screens wider than their device, and text too small to read at that size. Call it after writing or changing pages, with the files you touched; no files checks every page.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "files": { "type": "array", "items": { "type": "string" }, "description": "Page files relative to the project folder, e.g. [\"deck-3.html\"]" }
+                },
+                "additionalProperties": false
+            }
+        },
         {
             "name": "canvas_list_frames",
             "description": "List all Design Frames on the canvas (metadata only: id, name, x, y, width, height, fill, childCount). Fast and lightweight.",

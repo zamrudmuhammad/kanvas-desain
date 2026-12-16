@@ -3653,10 +3653,10 @@ button:disabled {
 }
 
 .ws-topbar {
-  /* Toolbar controls share the size of the back/forward buttons. */
-  --control-h: 36px;
-  --control-px: 14px;
-  --control-radius: 8px;
+  /* Topbar controls use the lg button tier (src/ui/tokens.css). */
+  --control-h: var(--btn-h-lg);
+  --control-px: var(--btn-px-lg);
+  --control-radius: var(--btn-radius-lg);
   position: relative;
   z-index: 20;
   display: flex;
@@ -3884,13 +3884,13 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--control-h);
+  height: var(--control-h);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-base);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -3903,10 +3903,10 @@ button:disabled {
 .ws-top-url-input {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 14px;
+  height: var(--control-h);
+  padding: 0 var(--control-px);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   background: transparent;
   color: var(--text);
   font-size: 12px;
@@ -3955,31 +3955,17 @@ button:disabled {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
+  gap: var(--space-0-5);
+  padding: 0;
   border: 0;
-  border-radius: calc(var(--control-radius) + 3px);
   background: transparent;
   flex-shrink: 0;
 }
 
+/* Size comes from <Button size="lg">; this class only adds the blue selected look. */
 .ws-view-btn {
   position: relative;
   z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--control-gap);
-  height: var(--control-h);
-  padding: 0 var(--control-px);
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: var(--control-font);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
 }
 
 .ws-view-btn:hover {
@@ -4009,16 +3995,12 @@ button:disabled {
   content: "";
   position: absolute;
   top: 50%;
-  left: -4px;
+  /* Centered in the gap between the two icon tabs. */
+  left: calc(var(--space-0-5) / -2 - 0.5px);
   width: 1px;
   height: 16px;
   background: var(--border);
   transform: translateY(-50%);
-}
-
-.ws-view-icon {
-  width: var(--control-h);
-  padding: 0;
 }
 
 .ws-pages,
@@ -4108,7 +4090,7 @@ button:disabled {
   }
 
   .ws-view-btn {
-    padding: 0 10px;
+    --btn-px: var(--btn-px-md);
   }
 
   .ws-top-url-input {
@@ -4400,30 +4382,11 @@ html[data-theme="dark"] .ws-stage-blur {
   min-width: 0;
 }
 
+/* Size and fill come from <Button size="sm" variant="subtle" pill>; long paths truncate. */
 .ws-dir-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0;
-  white-space: nowrap;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.ws-dir-pill:hover {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-  color: var(--text);
 }
 
 .ws-dir-path {
@@ -4774,7 +4737,8 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .ws-page-note-btn {
   position: absolute;
-  top: 7px;
+  /* Over the page's top-right corner, below the name row (8px padding + 20px row + 8px gap). */
+  top: 43px;
   right: 7px;
   z-index: 4;
   display: inline-flex;
@@ -5060,11 +5024,14 @@ html[data-theme="dark"] .ws-stage-blur {
 }
 
 .ws-page-card-foot {
+  /* Name and size sit above the page, like a frame label. */
+  order: -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  min-height: 20px;
   padding: 0 2px;
 }
 
@@ -5180,11 +5147,18 @@ html[data-theme="dark"] .ws-stage-blur {
 
 .ws-tree-scroll {
   min-width: 0;
+  /* Runs edge to edge across the canvas: cancels the page wrapper (20px) and panel (14px) side padding. */
+  margin-inline: -34px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 28px max(8px, calc(50% - var(--ws-card-w, 320px) / 2)) 8px;
-  cursor: grab;
+  padding: 28px max(34px, calc(50% - var(--ws-card-w, 320px) / 2)) 8px;
+  cursor: default;
   user-select: none;
+}
+
+/* Select is the default tool; the hand only shows while Space is held. */
+.ws-tree-scroll.space-pan {
+  cursor: grab;
 }
 
 .ws-tree-scroll.space-pan .ws-tree-card {
@@ -8971,26 +8945,6 @@ body:has(.canvas.moving) .design-composer-tray {
   padding-right: 4px;
 }
 
-.tabstrip-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(15, 15, 20, 0.06);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.tabstrip-action-btn:hover {
-  background: var(--surface-muted);
-}
-
 .tabstrip-repo-controls {
   display: flex;
   align-items: center;
@@ -11160,93 +11114,19 @@ body:has(.canvas.moving) .design-composer-tray {
   color: var(--text-muted);
 }
 
-/* Unified Canvas topbar controls */
-.ws-canvas-toolbar {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text) 4.5%, transparent);
-}
-
+/* Canvas topbar controls: track and items come from <Segmented> and <Button variant="tab">. */
 .ws-canvas-seg {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-}
-
-.ws-canvas-sep {
-  width: 1px;
-  height: 16px;
-  background: rgba(15, 23, 42, 0.1);
-  margin: 0 2px;
-}
-
-.ws-canvas-seg-btn,
-.ws-canvas-seg-val,
-.ws-canvas-seg-tab,
-.ws-canvas-add-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 26px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  padding: 0 8px;
-}
-
-.ws-canvas-seg-btn {
-  width: 24px;
-  padding: 0;
-  font-size: 13px;
+  gap: var(--seg-gap);
 }
 
 .ws-canvas-seg-val {
-  min-width: 40px;
-  padding: 0 4px;
+  --btn-px: var(--space-1);
+  min-width: 5ch;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
-  color: var(--text);
 }
-
-.ws-canvas-seg-btn:hover:not(:disabled),
-.ws-canvas-seg-val:hover,
-.ws-canvas-seg-tab:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.55);
-}
-
-.ws-canvas-seg-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.ws-canvas-seg-tab.active {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.ws-canvas-add-btn {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-  padding: 0 10px;
-}
-
-.ws-canvas-add-btn:hover {
-  background: #ffffff;
-}
-
 
 /* Canvas Starter (Tabbed Preset Browser) */
 .cs-shell {
@@ -11804,7 +11684,7 @@ body:has(.canvas.moving) .design-composer-tray {
 .side-folder-row {
   display: flex;
   align-items: center;
-  height: 31px;
+  height: 33px;
   border-radius: 10px;
   padding-right: 4px;
   transition: background 0.14s ease;
@@ -11833,23 +11713,29 @@ body:has(.canvas.moving) .design-composer-tray {
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
-.side-folder-chev {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin: 0 -3px 0 -4px;
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
-.side-folder-chev:hover {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-}
-
 .side-folder-btn.active {
   color: var(--text);
+}
+
+/* The open draft lives in this folder (or a subfolder of it). */
+.side-folder-btn.holds-active {
+  color: var(--text);
+  font-weight: var(--fw-semibold, 600);
+}
+
+.side-folder-count {
+  flex: none;
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  line-height: 17px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .side-folder-row:has(.side-folder-btn.active) {
@@ -11866,8 +11752,9 @@ body:has(.canvas.moving) .design-composer-tray {
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 6px 0 8px;
+  /* Same icon column as the draft rows (.side-item), so folder and file icons line up. */
+  gap: 9px;
+  padding: 0 6px 0 10px;
   border: 0;
   background: transparent;
   color: color-mix(in srgb, var(--text) 85%, transparent);
@@ -11926,41 +11813,21 @@ body:has(.canvas.moving) .design-composer-tray {
   color: #dc2626;
 }
 
-.side-folder-children {
-  margin: 1px 0 3px 13px;
-  padding-left: 9px;
-  border-left: 1px solid rgba(15, 23, 42, 0.09);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  animation: slide-down-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.ws-folders-back,
+/* Label in the place of the back button; same lg tier so the topbar keeps one height. */
 .ws-hub-crumb {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: var(--fs-sm);
+  gap: var(--btn-gap-lg);
+  height: var(--btn-h-lg);
+  padding: 0 var(--btn-px-lg);
+  border-radius: var(--btn-radius-lg);
+  font-size: var(--btn-fs-lg);
   font-weight: var(--fw-medium);
   white-space: nowrap;
 }
 
 .ws-folders-back {
-  border: 1px solid rgba(15, 23, 42, 0.08);
-  background: rgba(15, 23, 42, 0.03);
-  color: var(--text-muted);
-  cursor: pointer;
-  margin-right: 4px;
-  transition: background 0.14s ease, color 0.14s ease;
-}
-
-.ws-folders-back:hover {
-  background: rgba(15, 23, 42, 0.07);
-  color: var(--text);
+  margin-right: var(--space-1);
 }
 
 .ws-hub-crumb {
@@ -12415,4 +12282,18 @@ body:has(.canvas.moving) .design-composer-tray {
   .ws-confirm-dialog {
     animation: none !important;
   }
+}
+
+/* A page whose content does not fit its frame: said in place of its size, the details in the tooltip. */
+.ws-page-card-misfit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  font-size: var(--fs-xs);
+  font-weight: 500;
 }

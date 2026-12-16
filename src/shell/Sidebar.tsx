@@ -76,7 +76,6 @@ export function Sidebar({
   const [query, setQuery] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [renamingDraftId, setRenamingDraftId] = useState<string | null>(null);
   const [draftNameDraft, setDraftNameDraft] = useState("");
@@ -265,10 +264,6 @@ export function Sidebar({
 
   const allItems = [...folders, ...drafts];
 
-  const toggleFolder = (folderId: string) => {
-    setCollapsedFolders((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
-  };
-
   const commitFolderRename = () => {
     if (!renamingFolderId) return;
     const targetId = renamingFolderId;
@@ -283,20 +278,26 @@ export function Sidebar({
       .filter((f) => (f.parentId ?? null) === parentId)
       .sort((a, b) => a.name.localeCompare(b.name));
 
-  const folderHasMatch = (folderId: string): boolean => {
-    if (term === "") return true;
-    const folder = draftFolders.find((f) => f.id === folderId);
-    if (folder?.name.toLowerCase().includes(term)) return true;
-    if (visibleDrafts.some((d) => d.folderId === folderId)) return true;
-    return folderChildren(folderId).some((sub) => folderHasMatch(sub.id));
-  };
+  const folderById = new Map(draftFolders.map((f) => [f.id, f]));
+  /** True when the folder holds the open draft, directly or in a subfolder. */
+  const holdsActiveDraft = (folderId: string): boolean =>
+    drafts.some((d) => {
+      if (!d.active) return false;
+      let id = d.folderId ?? null;
+      for (let hops = 0; id && hops < 32; hops++) {
+        if (id === folderId) return true;
+        id = folderById.get(id)?.parentId ?? null;
+      }
+      return false;
+    });
 
-  const renderDraftFolder = (folder: DraftFolder, depth: 0 | 1) => {
-    if (!folderHasMatch(folder.id)) return null;
-    const isCollapsed = term === "" && Boolean(collapsedFolders[folder.id]);
-    const subFolders = depth === 0 ? folderChildren(folder.id) : [];
-    const childDrafts = visibleDrafts.filter((d) => d.folderId === folder.id);
+  // The sidebar lists folders one level deep, without their contents; a folder opens its hub on the Drafts page.
+  const renderDraftFolder = (folder: DraftFolder) => {
+    const itemCount = folderChildren(folder.id).length + drafts.filter((d) => d.folderId === folder.id).length;
     const isDropTarget = dragDraftId !== null && dragOverTarget === folder.id;
+    const isOpen = draftsHubFolderId === folder.id;
+    const holdsActive = holdsActiveDraft(folder.id);
+    const btnClass = ["side-folder-btn", isOpen && "active", holdsActive && "holds-active"].filter(Boolean).join(" ");
 
     return (
       <div
@@ -316,7 +317,6 @@ export function Sidebar({
           e.preventDefault();
           e.stopPropagation();
           onMoveDraftToFolder?.(dragDraftId, folder.id);
-          setCollapsedFolders((prev) => ({ ...prev, [folder.id]: false }));
           setDragDraftId(null);
           setDragOverTarget(null);
         }}
@@ -324,34 +324,16 @@ export function Sidebar({
         <div className="side-folder-row">
           <button
             type="button"
-            className={draftsHubFolderId === folder.id ? "side-folder-btn active" : "side-folder-btn"}
-            aria-current={draftsHubFolderId === folder.id ? "page" : undefined}
-            onClick={() => {
-              if (onOpenDrafts) {
-                setCollapsedFolders((prev) => ({ ...prev, [folder.id]: false }));
-                onOpenDrafts(folder.id);
-              } else {
-                toggleFolder(folder.id);
-              }
-            }}
+            className={btnClass}
+            aria-current={isOpen ? "page" : undefined}
+            onClick={() => onOpenDrafts?.(folder.id)}
             onDoubleClick={(e) => {
               e.stopPropagation();
               setRenamingFolderId(folder.id);
               setFolderNameDraft(folder.name);
             }}
           >
-            <span
-              className="side-folder-chev"
-              role="button"
-              aria-label={isCollapsed ? "Expand folder" : "Collapse folder"}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleFolder(folder.id);
-              }}
-            >
-              <Icon name={isCollapsed ? "chevronRight" : "chevronDown"} size={12} />
-            </span>
-            <Icon name="folder" size={14} />
+            <Icon name="folder" size={15} />
             {renamingFolderId === folder.id ? (
               <input
                 className="side-folder-rename"
@@ -371,26 +353,23 @@ export function Sidebar({
                 }}
               />
             ) : (
-              <span className="side-title">{folder.name}</span>
+              <>
+                <span className="side-title">{folder.name}</span>
+                {itemCount > 0 && <span className="side-folder-count">{itemCount}</span>}
+              </>
             )}
           </button>
         </div>
-        {!isCollapsed && (subFolders.length > 0 || childDrafts.length > 0) && (
-          <div className="side-folder-children">
-            {subFolders.map((sub) => renderDraftFolder(sub, 1))}
-            {childDrafts.length > 0 && (
-              <ul className="side-list">
-                {childDrafts.map((item) => row(item, "file", true))}
-              </ul>
-            )}
-          </div>
-        )}
       </div>
     );
   };
 
-  const rootDrafts = visibleDrafts.filter((d) => !d.folderId || !folderIds.has(d.folderId));
-  const rootDraftFolders = folderChildren(null);
+  // While searching, matching drafts inside folders are listed flat, since folders no longer expand here.
+  const rootDrafts =
+    term === "" ? visibleDrafts.filter((d) => !d.folderId || !folderIds.has(d.folderId)) : visibleDrafts;
+  const rootDraftFolders = folderChildren(null).filter(
+    (f) => term === "" || f.name.toLowerCase().includes(term),
+  );
   // Sidebar shows at most DRAFT_LIMIT top-level drafts entries; the rest live on the Drafts page.
   const DRAFT_LIMIT = 5;
   const shownDraftFolders = term === "" ? rootDraftFolders.slice(0, DRAFT_LIMIT) : rootDraftFolders;
@@ -608,7 +587,7 @@ export function Sidebar({
               </button>
             )}
           </div>
-          {shownDraftFolders.map((folder) => renderDraftFolder(folder, 0))}
+          {shownDraftFolders.map((folder) => renderDraftFolder(folder))}
           <ul className="side-list">
             {shownRootDrafts.map((item) => row(item, "file", true))}
             {visibleDrafts.length === 0 && rootDraftFolders.length === 0 && (

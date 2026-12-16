@@ -1,0 +1,82 @@
+/*
+ * App UI tokens. Three layers, each built only from the one above it:
+ *   1. Primitive: raw scales (spacing, radius, icon size).
+ *   2. Semantic:  what a value is for (subtle fill, hover fill, hairline border, small shadow).
+ *   3. Size tier: one set per button size (xs, sm, md, lg, xl).
+ * Colors derive from --text / --surface / --accent in styles.css, so light and dark both follow.
+ * Buttons use these through <Button>, <IconButton> and <Segmented> in src/ui/Button.tsx.
+ */
+
+:root {
+  /* 1. Primitive: spacing on a 2px/4px grid. */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 1. Primitive: radius. */
+  --radius-xs: 5px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-pill: 999px;
+
+  /* 1. Primitive: icon size. */
+  --icon-sm: 12px;
+  --icon-md: 14px;
+  --icon-lg: 16px;
+
+  /* 2. Semantic: fills, borders and shadows for controls. */
+  --color-bg-subtle: color-mix(in srgb, var(--text) 4.5%, transparent);
+  --color-bg-hover: color-mix(in srgb, var(--text) 7%, transparent);
+  --color-bg-pressed: color-mix(in srgb, var(--text) 10%, transparent);
+  --color-border-subtle: color-mix(in srgb, var(--text) 9%, transparent);
+  --color-focus: var(--accent);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--text) 9%, transparent);
+
+  /* 3. Size tier: height. */
+  --btn-h-xs: 20px;
+  --btn-h-sm: 24px;
+  --btn-h-md: 28px;
+  --btn-h-lg: 32px;
+  --btn-h-xl: 40px;
+
+  /* 3. Size tier: horizontal padding. */
+  --btn-px-xs: var(--space-1-5);
+  --btn-px-sm: var(--space-2);
+  --btn-px-md: var(--space-2-5);
+  --btn-px-lg: var(--space-3);
+  --btn-px-xl: var(--space-4);
+
+  /* 3. Size tier: radius. */
+  --btn-radius-xs: var(--radius-xs);
+  --btn-radius-sm: var(--radius-sm);
+  --btn-radius-md: var(--radius-md);
+  --btn-radius-lg: var(--radius-lg);
+  --btn-radius-xl: var(--radius-xl);
+
+  /* 3. Size tier: font size. */
+  --btn-fs-xs: var(--fs-xs);
+  --btn-fs-sm: var(--fs-xs);
+  --btn-fs-md: var(--fs-sm);
+  --btn-fs-lg: var(--fs-sm);
+  --btn-fs-xl: var(--fs-base);
+
+  /* 3. Size tier: gap between icon and label. */
+  --btn-gap-xs: var(--space-1);
+  --btn-gap-sm: var(--space-1);
+  --btn-gap-md: var(--space-1-5);
+  --btn-gap-lg: var(--space-1-5);
+  --btn-gap-xl: var(--space-2);
+
+  /* Segmented group: items sit inside the track, inset on every side. */
+  --seg-inset: 3px;
+  --seg-gap: var(--space-0-5);
+}

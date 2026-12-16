@@ -130,6 +130,7 @@ pub fn run() {
             capture::page_cache_put,
             capture::page_cache_prune,
             capture::page_cache_forget,
+            mcp::page_check_reply,
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|error| {

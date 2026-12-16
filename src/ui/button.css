@@ -1,0 +1,187 @@
+/*
+ * Button and segmented group. Sizes and variants only set custom properties or colors at
+ * single-class specificity, so a component class in styles.css (loaded later) can adjust
+ * color without fighting them. Do not set height, padding, radius or font-size there.
+ */
+
+.ui-btn {
+  --btn-h: var(--btn-h-md);
+  --btn-px: var(--btn-px-md);
+  --btn-radius: var(--btn-radius-md);
+  --btn-fs: var(--btn-fs-md);
+  --btn-gap: var(--btn-gap-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: var(--btn-gap);
+  height: var(--btn-h);
+  padding: 0 var(--btn-px);
+  border: 0;
+  border-radius: var(--btn-radius);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--btn-fs);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.ui-btn svg {
+  flex-shrink: 0;
+}
+
+.ui-btn:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.97);
+  transition-duration: 0.1s;
+}
+
+.ui-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Sizes */
+.ui-btn:where([data-size="xs"]) {
+  --btn-h: var(--btn-h-xs);
+  --btn-px: var(--btn-px-xs);
+  --btn-radius: var(--btn-radius-xs);
+  --btn-fs: var(--btn-fs-xs);
+  --btn-gap: var(--btn-gap-xs);
+}
+
+.ui-btn:where([data-size="sm"]) {
+  --btn-h: var(--btn-h-sm);
+  --btn-px: var(--btn-px-sm);
+  --btn-radius: var(--btn-radius-sm);
+  --btn-fs: var(--btn-fs-sm);
+  --btn-gap: var(--btn-gap-sm);
+}
+
+.ui-btn:where([data-size="lg"]) {
+  --btn-h: var(--btn-h-lg);
+  --btn-px: var(--btn-px-lg);
+  --btn-radius: var(--btn-radius-lg);
+  --btn-fs: var(--btn-fs-lg);
+  --btn-gap: var(--btn-gap-lg);
+}
+
+.ui-btn:where([data-size="xl"]) {
+  --btn-h: var(--btn-h-xl);
+  --btn-px: var(--btn-px-xl);
+  --btn-radius: var(--btn-radius-xl);
+  --btn-fs: var(--btn-fs-xl);
+  --btn-gap: var(--btn-gap-xl);
+}
+
+/* Shapes */
+.ui-btn:where([data-shape="pill"]) {
+  --btn-radius: var(--radius-pill);
+}
+
+.ui-btn:where([data-icon-only]) {
+  width: var(--btn-h);
+  padding: 0;
+}
+
+/* Variants */
+.ui-btn:where([data-variant="ghost"]):hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--text);
+}
+
+.ui-btn:where([data-variant="ghost"]):is(.active, [aria-pressed="true"]) {
+  background: var(--color-bg-pressed);
+  color: var(--text);
+}
+
+.ui-btn:where([data-variant="secondary"]) {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--color-border-subtle), var(--shadow-sm);
+  color: var(--text);
+}
+
+.ui-btn:where([data-variant="secondary"]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 3%, var(--surface));
+}
+
+.ui-btn:where([data-variant="subtle"]) {
+  background: var(--color-bg-subtle);
+}
+
+.ui-btn:where([data-variant="subtle"]):hover:not(:disabled) {
+  background: var(--color-bg-hover);
+  color: var(--text);
+}
+
+.ui-btn:where([data-variant="primary"]) {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.ui-btn:where([data-variant="primary"]):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+.ui-btn:where([data-variant="danger"]) {
+  color: var(--danger);
+}
+
+.ui-btn:where([data-variant="danger"]):hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+/* Tab: an item in a segmented group; the selected one is lifted onto the surface. */
+.ui-btn:where([data-variant="tab"]):hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.ui-btn:where([data-variant="tab"]):is([aria-selected="true"], .active) {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+
+/* Segmented group: the track takes the tier height, items fill it minus the inset. */
+.ui-seg {
+  --seg-h: var(--btn-h-lg);
+  --seg-radius: var(--btn-radius-lg);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--seg-gap);
+  height: var(--seg-h);
+  padding: var(--seg-inset);
+  border-radius: var(--seg-radius);
+  background: var(--color-bg-subtle);
+  flex-shrink: 0;
+}
+
+.ui-seg:where([data-size="md"]) {
+  --seg-h: var(--btn-h-md);
+  --seg-radius: var(--btn-radius-md);
+}
+
+.ui-seg:where([data-size="xl"]) {
+  --seg-h: var(--btn-h-xl);
+  --seg-radius: var(--btn-radius-xl);
+}
+
+.ui-seg .ui-btn {
+  --btn-h: calc(var(--seg-h) - 2 * var(--seg-inset));
+  --btn-radius: calc(var(--seg-radius) - var(--seg-inset));
+}
+
+.ui-seg-sep {
+  width: 1px;
+  height: var(--icon-lg);
+  margin: 0 var(--space-0-5);
+  background: var(--color-border-subtle);
+}
